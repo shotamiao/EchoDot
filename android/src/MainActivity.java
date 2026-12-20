@@ -86,7 +86,7 @@ public final class MainActivity extends Activity {
                 return insets;
             });
         }
-        TextView header = label(body, "EchoDot v0.1", 25, DARK, 0);
+        TextView header = label(body, "EchoDot v0.2", 25, DARK, 0);
         header.setTypeface(Typeface.DEFAULT_BOLD);
         header.setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.logo, 0, 0, 0);
         header.setCompoundDrawablePadding(dp(12));

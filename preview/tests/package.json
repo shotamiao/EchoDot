@@ -1,0 +1,11 @@
+{
+  "name": "echodot-preview-tests",
+  "version": "0.2.0",
+  "private": true,
+  "scripts": {
+    "test": "node --test preview.test.mjs && node settings-review.mjs && node glass-review.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

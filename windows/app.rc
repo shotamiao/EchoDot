@@ -6,8 +6,8 @@ ID_ICON ICON "../.build/logo.ico"
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0,1,0,0
-PRODUCTVERSION 0,1,0,0
+FILEVERSION 0,2,0,0
+PRODUCTVERSION 0,2,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -18,11 +18,11 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "FileDescription", "EchoDot v0.1\0"
-            VALUE "FileVersion", "0.1.0.0\0"
+            VALUE "FileDescription", "EchoDot v0.2\0"
+            VALUE "FileVersion", "0.2.0.0\0"
             VALUE "OriginalFilename", "EchoDot.exe\0"
             VALUE "ProductName", "EchoDot\0"
-            VALUE "ProductVersion", "0.1\0"
+            VALUE "ProductVersion", "0.2\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -33,7 +33,7 @@ END
 
 ID_DIALOG DIALOGEX 0,0,276,278
 STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "EchoDot v0.1  ·  电脑在线状态"
+CAPTION "EchoDot v0.2  ·  电脑在线状态"
 FONT 10,"Microsoft YaHei UI",400,0,0x86
 BEGIN
     ICON ID_ICON,ID_SMALL,14,14,22,22,SS_REALSIZECONTROL

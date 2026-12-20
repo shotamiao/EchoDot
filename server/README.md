@@ -1,4 +1,4 @@
-# EchoDot v0.1 · 完整服务示例
+# EchoDot v0.2 · 完整服务示例
 
 本目录含通用接口、独立测试和一个可替换的示例页。示例地址统一使用 `https://status.example.com`。准备好自己的服务之前，直接打开 [示例页](public/index.html) 即可离线体验。
 

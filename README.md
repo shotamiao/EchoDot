@@ -1,12 +1,24 @@
-# EchoDot v0.1 · 回响
+# EchoDot v0.2 · 回响
 
 **把电脑和手机的在线状态放在自己的网站上。** Windows 和 Android 各自向你的服务报到。任一设备仍在线，网站上的状态点就亮起。项目仍在开发中。
 
-[离线示例](server/public/index.html) · [搭建服务](server/README.md) · [构建客户端](BUILD.md) · [嵌入组件](web/demo.html) · [仅显示在线状态](worker/README.md)
+[新版管理页](preview/REFERENCE.md) · [搭建服务](server/README.md) · [构建客户端](BUILD.md) · [嵌入组件](web/demo.html) · [仅显示在线状态](worker/README.md)
 
-## 先看看效果
+## 试用 v0.2 管理页
 
-下载并解压源码，双击 `server/public/index.html`。点「切换示例」查看四种设备组合，点击每台设备的在线总时长可以展开具体时段。示例只使用模拟数据，不需要账号、域名或密钥。
+下载并解压源码，双击 [preview/index.html](preview/index.html)。右上角切换到“同时在线”，点滑杆图标进入管理设置。给电脑和手机分别起个名字，关闭手机的“当前应用”，然后点“访客视角”查看效果。整页可离线使用，无需账号、域名和密钥。
+
+![电脑和手机的独立展示设置，示例使用模拟数据](preview/management.png)
+
+- **设备与隐私**　分别控制应用名、最后在线、时间轴和时长。可以只显示在线或离线、暂停展示状态，或[测试应用名规则](preview/rule-test.png)。
+- **时间轴**　按 6、12、24 小时查看，拖动对照两台设备的在线时段，跳转到上一次或下一次状态变化。[查看时段明细](preview/details.png)
+- **外观与配置**　支持日夜主题、壁纸取色、头像取景和玻璃效果。可选在本机保存偏好。分享外观时请使用“只导出外观”，完整配置包含个人资料和应用名单。
+
+**新版管理页只使用模拟数据。** [管理设置](preview/REFERENCE.md)仅在当前浏览器中生效，不控制实际设备上报或服务端返回的数据。文件中的人物昵称和状态均为虚构示例。
+
+## 连接设备前的演示
+
+需要接入真实设备时，请从 [server/README.md](server/README.md) 开始。原有 [server/public/index.html](server/public/index.html) 保留可切换实时数据的示例页。默认使用模拟数据，点“切换示例”可查看四种组合。
 
 | 功能 | Windows 电脑 | Android 手机 |
 | --- | --- | --- |

@@ -10,7 +10,7 @@
 #define REFRESH    1
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
-static const WCHAR title[] = L"EchoDot v0.1  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.2  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window;
 static NOTIFYICONDATAW tray;

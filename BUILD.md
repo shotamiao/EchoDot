@@ -1,6 +1,6 @@
-# 在 Windows 上构建 EchoDot v0.1
+# 在 Windows 上构建 EchoDot v0.2
 
-当前项目版本为 `v0.1`。Android 显示版本为 `0.1`，内部构建号为 `3`。Windows 文件版本为 `0.1.0.0`，服务端和 Worker 的包版本为 `0.1.0`。接口路径中的 `/v1/` 表示协议版本，独立于项目版本。
+当前项目版本为 `v0.2`。Android 显示版本为 `0.2`，内部构建号为 `4`。Windows 文件版本为 `0.2.0.0`，服务端和 Worker 的包版本为 `0.2.0`。接口路径中的 `/v1/` 表示协议版本，独立于项目版本。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
 
@@ -28,6 +28,16 @@
 
 包名为 `me.echodot.presence`。安装后从设置页底部可进入项目。前台通知可以暂停同步。可选的应用名称分享需要系统使用情况访问权限，拒绝后仍可只报告在线。强制停止、深度休眠或厂商的后台限制可能延迟心跳。
 
+## 构建 v0.2 管理页
+
+仓库已包含可单独打开的 `preview/index.html`。修改 `preview/src/` 后，在仓库根目录执行以下命令重新生成页面。构建只使用本机文件和 Node.js 内置模块。
+
+```powershell
+node preview/build.mjs
+```
+
+本地管理页使用模拟数据，完整服务仍使用 `server/public/` 下的示例。详见[预览与配置说明](preview/REFERENCE.md)。
+
 ## 验证
 
 ```powershell
@@ -42,7 +52,11 @@ node --test tests/clients.mjs
 ```powershell
 npm.cmd install --prefix tests --no-save --package-lock=false --ignore-scripts playwright-core@1.66.1
 node --test tests/example.test.mjs
+npm.cmd --prefix preview/tests install --ignore-scripts
+npm.cmd --prefix preview/tests test
 ```
+
+最后两条命令用于管理页的测试，覆盖访客视角、应用名单、配置、手机触控和时间轴。仅查看页面时可跳过这些安装步骤。
 
 `.build/`、`.local/`、`release/`、`.dev.vars*` 和 `.env*` 均不属于应提交的源码。打包前应再次检查待提交文件列表。
 

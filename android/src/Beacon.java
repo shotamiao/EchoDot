@@ -46,7 +46,7 @@ public final class Beacon {
             c.setUseCaches(false);
             c.setRequestMethod("POST");
             c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("User-Agent", "EchoDot/0.1");
+            c.setRequestProperty("User-Agent", "EchoDot/0.2");
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(body.length);

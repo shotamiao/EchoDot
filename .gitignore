@@ -10,6 +10,7 @@ local.properties
 key.properties
 *-devices.txt
 *-password.txt
+EchoDot-settings*.json
 *.p12
 *.pfx
 *.keystore

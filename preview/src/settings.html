@@ -1,0 +1,185 @@
+  <dialog id="appearance" aria-labelledby="appearance-name">
+    <div class="settings-heading">
+      <h2 id="appearance-name">管理设置</h2>
+      <span class="preview-only">本地预览</span>
+      <button id="close-settings" aria-label="关闭设置"><svg class="icon" aria-hidden="true"><use href="#i-close"/></svg></button>
+    </div>
+    <div class="tabs" role="tablist" aria-label="设置分类">
+      <button id="tab-profile" role="tab" aria-controls="panel-profile">主页</button>
+      <button id="tab-devices" role="tab" aria-controls="panel-devices">设备</button>
+      <button id="tab-privacy" role="tab" aria-controls="panel-privacy">隐私</button>
+      <button id="tab-theme" role="tab" aria-controls="panel-theme">外观</button>
+      <button id="tab-local" role="tab" aria-controls="panel-local">配置</button>
+    </div>
+    <div id="panel-body">
+      <section role="tabpanel" aria-labelledby="tab-profile" id="panel-profile" hidden>
+        <div class="avatar-line">
+          <button class="portrait photo-sample" id="avatar-sample" aria-label="调整头像取景" aria-controls="frame-panel" disabled><span>取景</span></button>
+          <button class="secondary" id="choose-avatar">更换头像</button>
+          <button id="reset-avatar">默认头像</button>
+          <input id="avatar-file" type="file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+        </div>
+        <p role="alert" class="feedback" id="avatar-error" hidden></p>
+        <label class="field" for="profile-name">昵称</label>
+        <input type="text" id="profile-name" autocomplete="off" placeholder="小回" maxlength="20">
+        <label class="field" for="profile-bio">个性签名<span>选填</span></label>
+        <input type="text" id="profile-bio" autocomplete="off" placeholder="写一句想说的话" maxlength="56">
+        <div class="clock-controls">
+          <div><label class="field" for="default-range">默认时间范围</label>
+            <select id="default-range">
+              <option value="6">最近 6 小时</option><option value="12">最近 12 小时</option><option value="24">最近 24 小时</option>
+            </select>
+          </div>
+          <div><label class="field" for="display-zone">显示时区</label>
+            <select id="display-zone">
+              <option value="beijing">北京时间</option><option value="visitor">访客当地时间</option><option value="utc">UTC</option>
+            </select>
+          </div>
+        </div>
+        <label class="toggle-row seconds-option">最后在线显示秒数<input type="checkbox" id="show-seconds"></label>
+        <p>时区只影响时间显示。头像仅在当前页面生效。</p>
+      </section>
+      <section role="tabpanel" aria-labelledby="tab-devices" id="panel-devices" hidden>
+        <div id="privacy-override" hidden>
+          <span id="privacy-rule"></span>
+          <button id="privacy-link">调整隐私</button>
+        </div>
+        <div id="device-editors"></div>
+        <label class="toggle-row">手机排在前面<input type="checkbox" id="phone-first"></label>
+        <details id="offline-options">
+          <summary>自定义离线文案<span id="offline-count">默认</span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></summary>
+          <p>设备离线后，在卡片上代替“多久前在线”。留空恢复默认。</p>
+          <label class="field" for="windows-offline">电脑离线时</label>
+          <input id="windows-offline" type="text" autocomplete="off" placeholder="例如，合上电脑去散步了" maxlength="32">
+          <label class="field" for="android-offline">手机离线时</label>
+          <input id="android-offline" type="text" autocomplete="off" placeholder="例如，暂时放下手机" maxlength="32">
+        </details>
+        <p>隐藏设备后，它不参与在线统计。关闭最后在线时，同时隐藏时间轴和时长。</p>
+      </section>
+      <section role="tabpanel" aria-labelledby="tab-privacy" id="panel-privacy" hidden>
+        <fieldset class="privacy-choices">
+          <legend>访客能看到什么</legend>
+          <label><input type="radio" name="sharing" id="mode-details" value="details"><span><b>按设备设置展示</b><small>分别显示允许公开的设备信息。</small></span></label>
+          <label><input type="radio" name="sharing" id="mode-online" value="online"><span><b>仅显示在线或离线</b><small>隐藏设备数量、应用和全部时间记录。</small></span></label>
+          <label><input type="radio" name="sharing" id="mode-private" value="private"><span><b>暂停展示状态</b><small>保留个人资料，隐藏所有设备状态。</small></span></label>
+        </fieldset>
+        <fieldset class="app-rules">
+          <legend class="sr-only">应用名展示规则</legend>
+          <div class="rule-heading"><b>应用名展示规则</b>
+            <button id="test-rule" aria-expanded="false" aria-controls="rule-test">
+              <svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg><span>测试应用名</span>
+            </button>
+          </div>
+          <div class="choice-line">
+            <label><input type="radio" name="rule" value="hide" id="hide-listed">隐藏名单内的应用</label>
+            <label><input type="radio" name="rule" value="only" id="only-listed">只显示名单内的应用</label>
+          </div>
+          <textarea id="blocked-apps" aria-label="隐藏的应用名" rows="2" maxlength="640" placeholder="每行一个完整的应用名，也可用逗号分隔" autocomplete="off" spellcheck="false"></textarea>
+          <textarea id="allowed-apps" aria-label="允许展示的应用名" rows="2" maxlength="640" placeholder="例如 Visual Studio Code，可逐行填写" autocomplete="off" spellcheck="false" hidden></textarea>
+          <p id="app-rule-help" aria-live="polite"></p>
+        </fieldset>
+        <section id="rule-test" hidden aria-labelledby="test-title">
+          <label id="test-title" for="test-name">试填应用名</label>
+          <input id="test-name" type="text" placeholder="例如 Visual Studio Code" autocomplete="off" spellcheck="false" maxlength="80" aria-describedby="test-note">
+          <div id="test-results" role="status" aria-atomic="true"></div>
+          <p id="test-note">按设备在线时的规则检查，试填内容不会自动保存。</p>
+          <div class="test-actions">
+            <button id="change-list" class="secondary" disabled>加入名单</button>
+            <button id="close-test">收起测试</button>
+          </div>
+        </section>
+        <p class="local-note">仅影响本地预览，不改变设备上报或线上接口。</p>
+      </section>
+      <section role="tabpanel" aria-labelledby="tab-theme" id="panel-theme" hidden>
+        <fieldset class="theme-choices">
+          <legend>明暗模式</legend>
+          <div class="choice-line">
+            <label><input type="radio" name="scheme" value="system">跟随系统</label>
+            <label><input type="radio" name="scheme" value="light">日间</label>
+            <label><input type="radio" name="scheme" value="dark">夜间</label>
+          </div>
+        </fieldset>
+        <fieldset class="palette-choices">
+          <legend>设备配色</legend>
+          <div class="choice-line">
+            <label><input type="radio" name="palette" value="coast"><i></i>海岸</label>
+            <label><input type="radio" name="palette" value="pine"><i></i>松林</label>
+            <label><input type="radio" name="palette" value="iris"><i></i>鸢尾</label>
+            <label title="从壁纸取色"><input type="radio" name="palette" value="wallpaper" aria-label="从壁纸取色" aria-describedby="color-info"><i></i>取色</label>
+          </div>
+          <p role="status" id="color-info" hidden></p>
+        </fieldset>
+        <div class="image-line">
+          <button class="photo-sample" id="wallpaper-sample" aria-label="调整壁纸取景" aria-controls="frame-panel" disabled><span>取景</span></button>
+          <button id="choose-image" class="secondary">更换壁纸</button>
+          <button id="reset-image">默认壁纸</button>
+          <input type="file" id="wallpaper-file" accept="image/jpeg,image/png,image/webp,image/avif" hidden>
+        </div>
+        <p role="alert" class="feedback" id="picture-error" hidden></p>
+        <div class="tuner">
+          <label for="transparency">玻璃透明度</label><output for="transparency" id="transparency-value"></output>
+          <input type="range" id="transparency" min="15" max="85" value="55" step="5">
+        </div>
+        <div class="tuner">
+          <label for="frost">背景模糊</label><output for="frost" id="frost-value"></output>
+          <input type="range" id="frost" min="0" max="32" value="10">
+        </div>
+        <p>自选壁纸只在当前页面使用，刷新后恢复内置日夜背景。</p>
+      </section>
+      <section role="tabpanel" aria-labelledby="tab-local" id="panel-local" hidden>
+        <h3>本机保存</h3>
+        <label class="toggle-row">在此浏览器记住设置<input type="checkbox" id="remember"></label>
+        <p id="store-note">默认关闭，刷新后重置。关闭时会清除此浏览器已记住的配置。</p>
+        <p role="status" class="feedback" id="store-status" hidden></p>
+        <h3>备份与恢复</h3>
+        <p>完整配置包含个人资料、别名、离线文案、应用名单和隐私设置，请妥善保管。图片和在线记录不会写入配置。</p>
+        <div class="file-actions">
+          <button id="export-settings" class="secondary">导出完整配置</button>
+          <button id="import-settings" class="secondary">导入配置</button>
+          <input id="config-file" type="file" accept=".json,application/json" hidden>
+        </div>
+        <div class="theme-export">
+          <button id="export-theme" class="secondary">只导出外观</button>
+          <span>仅含明暗模式、配色、透明度和模糊程度，可分享给其他人。</span>
+        </div>
+        <p role="status" class="feedback" id="file-status" hidden></p>
+        <div id="import-check" hidden>
+          <p id="import-summary"></p>
+          <button id="accept-import" class="secondary">确认应用</button><button id="cancel-import">取消</button>
+        </div>
+        <button id="reset-all" class="danger">重置全部本地设置</button>
+        <div id="confirm-reset" hidden>
+          <p>将清除记住的配置，移除自选图片并恢复默认展示。</p>
+          <button id="accept-reset" class="danger">确认重置</button><button id="cancel-reset">取消</button>
+        </div>
+      </section>
+    </div>
+    <p role="alert" class="feedback" id="form-status" hidden></p>
+    <div class="actions">
+      <button id="defaults" title="恢复本页默认值">恢复默认</button>
+      <button id="guest-preview"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>访客视角</button>
+      <button id="done">完成</button>
+    </div>
+    <div id="frame-panel" hidden>
+      <div class="settings-heading">
+        <h2 id="frame-heading">调整取景</h2>
+        <span class="frame-note">本次预览</span>
+      </div>
+      <div class="frame-content">
+        <div class="frame-area">
+          <div id="frame-view" tabindex="0" role="group" aria-label="图片取景范围" aria-describedby="frame-help"></div>
+        </div>
+        <p id="frame-help">拖动图片或用方向键移动。放大后可调整更多区域。</p>
+        <div class="tuner">
+          <label for="frame-zoom">缩放</label><output id="frame-size" for="frame-zoom"></output>
+          <input id="frame-zoom" type="range" min="100" max="300" step="5" value="100">
+        </div>
+        <p>仅调整页面显示，不会修改图片文件。</p>
+      </div>
+      <div class="actions">
+        <button id="frame-reset">重新居中</button>
+        <button id="frame-cancel">取消</button>
+        <button id="frame-apply">应用取景</button>
+      </div>
+    </div>
+  </dialog>

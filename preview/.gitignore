@@ -1,0 +1,9 @@
+node_modules/
+EchoDot-settings*.json
+.env
+.env.*
+*.key
+*.keystore
+*.p12
+*.pem
+*.jks
