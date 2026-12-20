@@ -1,0 +1,10 @@
+{
+  "name": "echodot-status",
+  "version": "0.1.0",
+  "author": "shotamiao",
+  "homepage": "https://github.com/shotamiao/EchoDot",
+  "private": true,
+  "type": "module",
+  "engines": { "node": "24.x" },
+  "scripts": { "test": "node --test tests/*.test.js" }
+}

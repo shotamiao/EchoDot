@@ -1,0 +1,14 @@
+#define ID_ICON 101
+#define ID_DIALOG 102
+#define ID_STATUS 103
+#define ID_INFO 104
+#define ID_HOST 105
+#define ID_KEY 106
+#define ID_AUTORUN 107
+#define ID_SYNC 108
+#define ID_EXIT 109
+#define ID_SETTINGS 110
+#define ID_HIDE 111
+#define ID_SMALL 112
+#define ID_SHARE 113
+#define ID_PROJECT 114

@@ -1,0 +1,11 @@
+**/.env*
+.vercel
+.git
+.gitignore
+node_modules
+tests
+README.md
+**/*.p12
+**/*-devices.txt
+.local
+.build

@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="zh-CN" data-source="demo">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="robots" content="noindex,nofollow">
+  <title>EchoDot v0.1 · 设备状态</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="./example.css">
+  <script defer src="./example.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <svg viewBox="0 0 48 48" width="36" height="36" aria-hidden="true">
+        <circle cx="24" cy="24" r="24" fill="#00685d"/>
+        <path d="M37 23A13 13 0 1 1 25 11" fill="none" stroke="#b7f4dd" stroke-linecap="round" stroke-width="3"/>
+        <g fill="white"><circle cx="24" cy="24" r="5"/><circle cx="34" cy="14" r="4"/></g>
+      </svg>EchoDot <small>v0.1</small>
+    </div>
+    <span id="source"></span>
+  </header>
+  <main>
+    <div class="heading">
+      <div>
+        <h1>设备状态</h1>
+        <p id="summary" role="status">正在读取状态…</p>
+      </div>
+      <button type="button" id="action" hidden></button>
+    </div>
+    <div class="legend">
+      <strong>最近 24 小时</strong>
+      <span><i></i>在线</span><span><i class="off"></i>离线</span>
+      <span id="unknown" hidden><i class="unknown"></i>暂无记录</span>
+    </div>
+    <div id="devices"></div>
+    <noscript>请开启 JavaScript 查看设备状态。</noscript>
+  </main>
+  <footer>
+    <span>北京时间 · UTC+8</span>
+    <a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">
+      开发者 shotamiao · GitHub 项目 <span aria-hidden="true">↗</span>
+    </a>
+  </footer>
+</body>
+</html>

@@ -1,0 +1,27 @@
+# EchoDot v0.1 · 仅在线状态服务
+
+这是独立的 Cloudflare Worker 方案。它只保存每台设备最近一次在线上报的时间，默认对外只返回 `{"online":true}` 或 `{"online":false}`。它不提供应用名、最后在线时间或历史时间轴。若需要这些信息，请改用 [完整服务](../server/README.md)。
+
+## 本机验证
+
+在本目录中使用 Node.js 24 运行下面的命令。
+
+```powershell
+npm.cmd ci
+npm.cmd test
+npm.cmd run smoke
+npm.cmd run setup
+```
+
+`smoke` 使用本地临时 Worker 和随机测试值。`setup` 仅在缺少 `.dev.vars` 时生成本机设备密钥。请勿将它复制到网页或提交给 Git。每次更换密钥后需要重新部署并更新设备配置。
+
+## 自行部署
+
+1. 检查 `wrangler.toml` 的服务名，在自己账户中选择一个不会覆盖现有服务的名字。默认 `SHOW_DEVICES = false`。如果改成 `true`，汇总接口还会分别公开电脑和手机是否在线。
+2. 在 Windows 中可以运行 `Deploy.cmd`。脚本会安装所需依赖、运行测试、请求登录 Cloudflare，并在确认后将 Worker 和设备密钥配置到你的账户。只想本地预览时无需运行。
+3. 在两端填写同一个新服务的 HTTPS 根地址，各自配置对应的设备密钥。请关闭应用名称分享，这个服务不需要接收应用名。
+4. 复制 [echodot.js](../web/echodot.js) 到静态网站根目录。用 [组件预览页](../web/demo.html) 检查新服务并生成嵌入代码。
+
+该方案与完整服务独立。两端请使用同一种服务，避免把两台设备的在线状态分散在不同的后端。
+
+开发者 [shotamiao · EchoDot](https://github.com/shotamiao/EchoDot)

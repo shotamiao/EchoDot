@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="data:,">
+<title>EchoDot v0.1 · 网站组件预览</title>
+<script src="./echodot.js" defer></script>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f5f7f5;color:#172f2b;font:15px/1.65 system-ui,"Microsoft YaHei",sans-serif;--green:#00685d}
+main{width:min(92%,770px);margin:clamp(20px,6vh,72px) auto 48px}header,.row,.badge,.pill,button{display:flex;align-items:center}
+header{gap:12px;padding-bottom:20px;border-bottom:1px solid #d4dfd9}header b{font-size:21px;letter-spacing:2px}
+header small{margin-left:auto;color:#47615a;font-weight:600}h1{font-size:clamp(26px,4.5vw,36px);letter-spacing:-.04em;margin:32px 0 4px}
+p{color:#526760;margin:0 0 20px}section{background:#fff;border-radius:20px;border:1px solid #dce4de;margin-top:24px;overflow:hidden}
+.row{gap:10px;flex-wrap:wrap}.preview{background-color:#e4f2eb;background-image:radial-gradient(#c4ddd1 1px,transparent 1px);background-size:16px 16px;min-height:175px;position:relative;display:grid;place-items:center}
+.badge{padding:14px 23px;background:#fff;border:1px solid #d8e4dc;border-radius:48px;box-shadow:0 5px 15px #253d3310;font-size:18px;font-weight:550;gap:14px}
+.pill{gap:10px}.dot{display:block;width:10px;height:10px;background:#0ba879;border-radius:50%;box-shadow:0 0 0 4px #16b88924}
+.off .dot{box-shadow:none;background:#929a9a}
+#mode{position:absolute;top:13px;left:18px;font-size:12px;letter-spacing:.08em;color:#42695a;background:#e4f2eb}
+.panel{padding:22px 24px}.panel .row{justify-content:space-between}h2,label{display:block;font-weight:650;font-size:16px;margin:0}
+button,input{font:inherit;border:1px solid #cddbd5;border-radius:10px;min-height:44px;padding:9px 15px;color:inherit;background:#fff}
+button{cursor:pointer;gap:8px;justify-content:center;font-weight:550}button:hover{background:#f4f8f6;border-color:var(--green)}
+button.primary{background:var(--green);border-color:var(--green);color:white}button.primary:hover{background:#005046}
+button[aria-pressed=true]{background:#e2f5ec;color:#006451;border-color:#aadac8}button svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7}
+button[aria-pressed=false]{color:#687873}button[aria-pressed] span{font-size:12px}
+input{flex:1;min-width:0;width:100%}form{margin-top:12px}small{font-size:13px;color:#556c65}pre{font-size:13px;background:#eff4f1;border-radius:10px;padding:15px;white-space:pre-wrap;overflow-wrap:anywhere;margin:12px 0 0}
+#output{margin-top:20px;border-top:1px solid #dce5e1;padding-top:16px}#copy{min-height:36px;font-size:14px}#msg{display:block;margin-top:8px}
+footer{margin-top:24px;font-size:14px;text-align:center}footer a{color:var(--green);text-underline-offset:4px}
+[hidden]{display:none!important}:focus-visible{outline:3px solid #159a8280;outline-offset:3px}
+@media(max-width:540px){main{width:92%}.panel{padding:18px 16px}.modes{width:100%}.modes button{flex:1;padding:9px 8px}form input{flex-basis:100%}form button{width:100%}.preview{min-height:148px}p{font-size:14px}}
+</style>
+</head>
+<body>
+<main>
+<header>
+<svg width="38" height="38" viewBox="0 0 48 48" aria-hidden="true"><circle cx="24" cy="24" r="24" fill="#00685d"/><path d="M37 23A13 13 0 1 1 25 11" fill="none" stroke="#b7f4dd" stroke-linecap="round" stroke-width="3"/><g fill="white"><circle cx="24" cy="24" r="5"/><circle cx="34" cy="14" r="4"/></g></svg>
+<b>EchoDot</b><small>v0.1 · 网站组件预览</small>
+</header>
+<h1>把在线状态放到个人网站</h1>
+<p>只要有一台设备在线，访客就能看到绿色圆点。</p>
+<section>
+<div class="preview"><span id="mode">模拟预览</span>
+<div class="badge"><span id="mock" class="pill" role="status"><i class="dot"></i><span id="text">在线</span></span>
+<echodot-status id="live" devices hidden></echodot-status></div></div>
+<div class="panel row" id="simulation"><h2>试试切换设备</h2>
+<div class="modes row">
+<button aria-pressed="true"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="4" width="20" height="13" rx="2"/><path d="M12 17v4m-5 0h10"/></svg>电脑<span>在线</span></button>
+<button aria-pressed="false"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="2" width="12" height="20" rx="2"/><path d="M10 18h4"/></svg>手机<span>离线</span></button>
+</div></div>
+<div class="panel row" id="realtime" hidden><small>读取公开状态，每分钟刷新。</small><button id="reset">返回模拟</button></div>
+</section>
+<section class="panel">
+<label for="address">连接自己的服务地址</label>
+<form id="form" class="row">
+<input id="address" required placeholder="https://status.example.com" spellcheck="false" autocomplete="off">
+<button class="primary">预览并生成代码</button></form>
+<small id="msg" role="status">只需服务根地址，网站上无需填写任何设备密钥。</small>
+<div id="output" hidden>
+<div class="row"><h2>嵌入代码</h2><button id="copy">复制代码</button></div>
+<small>把 echodot.js 放到网站根目录，代码粘贴到要显示状态的位置。</small>
+<pre id="snippet"></pre>
+</div>
+</section>
+<footer><a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">开发者 shotamiao · GitHub 项目 ↗</a></footer>
+</main>
+<script>
+const el = id => document.getElementById(id);
+const switches = [...document.querySelectorAll('.modes button')];
+const on = b => b.getAttribute('aria-pressed')==='true';
+switches.forEach(b=>b.onclick=()=>{
+  b.setAttribute('aria-pressed',String(!on(b)));
+  b.querySelector('span').textContent=on(b)?'在线':'离线';
+  const any = switches.some(on);
+  el('mock').classList.toggle('off',!any);
+  el('text').textContent=any?'在线':'离线';
+});
+function setMode(live){
+  el('mode').textContent=live?'实时查询':'模拟预览';
+  for(const name of ['simulation','mock']) el(name).hidden=live;
+  for(const name of ['realtime','live','output']) el(name).hidden=!live;
+}
+el('form').onsubmit=e=>{
+  e.preventDefault();
+  let url=el('address').value.trim().replace(/\/+$/,'');
+  if(!url.includes('://')) url='https://'+url;
+  if(!/^https:\/\/[a-z\d-]+(\.[a-z\d-]+)+$/i.test(url)){
+    el('msg').textContent='请输入 HTTPS 根地址，不含路径、参数和端口。';return;
+  }
+  if(/(?:^|\.)(?:example\.(?:com|org|net)|example|invalid|test|localhost)$/i.test(url.slice(8))){
+    el('msg').textContent='示例域名仅供参考，请换成自己的服务地址。';return;
+  }
+  el('address').value=url;
+  el('msg').textContent='如显示“状态未知”，请检查地址、部署和当前网络。';
+  el('live').setAttribute('endpoint',url);
+  setMode(true);
+  el('snippet').textContent='<script defer src="/echodot.js"><\/script>\n<echodot-status endpoint="'+url+'" devices credit></echodot-status>';
+};
+el('reset').onclick=()=>{
+  el('live').removeAttribute('endpoint');setMode(false);
+  el('msg').textContent='只需服务根地址，网站上无需填写任何设备密钥。';
+};
+el('copy').onclick=async()=>{
+  try{await navigator.clipboard.writeText(el('snippet').textContent);el('copy').textContent='已复制'}
+  catch{const r=document.createRange();r.selectNodeContents(el('snippet'));const s=getSelection();s.removeAllRanges();s.addRange(r);el('copy').textContent='请手动复制'}
+  setTimeout(()=>el('copy').textContent='复制代码',2500);
+};
+</script>
+</body>
+</html>
