@@ -24,7 +24,7 @@ async function view(t,width=1280,h=900,touch=false,timezoneId){
 const shot=async(p,name)=>{
  if(process.env.CAPTURE!=='1')return;
  const view=p.viewportSize();
- const [width,height]=({desktop:[1440,900],dark:[1440,900],details:[1840,1430],mobile:[390,915],appearance:[390,844]})[name];
+ const [width,height]=({desktop:[1440,1024],dark:[1440,1024],details:[1840,1490],mobile:[390,1060],appearance:[390,844]})[name];
  await p.setViewportSize({width,height});
  await p.mouse.move(1,1);
  await p.evaluate(async()=>{

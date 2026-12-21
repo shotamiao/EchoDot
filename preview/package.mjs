@@ -42,8 +42,8 @@ if(!live.includes("fetch('/v1/devices'") || live.includes('localStorage') ||
   throw Error('Rebuild the pages with --live --fleet first.');
 const files=[
   'package.json','vercel.json','.vercelignore',
-  'api/devices.js','api/heartbeat.js','api/offline.js','api/status.js',
-  'lib/devices.js','lib/history.js','lib/power.js','lib/presence.js'
+  'api/devices.js','api/stats.js','api/heartbeat.js','api/offline.js','api/status.js',
+  'lib/devices.js','lib/history.js','lib/statistics.js','lib/power.js','lib/presence.js'
 ];
 for(const path of files) save('server/'+path,source('server/'+path));
 save('server/public/index.html',live);

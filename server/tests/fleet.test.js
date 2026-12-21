@@ -29,8 +29,8 @@ function mock(t) {
     calls.push(args);
     if(args[0]==='MGET')return Response.json({result:args.slice(1).map(k=>db.get(k)??null)});
     assert.equal(args[0],'EVAL');
-    assert.equal(args[2],5);
-    const [state,,app,,power,reading,time,lease,label]=args.slice(3);
+    assert.equal(args[2],7);
+    const [state,,app,,power,,,reading,time,lease,label]=args.slice(3);
     db.set(state,[at,time,lease?at:0,lease?time+lease:0,time,label?1:0].join(','));
     db.set(app,label||null);
     db.set(power,reading||null);

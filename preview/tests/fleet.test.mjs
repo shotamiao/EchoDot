@@ -23,7 +23,13 @@ async function pageFor(t,live=false) {
 async function capture(p,name) {
   if(!process.env.FLEET_SHOTS)return;
   await p.mouse.move(1,1);
-  await p.screenshot({path:fileURLToPath(new URL('../release/'+tag+'/'+name+'.png',base)),fullPage:true,animations:'disabled'});
+  // Capture a real viewport so the fixed wallpaper fills the entire image.
+  const original=p.viewportSize();
+  const height=name==='management'?original.height:Math.max(original.height,await p.evaluate(()=>document.documentElement.scrollHeight)+24);
+  await p.setViewportSize({...original,height});
+  await p.evaluate(()=>scrollTo({top:0,behavior:'instant'}));
+  await p.screenshot({path:fileURLToPath(new URL('../release/'+tag+'/'+name+'.png',base)),animations:'disabled'});
+  await p.setViewportSize(original);
 }
 async function noOverflow(p) {
   assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll('html,body,header,main,article,.lane,.power-row,.timeline-card,.inspector,footer,.filters,fieldset')].filter(el=>el.clientWidth && el.scrollWidth>el.clientWidth+2).map(el=>el.tagName+' '+el.className)),[]);
@@ -76,6 +82,9 @@ test('power, headset and complete devices can be hidden independently throughout
         document.querySelector('.sheet').getBoundingClientRect().right>8),'manager gap at '+width);
   }
   await p.locator('#android-power').uncheck();
+  await p.locator('#android-extra summary').click();
+  await p.locator('#android-charge').uncheck();
+  await p.locator('#android-extra summary').click();
   await p.locator('#spare-headset').uncheck();
   await p.locator('#spare-name').fill('阅读手机');
   await p.locator('#phone-first').check();

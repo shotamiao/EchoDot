@@ -31,8 +31,16 @@ public final class Pulse extends Service {
     private final Foreground foreground = new Foreground();
     private DevicePower power;
     private final Runnable changedPower=() -> { if (active && sharingPower()) requestUpdate(); };
-    private boolean sharingPower() {
-        return prefs.getBoolean("power",false) || (prefs.getBoolean("headset",false) && DevicePower.allowed(this));
+    private boolean needsBattery() {
+        return prefs.getBoolean("power",false) || (DevicePower.fields(prefs)&Beacon.POWER)!=0;
+    }
+    private boolean needsAudio() {
+        return (prefs.getBoolean("headset",false) || (DevicePower.fields(prefs)&Beacon.AUDIO)!=0)
+            && DevicePower.allowed(this);
+    }
+    private boolean sharingPower() { return needsBattery() || needsAudio(); }
+    private boolean sharingDisplay() {
+        return (DevicePower.fields(prefs)&(Beacon.SCREEN|Beacon.LOCK))!=0;
     }
     private void powerEvent() {
         if (!active || !sharingPower()) return;
@@ -42,7 +50,7 @@ public final class Pulse extends Service {
         main.postDelayed(changedPower,delay);
     }
     private final Runnable afterUnlock = () -> {
-        if (active && (prefs.getBoolean("share",false) || sharingPower()) && Foreground.unlocked(this)) requestUpdate();
+        if (active && (sharingDisplay() || ((prefs.getBoolean("share",false) || sharingPower()) && Foreground.unlocked(this))))requestUpdate();
     };
     private volatile int generation;
     private boolean pending, observingScreen;
@@ -51,7 +59,7 @@ public final class Pulse extends Service {
             if (!active) return;
             main.removeCallbacks(afterUnlock);
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
-                if (!prefs.getBoolean("share",false)) return;
+                if (!prefs.getBoolean("share",false) && !sharingDisplay()) return;
                 generation++;
                 requestUpdate();
             } else {
@@ -149,9 +157,13 @@ public final class Pulse extends Service {
             send(true);
             return START_NOT_STICKY;
         }
+        if(!active) {
+            LocalMonitor.get(this).attach(LocalMonitor.SYNC);
+            if(LocalStandby.running)stopService(new Intent(this,LocalStandby.class));
+        }
         active = true;
-        watchScreen(prefs.getBoolean("share",false) || sharingPower());
-        power.watch(prefs.getBoolean("power",false),prefs.getBoolean("headset",false));
+        watchScreen(prefs.getBoolean("share",false) || sharingPower() || sharingDisplay());
+        power.watch(needsBattery(),needsAudio());
         if (!watching) {
             getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networks);
             watching = true;
@@ -188,24 +200,30 @@ public final class Pulse extends Service {
         lock.acquire(20000L);
         queue.execute(() -> {
             Beacon.Reading data=power.sample(!end && version==generation && prefs.getBoolean("power",false),
-                !end && version==generation && prefs.getBoolean("headset",false));
+                !end && version==generation && prefs.getBoolean("headset",false),
+                !end && version==generation?DevicePower.fields(prefs):0);
             String label=foreground.sample(this,!end && version==generation && prefs.getBoolean("share",false),version);
             if (version!=generation || !prefs.getBoolean("share",false) ||
                 (!label.isEmpty() && (!Foreground.unlocked(this) || !Foreground.allowed(this)))) label="";
             if (version!=generation || end) data=new Beacon.Reading();
-            if (!prefs.getBoolean("power",false)) data.clearPower();
+            int allowed=DevicePower.fields(prefs);
+            data.fields=end?(allowed&Beacon.SYNC):data.fields&allowed;
+            if(!DevicePower.allowed(this))data.fields&=~Beacon.AUDIO;
+            data.sendPercent=data.sendPercent && prefs.getBoolean("power",false);
             if (!DevicePower.allowed(this) || !prefs.getBoolean("headset",false)) data.headset=Beacon.ABSENT;
             int result=Beacon.post(base,key,!end,label,data);
             if (result==400 && !label.isEmpty() && version==generation) result=Beacon.post(base,key,true,"",data);
-            if (result==400 && !end && !data.summary().isEmpty() && version==generation) {
+            if (result==400 && !end && (data.fields!=0 || !data.summary().isEmpty()) && version==generation) {
                 result=Beacon.post(base,key,true);
                 data=new Beacon.Reading();
             }
             String readings=data.summary();
+            boolean sharingDetails=data.fields!=0;
             int code=result;
             main.post(() -> {
                 try {
                     if (destroyed) return;
+                    if(code==204)prefs.edit().putLong("lastSuccess",System.currentTimeMillis()).apply();
                     busy = false;
                     if (end) {
                         report("已暂停", code == 204 ? "网站已收到手机离线通知。" : "离线通知未送达，网站会在心跳过期后更新。");
@@ -220,7 +238,7 @@ public final class Pulse extends Service {
                     main.removeCallbacks(timer);
                     AlarmManager alarms = getSystemService(AlarmManager.class);
                     boolean sharing=prefs.getBoolean("share",false) && Foreground.allowed(this);
-                    boolean fast=(sharing || sharingPower()) && Foreground.unlocked(this);
+                    boolean fast=(sharing || sharingPower() || sharingDetails) && Foreground.unlocked(this);
                     // When offline the network callback will wake us. Don't keep waking the phone to poll.
                     if (code == 0 && getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
                         alarms.cancel(alarm);
@@ -234,6 +252,7 @@ public final class Pulse extends Service {
                         String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
                         String text=sharing && fast ? "  ·  分享应用名" : "";
                         if (!readings.isEmpty()) text+="  ·  "+readings;
+                        else if(sharingDetails)text+="  ·  设备详情已启用";
                         report("手机在线", "上次同步 " + time + (text.isEmpty() ? "  ·  仅分享在线状态" : text));
                     } else if (code == 401) {
                         report("密钥有误", "请暂停后检查分配给本机的密钥。");
@@ -251,6 +270,7 @@ public final class Pulse extends Service {
 
     @Override public void onDestroy() {
         destroyed = true;
+        LocalMonitor.get(this).detach(LocalMonitor.SYNC);
         cancel();
         active = stopping = false;
         queue.shutdown();

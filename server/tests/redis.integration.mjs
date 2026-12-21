@@ -3,10 +3,11 @@
 import {randomUUID} from 'node:crypto';
 import assert from 'node:assert/strict';
 import {redis} from '../lib/presence.js';
+import {statsKeys} from '../lib/statistics.js';
 import {DAY, keys, legacy, readCommand, writeCommand, snapshot} from '../lib/history.js';
 if (!process.argv.includes('--isolated')) throw Error('Use --isolated to run the database test');
 const prefix = 'echodot:test:' + randomUUID() + ':';
-const allowed = readCommand(true).slice(1);
+const allowed = readCommand(true).slice(1).concat(statsKeys('windows'),statsKeys('android'));
 function isolated(key) {
   if (!allowed.includes(key)) throw Error('Not a test key');
   return prefix + key;

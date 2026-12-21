@@ -58,8 +58,33 @@
         const input=q(field);
         input.checked=entry[prop];
         input.setAttribute('aria-label',name+' '+input.parentNode.textContent);
-        input.onchange=()=>{entry[prop]=input.checked;sync();};
+        input.onchange=()=>{entry[prop]=input.checked;showPolicy();sync();};
       }
+      const panel=q('detail-options');
+      function showPolicy(){
+        for(const el of panel.querySelectorAll('input')){
+          const field=el.dataset.field;
+          el.disabled=!entry.shareHeadset && ['left','right','case'].includes(field);
+          el.checked=field==='trackStats'?entry.trackStats!==false:!el.disabled && !entry.hideDetails?.includes(field);
+        }
+      }
+      for(const [field,caption] of [...fieldsFor(mobile),['trackStats','计入个人统计（仅自己可见）']]){
+        const label=document.createElement('label');
+        const box=document.createElement('input');
+        box.type='checkbox';box.dataset.field=field;
+        box.setAttribute('aria-label',name+' '+caption);
+        box.onchange=()=>{
+          if(field==='trackStats')entry.trackStats=box.checked;
+          else {
+            const keys=new Set(entry.hideDetails);
+            if(box.checked)keys.delete(field);else keys.add(field);
+            entry.hideDetails=[...keys];
+          }
+          sync();
+        };
+        label.append(box,caption);panel.append(label);
+      }
+      showPolicy();
       for(const [selector,step,label] of [['move-up',-1,'上移'],['move-down',1,'下移']]){
         const move=q(selector);
         move.setAttribute('aria-label',label+name);

@@ -99,3 +99,29 @@
   .filters button[aria-pressed=true] { outline:2px solid Highlight; }
   .battery::before { forced-color-adjust:none; color:CanvasText; }
 }
+.telemetry,.screen-status { grid-column:1/-1; margin:10px 0 0; color:var(--copy); font-size:13px; }
+.fleet .telemetry,.fleet .screen-status { margin:0 0 10px; }
+.telemetry summary,.screen-status { display:flex; align-items:center; gap:6px; min-height:32px; border-top:1px solid var(--rule); padding-top:6px; }
+.telemetry summary { list-style:none; cursor:pointer; }
+.telemetry summary::-webkit-details-marker { display:none; }
+.telemetry summary .icon { width:15px; height:15px; }
+.telemetry[open] summary .icon { transform:rotate(180deg); }
+.telemetry summary span:first-child { color:var(--highlight); font-weight:600; }
+.reading-brief,.screen-status span:last-child { margin-left:auto; }
+.detail-grid,.parts { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px 18px; margin:8px 0 4px; }
+.detail-grid dt { color:var(--muted); font-size:12px; }
+.detail-grid dd { margin:3px 0; font-weight:600; font-variant-numeric:tabular-nums; }
+.parts { grid-template-columns:repeat(auto-fit,minmax(70px,1fr)); gap:10px; margin:10px 0 8px; }
+.parts > div { display:grid; grid-template-columns:auto auto; font-size:12px; }
+.parts b { justify-self:end; font-weight:600; font-variant-numeric:tabular-nums; }
+.part-level { height:4px; grid-column:1/-1; border-radius:3px; background:var(--gap); margin-top:5px; overflow:hidden; }
+.part-level:after { display:block; content:""; background:var(--bar); height:4px; width:var(--level); border-radius:inherit; }
+.power-row .fast-note { color:var(--live); margin-left:-5px; font-size:12px; }
+.power-row .low-note { font-size:12px; color:#942b1a; }
+[data-theme=dark] .power-row .low-note { color:#ffb5a0; }
+@media(min-width:681px) {
+  .sheet:not(.fleet) article:has(.power-row):has(.telemetry,.screen-status) { display:block; }
+  .sheet:not(.fleet) article:has(.power-row):has(.telemetry,.screen-status) .card-head { display:grid; }
+  .sheet:not(.fleet) article:has(.power-row):has(.telemetry,.screen-status) h3 { grid-column:2; }
+  .sheet:not(.fleet) article:has(.power-row):has(.telemetry,.screen-status) .power-row { justify-self:start; }
+}

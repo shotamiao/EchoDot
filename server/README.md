@@ -1,4 +1,4 @@
-# EchoDot v0.3 · 多设备服务
+# EchoDot v0.4 · 多设备服务
 
 本目录含通用接口、独立测试和一个可替换的示例页。示例地址统一使用 `https://status.example.com`。准备好自己的服务之前，直接打开 [示例页](public/index.html) 即可离线体验。
 
@@ -16,6 +16,8 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 
 | 服务端变量 | 内容 |
 | --- | --- |
+| `ECHODOT_DEVICES` | 可选。设备清单，包含别名和密钥变量名，不含密钥值 |
+| `ECHODOT_STATS_TOKEN` | 可选。单独的 43 位只读统计密钥，未配置时关闭长期统计 |
 | `WINDOWS_TOKEN` | 仅供 Windows 客户端上报的密钥 |
 | `ANDROID_TOKEN` | 仅供 Android 客户端上报的另一份密钥 |
 | `UPSTASH_REDIS_REST_URL` | 数据库 HTTPS 根地址 |
@@ -29,7 +31,9 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 
 - 数组可含 1 到 32 台设备，按数组顺序展示。id 是稳定的公开记录标识，以小写字母开头，最多 32 个小写字母、数字、下划线或短横线。沿用 windows 和 android 可保留原来的在线记录。platform 选 windows 或 android。name 是公开别名，最多 24 个字符。
 - tokenEnv 可选原有的两个变量名，或形如 ECHODOT_PHONE_2_TOKEN 的自定义设备变量。数组中不能重复使用标识、变量名或密钥值。配置不完整时接口返回 503，避免把其他设备误认为默认设备。
-- sharePower 和 shareHeadset 分别控制是否接收和公开本机供电与耳机状态。缺省时允许设备选择，两个客户端的分享开关都默认关闭。将字段设为 false 后，重新部署的服务也会拒绝显示之前收到的这项读数。
+- `sharePower:false` 禁止接收和显示本机电量百分比及旧版供电字段。`shareHeadset:false` 同时禁止耳机总读数和左耳、右耳、充电盒。缺省时允许客户端自行选择，新增客户端公开项默认关闭。
+- `hideDetails` 可以单独禁止 `uptime`、`screen`、`locked`、`idle`、`charge`、`fast`、`low`、`left`、`right`、`case`、`sync`。例如 `"hideDetails":["locked","idle","sync"]`。禁止的字段在写入前移除，读取旧快照时也会过滤。v0.4 中充电、快充、低电量提示与百分比独立。希望完全不公开供电信息时，请同时禁止这三项和百分比。
+- `trackStats:false` 把该设备从私有统计中排除，下次成功上报时清除本设备统计。保留原有公开 24 小时功能。请勿把统计专用变量 `ECHODOT_STATS_TOKEN` 当作设备变量。
 - 设备只发密钥，服务端决定标识、别名和平台。请勿把手机型号、个人域名或蓝牙地址用作公开标识。
 
 ## 从示例切换到实时状态
@@ -38,7 +42,23 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 
 [public/index.html](public/index.html) 的 `<html>` 标签上默认是 `data-source="demo"`。要展示自己的数据，改成 `data-source="live"` 并重新部署。实时页面只从同一 HTTPS 站点请求 `/v1/devices`。双击本地 HTML 始终是模拟数据。
 
-**页面的演示开关只控制显示。** 两个 GET 接口始终公开，任何知道地址的人都可以直接访问。不要把演示模式当成访问控制。如果不想公开最后在线时间和时间轴，选用 [仅在线状态服务](../worker/README.md)。
+**页面的演示开关只控制显示。** `/v1/status` 和 `/v1/devices` 两个接口始终公开，任何知道地址的人都可以直接访问。不要把演示模式当成访问控制。如果不想公开最后在线时间和时间轴，选用 [仅在线状态服务](../worker/README.md)。
+
+## 单独启用个人统计
+
+默认关闭。用另一条命令在本机生成独立密钥，放入服务端的 `ECHODOT_STATS_TOKEN` 后重新部署。保存在自己的密码管理器中，不要写入前端、设备清单、查询字符串或浏览器书签。每台设备从启用后的首次成功心跳开始统计，不回填原有时间轴。
+
+```powershell
+node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'))"
+```
+
+使用源码时打开 `https://status.example.com/devices.html#owner`，使用打包服务时打开 `https://status.example.com/#owner`。换成自己的域名，并在独立标签页打开。嵌入其他网页的窗口里不会提供密钥输入框。展开时间轴下的“在线统计”，手动输入统计密钥。片段 `#owner` 仅切换入口显示，真正的权限检查在服务端。页面不保存密钥，不从 URL 或 Cookie 获取认证信息。收起、离开、切到后台或解锁后 5 分钟会清空显示。
+
+`GET /v1/stats` 只接受 `Authorization: Bearer <统计密钥>`，不允许查询参数和跨站浏览器读取，响应标记为 `no-store`。未开启返回 404，缺少或错误的密钥返回 401，跨站访问返回 403。统计密钥不能上报设备状态，24 位设备密钥不能查看统计。密钥泄露后请立即换新并重新部署。
+
+统计结果只含统计时间、北京日期、7 天和 30 天的每日时长、去重合计、最长连续在线及各设备的同类汇总，时长为毫秒。日期从早到晚，含今天。`null` 表示无记录，`0` 表示有记录但未在线。前端据此绘制热力图和设备占比。服务不向统计接口返回原始时段。
+
+私有记录使用独立键，仅保存数值时间区间。心跳和暂停在同一条 Redis 脚本中更新，读取只做一次批量查询。以近 30 天为计算窗口，结束时段时裁剪旧区间，每台最多 4096 段，归档键从最近一次写入起 30 天过期。移除统计密钥后将停止读取，各台设备的下一条有效上报会删除其私有记录。长期未上报设备的旧键按过期时间清理。普通访客仍能自行观察并记录公开状态的变化。
 
 ## 接口和数据
 
@@ -46,6 +66,7 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 | --- | --- |
 | `GET /v1/status` | 只返回总体 `online`，允许跨域读取 |
 | `GET /v1/devices` | 返回服务器时间和清单内各台设备的详情，浏览器默认限同源读取 |
+| `GET /v1/stats` | 单独的统计密钥，返回个人在线统计，默认关闭 |
 | `POST /v1/heartbeat` | 使用 `Authorization: Bearer <设备密钥>`。请求体为空时只报告在线，开启分享时可发送 UTF-8 纯文本应用名 |
 | `POST /v1/offline` | 使用同样的认证并留空请求体，通知服务器停止当前时段 |
 
@@ -53,9 +74,11 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 
 - 电脑约每分钟上报，150 秒后过期。Android 一般每 5 分钟上报，解锁并开启任意分享时约每分钟一次，900 秒后过期。
 - 心跳可使用 X-EchoDot-Power 和 X-EchoDot-Headset 两个可选请求头。前者形如 82;charging，百分比取 0 到 100 的十进制整数，状态为 battery、charging、plugged、full 或 unknown。无电池的 Windows 电脑可单独发送 ac。耳机头仅允许 0 到 100 的整数或 connected。离线请求不得带这两个头。
+- v0.4 增加可选的 `X-EchoDot-Details` 头。例如 `v4;uptime=8640;screen=on;locked=0;idle=61;charge=charging;fast=1;left=0;right=70;case=28;sync=1`。未选项省略，全部关闭时为 `v4`。离线时只允许 `v4` 或 `v4;sync=1`。重复或未知字段、自由文本、无效值都会被拒绝。
+- 开机和空闲以整秒计，空闲只适用于 Windows。屏幕取 `on/off/dim`，锁屏取 `1/0`。充电字段取 `charging/full/battery/plugged` 或 Windows 的 `ac`。快充、低电量及同步开启只用 `1`。三个耳机分项分别为 0 至 100。详细读数在 `details` 中，最后同步由服务端写入 `lastSync`。未公开或取不到的项为空或省略。收到锁屏或熄屏信号时忽略应用名。
 - 详情中的 power 包含 percent 和 state。headset 的 percent 为空表示已连接但无法读取电量。未分享或已过期的整项为 null。powerUntil 为服务器指定的过期时间。只保存最近一次读数，最多 420 秒且不超过在线过期时间。任一字段缺失时，下次成功心跳会清除该字段。应用名、设备电量和耳机均不加入在线时段。
 - 当前应用名在独立键中最多保留 105 秒。再次发送空心跳或主动离线成功后会清除。应用名不进入历史时段。
-- `lastSeen` 是最后一次有效信号的服务器时间。`sessions` 是最近 24 小时的在线区间，单位为 Unix 毫秒。断网时会包含心跳等待过期的时间。已结束时段最多保留 1440 段。最后在线时间单独保留，长时间离线后仍可见。
+- v0.4 客户端在线时 `lastSeen` 为空，只有主动分享同步时间时才返回 `lastSync`。离线后 `lastSeen` 仍表示最后一次有效在线信号。未公开同步时，接口只给浏览器最长 45 秒的显示有效期，临近过期时按 5 秒分档。服务端仍按原始心跳判定在线。公开时段和状态变化仍有可能被外部观察。`sessions` 是最近 24 小时的在线区间，单位为 Unix 毫秒。断网时会包含心跳等待过期的时间。已结束时段最多保留 1440 段。最后在线时间单独保留，长时间离线后仍可见。
 - 部署和存储平台可能另行记录请求元数据。请按自己的需要检查平台日志设置和用量。
 
 ## 本地测试

@@ -1,3 +1,4 @@
+#define COBJMACROS
 #include "device.h"
 #include "foreground.h"
 #include <wtsapi32.h>
@@ -11,24 +12,44 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.3  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.4  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window;
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
-static HFONT headline;
 static Device device;
 static BOOL busy, pausing, exiting, hasIcon, background;
 static BOOL locked, sessionEvents, pending;
+static int displayState=-1,lockState=-1;
+static volatile LONG privacyVersion;
+static HPOWERNOTIFY displayListener;
+static const GUID displayGuid={0x2b84c20e,0xad23,0x4ddf,{0x93,0xdb,0x05,0xff,0xbd,0x7e,0xfc,0xa5}};
+static int currentLock(void) {
+    LPWSTR raw=NULL;
+    DWORD bytes=0;
+    if(!WTSQuerySessionInformationW(WTS_CURRENT_SERVER_HANDLE,WTS_CURRENT_SESSION,WTSSessionInfoEx,&raw,&bytes))return -1;
+    int result=-1;
+    WTSINFOEXW *info=(WTSINFOEXW*)raw;
+    if(info && bytes>=sizeof(*info) && info->Level==1) {
+        DWORD state=info->Data.WTSInfoExLevel1.SessionFlags;
+        if(state==WTS_SESSIONSTATE_LOCK || state==WTS_SESSIONSTATE_UNLOCK)
+            result=state==WTS_SESSIONSTATE_LOCK;
+    }
+    WTSFreeMemory(raw);
+    return result;
+}
 static HINSTANCE instance;
 
-typedef struct { Device copy; BOOL online; Reading reading; } Request;
+typedef struct { Device copy; BOOL online; Reading reading; int display,lock; LONG version; } Request;
 static Request request;
+#include "monitor.h"
+#include "layout.h"
 
 static void status(const WCHAR *state, const WCHAR *info) {
-    SetDlgItemTextW(window, ID_STATUS, state);
-    SetDlgItemTextW(window, ID_INFO, info);
-    wsprintfW(tray.szTip,L"EchoDot · %s\n%s",state,info);
+    lstrcpynW(syncTitle,state,64);
+    lstrcpynW(syncMessage,info,136);
+    repaint();
+    swprintf(tray.szTip,128,L"EchoDot · %.32ls\n%.78ls",state,info);
     if (hasIcon) Shell_NotifyIconW(NIM_MODIFY,&tray);
 }
 
@@ -36,6 +57,8 @@ static void controls(void) {
     BOOL editable = !device.enabled && !pausing;
     EnableWindow(GetDlgItem(window,ID_HOST),editable);
     EnableWindow(GetDlgItem(window,ID_KEY),editable);
+    EnableWindow(GetDlgItem(window,ID_UNSHARE),!pausing && !exiting);
+    for(int id=ID_UPTIME;id<=ID_LAST_SYNC;id++)EnableWindow(GetDlgItem(window,id),!pausing && !exiting);
     EnableWindow(GetDlgItem(window,ID_SHARE),!pausing && !exiting);
     EnableWindow(GetDlgItem(window,ID_POWER),!pausing && !exiting);
     EnableWindow(GetDlgItem(window,ID_HEADSET),!pausing && !exiting);
@@ -47,12 +70,23 @@ static void controls(void) {
 static DWORD WINAPI sendThread(void *param) {
     Request *r = param;
     WCHAR label[49]={0};
-    if (r->online && r->copy.shareApp) foregroundApp(label);
-    r->reading=sampleReading(r->online && r->copy.sharePower,r->online && r->copy.shareHeadset);
-    DWORD code = postReading(&r->copy,r->online,label,&r->reading);
-    if (label[0] && code==400) code=postReading(&r->copy,TRUE,NULL,&r->reading);
-    if (r->online && code==400 && (r->copy.sharePower || r->copy.shareHeadset)) {
-        r->reading=sampleReading(FALSE,FALSE);
+    r->reading=sampleReading(r->online && r->copy.sharePower,r->online && r->copy.shareHeadset,
+        r->online?r->copy.fields:0,r->display,r->lock);
+    // Hardware reads can take time. Recheck the session and invalidate
+    // the entire sample if any permission changed while it was collected.
+    if(r->online && (r->copy.shareApp || (r->copy.fields&SHOW_LOCK))) {
+        int latest=currentLock();
+        if(latest>=0) r->reading.locked=latest;
+        if(r->copy.shareApp && r->display!=0 && r->reading.locked==0)foregroundApp(label);
+    }
+    DWORD code = 0;
+    if(!r->online || r->version==InterlockedCompareExchange(&privacyVersion,0,0))
+        code=postReading(&r->copy,r->online,label,&r->reading);
+    if (label[0] && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0))
+        code=postReading(&r->copy,TRUE,NULL,&r->reading);
+    if (r->online && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0) &&
+        (r->copy.sharePower || r->copy.shareHeadset || r->copy.fields)) {
+        r->reading=sampleReading(FALSE,FALSE,0,-1,-1);
         code=postLabel(&r->copy,TRUE,NULL);
     }
     SecureZeroMemory(label,sizeof(label));
@@ -65,8 +99,15 @@ static void sendSignal(BOOL online) {
     if (busy) { if (online) pending=TRUE; return; }
     pending=FALSE;
     busy = TRUE;
+    request.version=InterlockedCompareExchange(&privacyVersion,0,0);
     request.copy = device;
-    if (locked) request.copy.shareApp=FALSE;
+    request.display=displayState;
+    request.lock=lockState;
+    if(online && (device.fields&SHOW_LOCK || device.shareApp)) {
+        int current=currentLock();
+        if(current>=0)request.lock=current;
+    }
+    if (locked || request.lock==1) request.copy.shareApp=FALSE;
     request.online = online;
     HANDLE thread = CreateThread(NULL,0,sendThread,&request,0,NULL);
     if (thread) CloseHandle(thread);
@@ -85,11 +126,11 @@ static void start(void) {
 
 static void stop(BOOL quit) {
     if (exiting) return;
+    InterlockedIncrement(&privacyVersion);
     exiting = quit;
     KillTimer(window,REFRESH);
     KillTimer(window,AFTER_HIDE);
     KillTimer(window,POWER_CHANGED);
-    SetDlgItemTextW(window,ID_READING,L"");
     if (quit) {
         ShowWindow(window,SW_HIDE);
         if (!device.enabled && !pausing) { DestroyWindow(window); return; }
@@ -125,6 +166,7 @@ static void toggle(void) {
     }
     lstrcpyW(temp.key,key);
     temp.enabled = TRUE;
+    temp.fields=device.fields;
     temp.shareApp = IsDlgButtonChecked(window,ID_SHARE)==BST_CHECKED;
     temp.sharePower = IsDlgButtonChecked(window,ID_POWER)==BST_CHECKED;
     temp.shareHeadset = IsDlgButtonChecked(window,ID_HEADSET)==BST_CHECKED;
@@ -132,33 +174,16 @@ static void toggle(void) {
         MessageBoxW(window,L"保存失败，请确认可以写入当前用户配置。",L"EchoDot",MB_ICONWARNING);
         return;
     }
+    if(_wcsicmp(temp.host,device.host) || wcscmp(temp.key,device.key))saveSuccess(FALSE);
     device = temp;
     SecureZeroMemory(&temp,sizeof(temp));
     SecureZeroMemory(key,sizeof(key));
     start();
 }
 
-static void showReading(const Reading *r) {
-    WCHAR text[96]={0}, value[24]={0};
-    if (device.sharePower && r->power[0]) {
-        if (!wcscmp(r->power,L"ac")) wcscpy(text,L"外接电源");
-        else {
-            const WCHAR *state=wcschr(r->power,L';');
-            swprintf(text,96,L"电脑 %d%%%ls",_wtoi(r->power),
-                !wcscmp(state,L";charging") ? L" 充电中" : !wcscmp(state,L";full") ? L" 已充满" :
-                !wcscmp(state,L";plugged") ? L" 已接电源" : L"");
-        }
-    }
-    if (device.shareHeadset && r->headset>=HEADSET_UNKNOWN) {
-        if (text[0]) wcscat(text,L"   ·   ");
-        if (r->headset==HEADSET_UNKNOWN) wcscat(text,L"耳机已连接");
-        else { swprintf(value,24,L"耳机 %d%%",r->headset); wcscat(text,value); }
-    }
-    SetDlgItemTextW(window,ID_READING,text);
-}
-
 static void handleResponse(DWORD code, BOOL online) {
     busy = FALSE;
+    if(code==204)saveSuccess(TRUE);
     if (pausing) {
         if (online) { sendSignal(FALSE); return; }
         if (exiting) { DestroyWindow(window); return; }
@@ -169,14 +194,12 @@ static void handleResponse(DWORD code, BOOL online) {
     }
     if (pending && device.enabled) { sendSignal(TRUE); return; }
     WCHAR line[96];
-    if (code!=204) SetDlgItemTextW(window,ID_READING,L"");
     if (code == 204) {
-        showReading(&request.reading);
         SYSTEMTIME t;
         GetLocalTime(&t);
         wsprintfW(line,L"上次同步  %02u:%02u:%02u  ·  %s",t.wHour,t.wMinute,t.wSecond,
             device.shareApp && !locked ? L"应用分享已开启" :
-            device.sharePower || device.shareHeadset ? L"设备状态已同步" : L"仅分享在线状态");
+            device.sharePower || device.shareHeadset || device.fields ? L"设备状态已同步" : L"仅分享在线状态");
         status(L"电脑在线",line);
     } else if (code == 401) status(L"密钥有误",L"请暂停后检查本机密钥。");
     else if (code == 0) status(L"暂未连通",L"请检查网络和地址，一分钟后重试。");
@@ -208,6 +231,69 @@ static void openSettings(void) {
     SetForegroundWindow(window);
 }
 
+static void updateChecks(void){
+    CheckDlgButton(window,ID_SHARE,device.shareApp?BST_CHECKED:BST_UNCHECKED);
+    CheckDlgButton(window,ID_POWER,device.sharePower?BST_CHECKED:BST_UNCHECKED);
+    CheckDlgButton(window,ID_HEADSET,device.shareHeadset?BST_CHECKED:BST_UNCHECKED);
+    for(int id=ID_UPTIME;id<=ID_LAST_SYNC;id++)
+        CheckDlgButton(window,id,device.fields&(1u<<(id-ID_UPTIME))?BST_CHECKED:BST_UNCHECKED);
+    CheckDlgButton(window,ID_RECORD,view.record?BST_CHECKED:BST_UNCHECKED);
+    repaint();
+}
+static void applySharing(void){
+    InterlockedIncrement(&privacyVersion);
+    if(device.host[0] && !save(&device)){
+        device.fields=0;device.shareApp=device.shareHeadset=device.sharePower=FALSE;
+        MessageBoxW(window,L"无法保存。已为本次运行关闭全部可选分享，重启前请再次确认设置。",L"EchoDot",MB_ICONWARNING);
+    }
+    updateChecks();
+    if(device.enabled && !exiting && !pausing)sendSignal(TRUE);
+}
+static void changeSharing(int id){
+    if(pausing || exiting){updateChecks();return;}
+    BOOL on=IsDlgButtonChecked(window,id)==BST_CHECKED;
+    if(id==ID_SHARE){
+        if(on && !device.shareApp && MessageBoxW(window,
+            L"访客将看到解锁时的当前应用名，例如“微信”或“Google Chrome”。\n不上传标题、网址、文件名或聊天内容。",L"公开应用名",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK){
+            updateChecks();return;
+        }
+        device.shareApp=on;
+    }else if(id==ID_HEADSET)device.shareHeadset=on;
+    else if(id==ID_POWER)device.sharePower=on;
+    else if(id>=ID_UPTIME && id<=ID_LAST_SYNC){
+        DWORD bit=1u<<(id-ID_UPTIME);
+        if(on)device.fields|=bit;else device.fields&=~bit;
+    }else return;
+    applySharing();
+}
+static void changeRecording(void){
+    BOOL on=IsDlgButtonChecked(window,ID_RECORD)==BST_CHECKED;
+    DWORD flag=on;
+    if(!storeValue(L"RecordLocal",REG_DWORD,&flag,sizeof(flag))){
+        updateChecks();
+        MessageBoxW(window,L"设置保存失败，记录状态未变。",L"EchoDot",MB_ICONWARNING);return;
+    }
+    if(!on)observeLocal(-1,TRUE);
+    view.record=on;
+    localRefresh(TRUE,FALSE);updateChecks();
+}
+static void clearHistory(void){
+    if(MessageBoxW(window,L"永久删除这台电脑上的每日联网时长？\n网站记录和同步设置不受影响。",
+        L"清除本机统计",MB_OKCANCEL|MB_DEFBUTTON2|MB_ICONQUESTION)!=IDOK)return;
+    LocalBook old=view.book;
+    localReset(&view.book);view.changed=TRUE;
+    observeLocal(view.record?view.connected:-1,TRUE);
+    if(view.changed){
+        view.book=old;
+        MessageBoxW(window,L"清除失败，请检查 Windows 用户权限。",L"EchoDot",MB_ICONWARNING);
+    }else MessageBoxW(window,L"本机统计已清除。",L"EchoDot",MB_ICONINFORMATION);
+    chooseDay(0);
+}
+static void changePage(int page){
+    layout(page,TRUE);
+    localRefresh(IsWindowVisible(window),FALSE);
+}
+
 static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     if (msg == taskbarCreated && msg) {
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
@@ -218,17 +304,13 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     case WM_INITDIALOG: {
         window = h;
         sessionEvents=WTSRegisterSessionNotification(h,NOTIFY_FOR_THIS_SESSION);
+        lockState=currentLock();
+        locked=lockState==1;
+        displayListener=RegisterPowerSettingNotification(h,&displayGuid,DEVICE_NOTIFY_WINDOW_HANDLE);
         HICON icon = LoadIconW(instance,MAKEINTRESOURCEW(ID_ICON));
         SendMessageW(h, WM_SETICON,ICON_SMALL,(LPARAM)icon);
         SendMessageW(h, WM_SETICON,ICON_BIG,(LPARAM)icon);
-        LOGFONTW font = {0};
-        GetObjectW((HFONT)SendDlgItemMessageW(h,ID_STATUS,WM_GETFONT,0,0),sizeof(font),&font);
-        font.lfHeight = font.lfHeight*13/10;
-        font.lfWeight = FW_BOLD;
-        headline = CreateFontIndirectW(&font);
-        SendDlgItemMessageW(h,ID_STATUS,WM_SETFONT,(WPARAM)headline,TRUE);
-        SendDlgItemMessageW(h,ID_HOST,EM_SETCUEBANNER,TRUE,(LPARAM)L"https://status.example.com");
-        SendDlgItemMessageW(h,ID_KEY,EM_SETCUEBANNER,TRUE,(LPARAM)L"粘贴电脑密钥");
+        loadLocal();
         SendDlgItemMessageW(h,ID_HOST,EM_SETLIMITTEXT,300,0);
         SendDlgItemMessageW(h,ID_KEY,EM_SETLIMITTEXT,70,0);
         tray.cbSize = sizeof(tray);
@@ -246,22 +328,68 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             wsprintfW(address,L"https://%s",device.host);
             SetDlgItemTextW(h,ID_HOST,address);
             SetDlgItemTextW(h,ID_KEY,device.key);
-            CheckDlgButton(h,ID_SHARE,device.shareApp ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(h,ID_POWER,device.sharePower ? BST_CHECKED : BST_UNCHECKED);
-            CheckDlgButton(h,ID_HEADSET,device.shareHeadset ? BST_CHECKED : BST_UNCHECKED);
             if (device.enabled) start();
             else status(L"已暂停",L"点击下方按钮即可恢复同步。");
         } else {
             SecureZeroMemory(&device,sizeof(device));
-            // Keep the example in the hint only, never in the saved configuration.
             SetDlgItemTextW(h,ID_HOST,L"");
-            background = FALSE;
         }
+        updateChecks();controls();initUI();
+        localRefresh(FALSE,FALSE);
         if (!background || !hasIcon) ShowWindow(h,SW_SHOW);
         return TRUE;
     }
-    case WM_COMMAND:
-        switch (LOWORD(w)) {
+    case WM_PAINT: {
+        PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);
+        if(view.page==2){
+            for(int i=ID_HOST;i<=ID_KEY;i++){
+                Box b=ui.items[i];
+                ExcludeClipRect(dc,px(b.x),px(b.y),px(b.x)+px(b.w),px(b.y)+px(b.h));
+            }
+        }
+        renderTo(dc,0,0,ui.width,ui.height);
+        EndPaint(h,&ps);
+        return TRUE;
+    }
+    case WM_ERASEBKGND:return TRUE;
+    case WM_PRINTCLIENT:renderTo((HDC)w,0,0,ui.width,ui.height);return TRUE;
+    case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:
+        if(l && ((HWND)l==GetDlgItem(h,ID_HOST) || (HWND)l==GetDlgItem(h,ID_KEY))){
+            SetTextColor((HDC)w,rgb(ui.ink));SetBkColor((HDC)w,rgb(ui.field));
+            return (INT_PTR)ui.fieldBrush;
+        }
+        return FALSE;
+    case WM_DPICHANGED:if(ui.ready)fitWindow(HIWORD(w),(RECT*)l);return TRUE;
+    case WM_SETTINGCHANGE:case WM_THEMECHANGED:
+        if(ui.ready)appearance();
+        return FALSE;
+    case LOCAL_RESULT:finishAccessory();repaint();return TRUE;
+    case WM_COMMAND: {
+        int id=LOWORD(w);
+        if(id>=ID_UPTIME && id<=ID_LAST_SYNC){changeSharing(id);return TRUE;}
+        switch(id){
+        case ID_HOME:case ID_PUBLIC:case ID_CONFIG:changePage(id-ID_HOME);break;
+        case ID_CONNECT:changePage(2);break;
+        case ID_THEME:
+            view.theme=(view.theme+1)%3;
+            storeValue(L"Theme",REG_DWORD,&view.theme,sizeof(view.theme));appearance();break;
+        case ID_WEEK:case ID_MONTH:
+            view.range=id==ID_WEEK?7:30;
+            storeValue(L"LocalRange",REG_DWORD,&view.range,sizeof(view.range));
+            chooseDay(view.age);break;
+        case ID_PREVIOUS:chooseDay(view.age+1);break;
+        case ID_NEXT:chooseDay(view.age-1);break;
+        case ID_CHART:break;
+        case ID_REREAD:localRefresh(TRUE,TRUE);repaint();break;
+        case ID_SHARE:case ID_POWER:case ID_HEADSET:changeSharing(id);break;
+        case ID_UNSHARE:
+            if(!pausing && !exiting && MessageBoxW(h,L"关闭本机全部可选分享？\n保留基础在线状态和最近 24 小时的在线记录。",
+                L"关闭分享",MB_OKCANCEL|MB_ICONQUESTION)==IDOK){
+                device.fields=0;device.shareApp=device.sharePower=device.shareHeadset=FALSE;applySharing();
+            }
+            break;
+        case ID_RECORD:changeRecording();break;
+        case ID_CLEAR:clearHistory();break;
         case ID_SETTINGS: openSettings(); break;
         case ID_PROJECT:
             if ((INT_PTR)ShellExecuteW(h,L"open",project,NULL,NULL,SW_SHOWNORMAL)<=32)
@@ -269,37 +397,6 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             break;
         case ID_SYNC: toggle(); break;
         case ID_EXIT: stop(TRUE); break;
-        case ID_POWER: case ID_HEADSET: {
-            if (pausing || exiting) break;
-            BOOL *option=LOWORD(w)==ID_POWER ? &device.sharePower : &device.shareHeadset;
-            *option=IsDlgButtonChecked(h,LOWORD(w))==BST_CHECKED;
-            if (device.host[0] && !save(&device)) {
-                *option=FALSE;
-                CheckDlgButton(h,LOWORD(w),BST_UNCHECKED);
-                MessageBoxW(h,L"无法保存设置，本次运行已关闭该项分享。",L"EchoDot",MB_ICONWARNING);
-            }
-            SetDlgItemTextW(h,ID_READING,L"");
-            if (device.enabled) sendSignal(TRUE);
-            break;
-        }
-        case ID_SHARE: {
-            if (pausing || exiting) break;
-            BOOL on=IsDlgButtonChecked(h,ID_SHARE)==BST_CHECKED;
-            if (on && !device.shareApp) {
-                if (MessageBoxW(h,L"访客将看到当前应用的名称，例如“微信”或“Google Chrome”。\n不上传标题、网址、文件名或聊天内容。可随时取消勾选。",L"公开应用名",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK) {
-                    CheckDlgButton(h,ID_SHARE,BST_UNCHECKED);
-                    break;
-                }
-            }
-            device.shareApp=on;
-            if (device.host[0] && !save(&device)) {
-                device.shareApp=FALSE;
-                CheckDlgButton(h,ID_SHARE,BST_UNCHECKED);
-                MessageBoxW(h,L"分享设置未能保存，本次运行已停止分享应用名。请检查用户权限。",L"EchoDot",MB_ICONWARNING);
-            }
-            if (device.enabled) sendSignal(TRUE);
-            break;
-        }
         case ID_AUTORUN: {
             BOOL on = IsDlgButtonChecked(h,ID_AUTORUN)==BST_CHECKED;
             if (!setAutorun(on)) {
@@ -311,7 +408,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         case ID_HIDE: case IDCANCEL: SendMessageW(h,WM_CLOSE,0,0); break;
         default: return FALSE;
         }
+        repaint();
         return TRUE;
+    }
     case TRAY_EVENT:
         if (l == WM_RBUTTONUP) showMenu();
         if (l == WM_LBUTTONUP) openSettings();
@@ -322,13 +421,23 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT ||
             w==WTS_CONSOLE_CONNECT || w==WTS_REMOTE_CONNECT) {
             locked=w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT;
-            if (device.enabled && device.shareApp && !pausing && !exiting) sendSignal(TRUE);
+            lockState=(w==WTS_SESSION_LOCK || w==WTS_SESSION_UNLOCK)?(w==WTS_SESSION_LOCK):currentLock();
+            if (device.enabled && (device.shareApp || (device.fields&SHOW_LOCK)) && !pausing && !exiting) {
+                InterlockedIncrement(&privacyVersion);
+                sendSignal(TRUE);
+            }
         }
         return TRUE;
     case WM_TIMER:
+        if(w==LOCAL_TICK){
+            BOOL shown=IsWindowVisible(h) && !IsIconic(h);
+            localRefresh(shown,FALSE);
+            if(shown && view.page==0)chooseDay(view.age);
+            return TRUE;
+        }
         if (w == POWER_CHANGED) {
             KillTimer(h,POWER_CHANGED);
-            if (device.enabled && device.sharePower && !pausing && !exiting) sendSignal(TRUE);
+            if (device.enabled && (device.sharePower || (device.fields&(POWER_FIELDS|SHOW_SCREEN))) && !pausing && !exiting) sendSignal(TRUE);
         }
         if (w == AFTER_HIDE) {
             KillTimer(h,AFTER_HIDE);
@@ -338,12 +447,40 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         if (w == EXIT_LIMIT) DestroyWindow(h);
         return TRUE;
     case WM_SHOWWINDOW:
+        if(ui.ready && !exiting){
+            localRefresh((BOOL)w,(BOOL)w);
+            if(w)repaint();else releaseBuffer();
+        }
         if (!w && device.enabled && device.shareApp && !pausing && !exiting)
             SetTimer(h,AFTER_HIDE,5500,NULL);
         return FALSE;
     case WM_POWERBROADCAST:
+        if(w==PBT_APMSUSPEND){
+            view.asleep=TRUE;
+            KillTimer(h,LOCAL_TICK);
+            if(view.record)observeLocal(-1,TRUE);
+        }
+        if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
+            view.asleep=FALSE;
+            localRefresh(IsWindowVisible(h),TRUE);repaint();
+        }
+        if (w==PBT_POWERSETTINGCHANGE && l) {
+            POWERBROADCAST_SETTING *event=(POWERBROADCAST_SETTING*)l;
+            if(!memcmp(&event->PowerSetting,&displayGuid,sizeof(displayGuid)) && event->DataLength==sizeof(DWORD)) {
+                DWORD state;
+                memcpy(&state,event->Data,sizeof(state));
+                int previous=displayState;
+                displayState=state<=2?(int)state:-1;
+                if(device.enabled && previous!=displayState && !pausing && !exiting &&
+                   (device.shareApp || (device.fields&SHOW_SCREEN))) {
+                    InterlockedIncrement(&privacyVersion);
+                    sendSignal(TRUE);
+                }
+                return TRUE;
+            }
+        }
         if (w == PBT_APMRESUMEAUTOMATIC && device.enabled && !pausing) sendSignal(TRUE);
-        if (w==PBT_APMPOWERSTATUSCHANGE && device.enabled && device.sharePower && !pausing)
+        if (w==PBT_APMPOWERSTATUSCHANGE && device.enabled && (device.sharePower || (device.fields&POWER_FIELDS)) && !pausing)
             SetTimer(h,POWER_CHANGED,2500,NULL);
         return FALSE;
     case WM_SYSCOMMAND:
@@ -354,9 +491,10 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         else stop(TRUE);
         return TRUE;
     case WM_DESTROY:
+        if(displayListener)UnregisterPowerSettingNotification(displayListener);
         if (sessionEvents) WTSUnRegisterSessionNotification(h);
         Shell_NotifyIconW(NIM_DELETE,&tray);
-        if (headline) DeleteObject(headline);
+        releaseLocal();releaseUI();
         PostQuitMessage(0);
         return TRUE;
     }
@@ -378,6 +516,10 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
         CloseHandle(mutex);
         return 0;
     }
+    HRESULT com=CoInitializeEx(NULL,COINIT_APARTMENTTHREADED);
+    GdiplusStartupInput input={0};input.GdiplusVersion=1;
+    ULONG_PTR gdip=0;
+    if(GdiplusStartup(&gdip,&input,NULL)!=Ok)return 1;
     taskbarCreated = RegisterWindowMessageW(L"TaskbarCreated");
     INITCOMMONCONTROLSEX init = {sizeof(init),ICC_STANDARD_CLASSES};
     InitCommonControlsEx(&init);
@@ -387,6 +529,8 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
     while (GetMessageW(&msg,NULL,0,0)>0) {
         if (!IsDialogMessageW(h,&msg)) { TranslateMessage(&msg); DispatchMessageW(&msg); }
     }
+    GdiplusShutdown(gdip);
+    if(SUCCEEDED(com))CoUninitialize();
     if (mutex) CloseHandle(mutex);
     return 0;
 }

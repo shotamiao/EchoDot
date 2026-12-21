@@ -1,0 +1,38 @@
+    <section id="statistics" hidden aria-labelledby="stats-heading">
+      <h2 id="stats-heading"><button id="stats-toggle" aria-expanded="false" aria-controls="stats-body">
+        <svg class="icon" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 20h18M5 16V9m7 7V4m7 12v-5" stroke-width="2.3"/></svg>
+        在线统计<span id="stats-kind"></span><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg>
+      </button></h2>
+      <div id="stats-body" hidden>
+        <!-- PRIVATE ACCESS -->
+        <div id="stat-data" hidden>
+          <div class="stats-toolbar">
+            <label><select id="stats-select" aria-label="查看全部或单台设备的在线统计"></select><svg class="icon" aria-hidden="true"><use href="#i-down"/></svg></label>
+            <div class="ranges" role="group" aria-label="统计天数">
+              <button data-days="7" aria-pressed="true">近 7 天</button>
+              <button data-days="30" aria-pressed="false">近 30 天</button>
+            </div>
+          </div>
+          <dl class="stat-numbers">
+            <div><dt>在线合计</dt><dd id="stat-total"></dd></div>
+            <div><dt>最长连续在线</dt><dd id="stat-longest"></dd></div>
+            <div><dt>在线天数</dt><dd id="stat-count"></dd></div>
+          </dl>
+          <div class="plot-caption"><h3>每日在线时长</h3><output id="stat-tip" aria-live="polite"></output></div>
+          <div class="stat-plot" id="stat-plot" role="group" aria-label="每日在线时长柱状图，使用左右方向键按日切换"></div>
+          <div class="stat-columns">
+            <div>
+              <h3>近 30 天热力图</h3>
+              <div id="heatmap" class="heatmap" role="group" aria-label="在线热力图，按天点选，上下移动一天，左右移动一周"></div>
+              <div id="heat-key" aria-label="颜色越深，在线时间越长">少 <i></i><i></i><i></i><i></i><i></i> 多</div>
+            </div>
+            <div class="distribution">
+              <h3>各设备在线占比</h3>
+              <div id="shares"></div>
+              <p>占比按各设备累计时长计算。多台同时在线，总时长只计一次。</p>
+            </div>
+          </div>
+          <div class="stats-end"><p id="stat-at"></p><button id="stats-lock" hidden>锁定统计</button></div>
+        </div>
+      </div>
+    </section>

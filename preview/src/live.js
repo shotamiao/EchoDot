@@ -48,10 +48,12 @@ function createPageSource() {
       const phones=d.headset && (valid(d.headset.percent) || d.headset.percent===null);
       const lastSeen=number(d.lastSeen)?d.lastSeen:null;
       const expiresAt=number(d.expiresAt)?d.expiresAt:null;
-      const powerUntil=lastSeen && number(d.powerUntil)?Math.min(expiresAt,lastSeen+420000,d.powerUntil):null;
-      const appUntil=lastSeen && number(d.appUntil)?Math.min(expiresAt,lastSeen+105000,d.appUntil):null;
+      const powerUntil=number(d.powerUntil)?Math.min(expiresAt,(lastSeen??data.asOf)+420000,d.powerUntil):null;
+      const appUntil=number(d.appUntil)?Math.min(expiresAt,(lastSeen??data.asOf)+105000,d.appUntil):null;
       devices[key]={online:d.online,expiresAt,lastSeen,appUntil,powerUntil,sessions:d.sessions,
         trackedFrom:number(d.trackedFrom)?d.trackedFrom:null,
+        lastSync:number(d.lastSync) && d.lastSync<=data.asOf?d.lastSync:null,
+        details:publicFields(d.details,mobile,{}),
         power:battery||ac ? d.power:null,headset:phones?d.headset:null,
         app:typeof d.app==='string' && d.app.length<=96?d.app:null};
     }
@@ -66,7 +68,7 @@ function createPageSource() {
       const d=devices[key]={...source};
       d.online=d.online && (d.expiresAt===null || d.expiresAt>now);
       if (!d.online || d.appUntil<=now) d.app=null;
-      if (!d.online || d.powerUntil<=now) d.power=d.headset=null;
+      if (!d.online || d.powerUntil<=now) d.power=d.headset=d.details=null;
       const last=d.sessions.at(-1);
       if (source.online && d.expiresAt && last?.[1]===data.asOf) {
         d.sessions=source.sessions.slice();

@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {keys,readCommand,snapshot,writeCommand} from '../lib/history.js';
+import {statsRead,statsKeys,aggregate} from '../lib/statistics.js';
 import {powerReport} from '../lib/power.js';
 
 const roster=[
@@ -62,4 +63,57 @@ test('actual Lua transition isolates simultaneous phones, drops stale reports an
   assert.deepEqual(resumed.sessions,[[at,at+908000],[at+950000,at+950100]]);
   assert.equal(view(18,951100)['phone-a'].power,null);
   assert(!JSON.stringify(result[18]).includes('|'));
+});
+
+test('private archive, expiry, logout, crossing midnight, late arrivals and opt-out use the production Lua code',()=>{
+  const start=Date.parse('2026-03-01T23:59:00+08:00');
+  const capture=(i,sec,active=true,statistics=true,sync=2)=>{
+    const d=roster[i], t=start+sec*1000;
+    return writeCommand(d.id,active,'Reader',t,d.platform,t+'|23;unknown|8|v4;screen=off',{statistics,sync});
+  };
+  const priv=statsRead(roster), k=statsKeys('phone-a');
+  const result=execute([
+    capture(0,0,true,false),priv, capture(0,10),capture(2,40),capture(0,80,false,true,1),
+    capture(0,55),priv,read,['TTL',k[0]],['TTL',k[1]],
+    capture(2,3600),capture(2,3610,false),priv,
+    capture(0,90000,true,false),priv,read
+  ]);
+  assert(result[1].every(x=>x===null));
+  assert.equal(result[5],0);
+  assert.equal(result[8],30*86400);assert.equal(result[9],30*86400);
+  assert(!JSON.stringify(result[6]).match(/screen|Reader|unknown|battery|v4|\|/));
+  const stat=(index,sec)=>aggregate(result[index],start+sec*1000,roster).periods[7];
+  const week=stat(6,100);
+  assert.deepEqual(week.days.slice(-2),[50000,40000]);
+  assert.equal(week.longest,90000);
+  assert.equal(week.devices[0].total,70000);
+  assert.equal(week.devices[2].total,60000);
+  const publicData=snapshot(result[7],start+100000,true,roster).devices;
+  assert.equal(publicData['phone-a'].lastSync,start+80000);
+  assert.equal(publicData['phone-a'].details,null);
+  assert.equal(publicData.windows.lastSync,null);
+  assert.equal(publicData.windows.lastSeen,null);
+  assert.equal(publicData.windows.details.screen,'off');
+  assert.equal(stat(12,3620).total,190000);
+  assert.equal(stat(12,3620).longest,180000);
+  assert.equal(stat(12,3620).devices[2].total,160000);
+  assert.deepEqual(result[14].slice(0,2),[null,null]);
+  assert.deepEqual(snapshot(result[15],start+90000000,true,roster).devices['phone-a'].sessions,[]);
+  assert(!JSON.stringify(read).match(/archive|:period/));
+});
+
+test('30-day archive only counts within the active window and never widens the public day',()=>{
+  const D=86400000, commands=[];
+  for(let i=0;i<34;i++) {
+    const t=at+i*D;
+    commands.push(writeCommand('windows',true,'',t,'windows','',{statistics:true}));
+    commands.push(writeCommand('windows',false,'',t+60000,'windows','',{statistics:true}));
+  }
+  const rs=[roster[2]],now=at+33*D+61000;
+  const [priv,pub]=execute([...commands,statsRead(rs),readCommand(true,rs)]).slice(-2);
+  const {periods}=aggregate(priv,now,rs);
+  assert.equal(periods[30].total,30*60000);
+  assert.equal(periods[7].total,7*60000);
+  assert.equal(periods[7].longest,60000);
+  assert.equal(snapshot(pub,now,true,rs).devices.windows.sessions.length,1);
 });

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>设备清单 · EchoDot v0.3</title>
+  <title>设备清单 · EchoDot v0.4</title>
   <link rel="icon" href="data:,">
   <style>:root {
   color-scheme: light;
@@ -217,7 +217,7 @@ option { background-color:var(--panel); }
 .section-caption { display:flex; align-items:center; justify-content:space-between; margin:0 1px 10px; }
 .section-caption span { display:none; font-size:12px; color:var(--muted); }
 .devices { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
-article,.timeline-card,.notice {
+article,.timeline-card,.notice,#statistics {
   border:1px solid var(--edge);
   border-top-color:var(--rim);
   border-right-color:color-mix(in srgb,var(--rim) 58%,var(--edge));
@@ -558,7 +558,16 @@ footer { gap:6px; }
   h2 { font-size:14px; }
   button { padding:6px 9px; }
   .sheet { padding-inline:13px; }
-}</style>
+}
+.policy { grid-column:1/-1; border-top:1px solid var(--rule); padding-top:3px; }
+.policy summary,.policy label { cursor:pointer; color:var(--copy); font-size:13px; }
+.policy summary { padding:8px 0 2px; font-weight:600; }
+.policy p { font-size:13px; color:var(--muted); margin:6px 0; }
+.detail-options { display:grid; grid-template-columns:repeat(auto-fit,minmax(110px,1fr)); gap:2px 12px; }
+.detail-options label { display:flex; align-items:center; gap:6px; min-height:34px; }
+.detail-options label:last-child { grid-column:1/-1; border-top:1px solid var(--rule); margin-top:4px; padding-top:6px; }
+.detail-options label:has(:disabled) { opacity:.6; cursor:default; }
+.detail-options input { width:16px; height:16px; accent-color:var(--highlight); margin:0; }</style>
 </head>
 <body>
   <div class="wallpaper" aria-hidden="true"></div>
@@ -591,7 +600,7 @@ footer { gap:6px; }
         </ol>
       </section>
     </main>
-    <footer><span>EchoDot v0.3 · 离线工具</span>
+    <footer><span>EchoDot v0.4 · 离线工具</span>
     <a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">开发者 shotamiao · GitHub ↗</a></footer>
   </div>
   <template id="line"><article class="device-line">
@@ -600,11 +609,16 @@ footer { gap:6px; }
     <code></code>
     <div class="privacy">
       <label><input type="checkbox" class="power">设备电量</label>
-      <label><input type="checkbox" class="headset">耳机状态</label>
+      <label><input type="checkbox" class="headset">耳机总开关</label>
     </div>
     <div class="buttons">
       <button class="move-up">↑</button><button class="move-down">↓</button><button class="remove-device">移除</button>
     </div>
+    <details class="policy">
+      <summary>公开项与私有统计</summary>
+      <p>取消勾选后，服务端也会过滤该项。只有已在客户端开启的项目才可能公开。</p>
+      <div class="detail-options"></div>
+    </details>
   </article></template>
   <script>// A public alias and stable ID are set by the operator. The client sends
 // neither. References to independent environment variables keep keys out of
@@ -613,7 +627,8 @@ const defaults = [
   {id:'windows',platform:'windows',name:'Windows 电脑',tokenEnv:'WINDOWS_TOKEN'},
   {id:'android',platform:'android',name:'Android 手机',tokenEnv:'ANDROID_TOKEN'}
 ];
-const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset']);
+const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset','hideDetails','trackStats']);
+const detailNames=['uptime','screen','locked','idle','charge','fast','low','left','right','case','sync'];
 const keyName = /^(?:WINDOWS|ANDROID|ECHODOT_[A-Z0-9_]{1,40})_TOKEN$/;
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._+()（）·-]{0,23}$/u;
 const invalid = () => { throw new Error('Invalid device configuration'); };
@@ -623,22 +638,47 @@ function deviceList(list=defaults) {
   const ids=new Set(), variables=new Set();
   return list.map(entry=>{
     if (!entry || typeof entry!=='object' || Object.keys(entry).some(k=>!allowed.has(k))) invalid();
-    const {id,platform,name,tokenEnv,sharePower=true,shareHeadset=true}=entry;
+    const {id,platform,name,tokenEnv,sharePower=true,shareHeadset=true,hideDetails=[],trackStats=true}=entry;
     if (typeof id!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(id) || id in Object.prototype ||
         ids.has(id) || !['windows','android'].includes(platform) ||
         (['windows','android'].includes(id) && id!==platform) ||
         typeof name!=='string' || !namePattern.test(name) || name.trim()!==name ||
-        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || variables.has(tokenEnv) ||
+        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || tokenEnv==='ECHODOT_STATS_TOKEN' || variables.has(tokenEnv) ||
         (tokenEnv==='WINDOWS_TOKEN' && platform!=='windows') ||
         (tokenEnv==='ANDROID_TOKEN' && platform!=='android') ||
-        typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean') invalid();
+        typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean' ||
+        typeof trackStats!=='boolean' || !Array.isArray(hideDetails) ||
+        hideDetails.some(k=>!detailNames.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
     ids.add(id);
     variables.add(tokenEnv);
-    return {id,platform,name,sharePower,shareHeadset,tokenEnv};
+    return {id,platform,name,sharePower,shareHeadset,tokenEnv,
+      ...(hideDetails.length?{hideDetails}:{}),...(!trackStats?{trackStats:false}:{})};
   });
 }
 
 
+// These labels and keys are shared by the offline roster, demo and live view.
+const statusFields=[
+  ['uptime','开机时长'],['screen','屏幕亮灭'],['locked','锁屏状态'],
+  ['idle','空闲时间'],['sync','最后同步'],['charge','充电状态'],
+  ['fast','快充估算'],['low','低电量提示'],['left','左耳电量'],['right','右耳电量'],['case','充电盒电量']
+];
+const fieldsFor=mobile=>statusFields.filter(([k])=>k!=='idle'||!mobile);
+function publicFields(source,mobile,settings) {
+  const clean={};
+  if(!source || typeof source!=='object')return null;
+  for(const [key] of fieldsFor(mobile)) {
+    if(settings[key]===false)continue;
+    const value=source[key];
+    if(key==='charge' && ['full','charging','battery','plugged',...(mobile?[]:['ac'])].includes(value) ||
+       key==='screen' && ['off','on','dim'].includes(value) ||
+       key==='locked' && typeof value==='boolean' ||
+       ['fast','low'].includes(key) && value===true ||
+       ['uptime','idle','left','right','case'].includes(key) &&
+        Number.isInteger(value) && value>=0 && value<=(['idle','uptime'].includes(key)?999999999:100))clean[key]=value;
+  }
+  return Object.keys(clean).length?clean:null;
+}
 (()=>{
   'use strict';
   const $=id=>document.getElementById(id);
@@ -699,8 +739,33 @@ function deviceList(list=defaults) {
         const input=q(field);
         input.checked=entry[prop];
         input.setAttribute('aria-label',name+' '+input.parentNode.textContent);
-        input.onchange=()=>{entry[prop]=input.checked;sync();};
+        input.onchange=()=>{entry[prop]=input.checked;showPolicy();sync();};
       }
+      const panel=q('detail-options');
+      function showPolicy(){
+        for(const el of panel.querySelectorAll('input')){
+          const field=el.dataset.field;
+          el.disabled=!entry.shareHeadset && ['left','right','case'].includes(field);
+          el.checked=field==='trackStats'?entry.trackStats!==false:!el.disabled && !entry.hideDetails?.includes(field);
+        }
+      }
+      for(const [field,caption] of [...fieldsFor(mobile),['trackStats','计入个人统计（仅自己可见）']]){
+        const label=document.createElement('label');
+        const box=document.createElement('input');
+        box.type='checkbox';box.dataset.field=field;
+        box.setAttribute('aria-label',name+' '+caption);
+        box.onchange=()=>{
+          if(field==='trackStats')entry.trackStats=box.checked;
+          else {
+            const keys=new Set(entry.hideDetails);
+            if(box.checked)keys.delete(field);else keys.add(field);
+            entry.hideDetails=[...keys];
+          }
+          sync();
+        };
+        label.append(box,caption);panel.append(label);
+      }
+      showPolicy();
       for(const [selector,step,label] of [['move-up',-1,'上移'],['move-down',1,'下移']]){
         const move=q(selector);
         move.setAttribute('aria-label',label+name);

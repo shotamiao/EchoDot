@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>设备清单 · EchoDot v0.3</title>
+  <title>设备清单 · EchoDot v0.4</title>
   <link rel="icon" href="data:,">
   <style>/* STYLE */</style>
 </head>
@@ -40,7 +40,7 @@
         </ol>
       </section>
     </main>
-    <footer><span>EchoDot v0.3 · 离线工具</span>
+    <footer><span>EchoDot v0.4 · 离线工具</span>
     <a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">开发者 shotamiao · GitHub ↗</a></footer>
   </div>
   <template id="line"><article class="device-line">
@@ -49,11 +49,16 @@
     <code></code>
     <div class="privacy">
       <label><input type="checkbox" class="power">设备电量</label>
-      <label><input type="checkbox" class="headset">耳机状态</label>
+      <label><input type="checkbox" class="headset">耳机总开关</label>
     </div>
     <div class="buttons">
       <button class="move-up">↑</button><button class="move-down">↓</button><button class="remove-device">移除</button>
     </div>
+    <details class="policy">
+      <summary>公开项与私有统计</summary>
+      <p>取消勾选后，服务端也会过滤该项。只有已在客户端开启的项目才可能公开。</p>
+      <div class="detail-options"></div>
+    </details>
   </article></template>
   <script>/* TOOL */</script>
 </body>

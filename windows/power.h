@@ -8,18 +8,25 @@
 
 // No local address, model or Bluetooth friendly name is part of a reading.
 enum { HEADSET_NONE=-2, HEADSET_UNKNOWN=-1 };
-typedef struct { WCHAR power[24]; int headset; } Reading;
+typedef struct {
+    WCHAR power[24];
+    int headset, parts[3], screen, locked, idle, uptime;
+    BOOL fast;
+    const WCHAR *charge;
+} Reading;
 
 static void mapPower(const SYSTEM_POWER_STATUS *s, Reading *out) {
     out->power[0]=0;
+    out->charge=NULL;
     if (s->BatteryFlag!=255 && (s->BatteryFlag & 128)) {
-        if (s->ACLineStatus==1) wcscpy(out->power,L"ac");
+        if (s->ACLineStatus==1) { wcscpy(out->power,L"ac");out->charge=L"ac"; }
         return;
     }
-    if (s->BatteryLifePercent>100) return;
     BOOL charging=s->BatteryFlag!=255 && (s->BatteryFlag & 8);
     const WCHAR *state=charging ? L"charging" : s->ACLineStatus==0 ? L"battery" :
         s->ACLineStatus!=1 ? L"unknown" : s->BatteryLifePercent==100 ? L"full" : L"plugged";
+    if(wcscmp(state,L"unknown"))out->charge=state;
+    if(s->BatteryLifePercent>100)return;
     swprintf(out->power,24,L"%u;%ls",(unsigned)s->BatteryLifePercent,state);
 }
 
@@ -41,6 +48,8 @@ static BOOL belongsTo(const WCHAR *instance, const WCHAR *address) {
     }
     return FALSE;
 }
+
+#include "sensors.h"
 
 static int headsetBattery(ULONGLONG value) {
     if (!value) return HEADSET_UNKNOWN;
@@ -78,7 +87,7 @@ static int headsetBattery(ULONGLONG value) {
     return battery;
 }
 
-static int connectedHeadset(void) {
+static int connectedHeadset(int parts[3],DWORD fields) {
     BLUETOOTH_DEVICE_SEARCH_PARAMS search={0};
     search.dwSize=sizeof(search);
     search.fReturnConnected=TRUE;
@@ -91,17 +100,62 @@ static int connectedHeadset(void) {
     do {
         if (!info.fConnected || !isHeadset(info.ulClassofDevice)) continue;
         battery=headsetBattery(info.Address.ullLong);
-        if (battery>=0) break;
+        if(fields&AUDIO_FIELDS)inspectInterfaces(info.Address.ullLong,parts,fields);
+        break;
     } while (BluetoothFindNextDevice(find,&info));
     BluetoothFindDeviceClose(find);
     SecureZeroMemory(&info,sizeof(info));
     return battery;
 }
 
-static Reading sampleReading(BOOL power, BOOL headset) {
-    Reading data={{0},HEADSET_NONE};
+static Reading sampleReading(BOOL power,BOOL headset,DWORD fields,int display,int lock) {
+    Reading data={0};
+    data.headset=HEADSET_NONE;
+    data.parts[0]=data.parts[1]=data.parts[2]=-1;
+    data.uptime=data.idle=-1;
+    data.screen=display;
+    data.locked=lock;
+    if(fields&SHOW_UPTIME)data.uptime=(int)(GetTickCount64()/1000);
+    if(fields&SHOW_IDLE) {
+        LASTINPUTINFO last={sizeof(last),0};
+        if(GetLastInputInfo(&last))data.idle=(int)((DWORD)(GetTickCount()-last.dwTime)/1000);
+    }
     SYSTEM_POWER_STATUS s;
-    if (power && GetSystemPowerStatus(&s)) mapPower(&s,&data);
-    if (headset) data.headset=connectedHeadset();
+    if ((power || (fields&POWER_FIELDS)) && GetSystemPowerStatus(&s)) {
+        mapPower(&s,&data);
+        if((fields&SHOW_FAST) && s.BatteryFlag!=255 && (s.BatteryFlag&8))
+            data.fast=inspectInterfaces(0,NULL,fields);
+    }
+    if (headset || (fields&AUDIO_FIELDS)) data.headset=connectedHeadset(data.parts,fields);
     return data;
+}
+
+// All strings below are fixed tokens or bounded integers. Keep the wire
+// format independent from the labels used by the local UI.
+static void detailsHeader(WCHAR *out,DWORD f,BOOL online,const Reading *r) {
+    wcscpy(out,L"X-EchoDot-Details: v4");
+    if(online && r) {
+        WCHAR temp[48];
+        if((f&SHOW_UPTIME) && r->uptime>=0 && r->uptime<=999999999) {
+            swprintf(temp,48,L";uptime=%d",r->uptime);wcscat(out,temp);
+        }
+        if((f&SHOW_SCREEN) && r->screen>=0 && r->screen<=2)
+            wcscat(out,r->screen==0?L";screen=off":r->screen==1?L";screen=on":L";screen=dim");
+        if((f&SHOW_LOCK) && (r->locked==0 || r->locked==1))wcscat(out,r->locked?L";locked=1":L";locked=0");
+        if((f&SHOW_IDLE) && r->idle>=0 && r->idle<=999999999) {
+            swprintf(temp,48,L";idle=%d",r->idle);wcscat(out,temp);
+        }
+        const WCHAR *state=wcschr(r->power,L';');
+        if((f&SHOW_CHARGE) && r->charge) {
+            wcscat(out,L";charge=");wcscat(out,r->charge);
+        }
+        if((f&SHOW_FAST) && r->fast)wcscat(out,L";fast=1");
+        if((f&SHOW_LOW) && state && _wtoi(r->power)<=20)wcscat(out,L";low=1");
+        static const WCHAR *names[]={L"left",L"right",L"case"};
+        for(int i=0;i<3;i++)if((f&(SHOW_LEFT<<i)) && r->parts[i]>=0 && r->parts[i]<=100) {
+            swprintf(temp,48,L";%ls=%d",names[i],r->parts[i]);wcscat(out,temp);
+        }
+    }
+    if(f&SHOW_SYNC)wcscat(out,L";sync=1");
+    wcscat(out,L"\r\n");
 }

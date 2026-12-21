@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import { registry } from './devices.js';
-import { powerReport } from './power.js';
+import { aggregate,statsEnabled,statsRead } from './statistics.js';
+import { powerReport, reportDetails } from './power.js';
 import { readCommand, safeLabel, snapshot, writeCommand } from './history.js';
 
 const noStore = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -42,6 +43,26 @@ async function query(request, env, detailed) {
 
 export const status = (request, env = process.env) => query(request, env, false);
 export const details = (request, env = process.env) => query(request, env, true);
+
+// A private, read-only endpoint. Never accept a query parameter, cookie or
+// device credential here. Invalid requests must not reach the backing store.
+export async function stats(request,env=process.env) {
+  const headers={...deviceHeaders,Vary:'Authorization'};
+  if(request.method!=='GET')return empty(405,{...headers,Allow:'GET'});
+  if(!statsEnabled(env))return empty(404,headers);
+  if(new URL(request.url).search)return empty(400,headers);
+  const origin=request.headers.get('origin');
+  const site=request.headers.get('sec-fetch-site');
+  if((site && !['same-origin','none'].includes(site)) ||
+     (origin && origin!==new URL(request.url).origin))return empty(403,headers);
+  const auth=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i);
+  if(!auth || !timingSafeEqual(Buffer.from(auth[1]),Buffer.from(env.ECHODOT_STATS_TOKEN)))return empty(401,headers);
+  try {
+    const roster=registry(env).filter(d=>d.trackStats!==false);
+    const raw=roster.length?await redis(statsRead(roster),env):[];
+    return Response.json(aggregate(raw,Date.now(),roster),{headers});
+  } catch {return empty(503,headers);}
+}
 
 // Only the UTF-8 application label may appear in the body. The separate
 // power headers are independently validated, even on an empty heartbeat.
@@ -88,17 +109,23 @@ export async function update(request, action, env = process.env) {
   }
   if (!device) return empty(401);
   const online = action === 'heartbeat';
-  let app, reading;
+  let app, reading, extra;
   const now=Date.now();
   try {
     app = await labelFrom(request);
     if (!online && app) return empty(400);
-    reading=powerReport(request.headers,device,online,now);
+    extra=reportDetails(request.headers,device,online);
+    // Drop stale foreground text before constructing a storage command,
+    // even if the operator chose to suppress the lock/display field.
+    if(extra.suppressApp)app='';
+    reading=powerReport(request.headers,device,online,now,extra);
   } catch {
     return empty(400);
   }
   try {
-    const result = await redis(writeCommand(device.id,online,app,now,device.platform,reading), env);
+    const result = await redis(writeCommand(device.id,online,app,now,device.platform,reading,{
+      sync:extra.sync,statistics:device.trackStats!==false && statsEnabled(env)
+    }), env);
     return empty(result === 1 || result === 0 ? 204 : 503);
   } catch {
     return empty(503);

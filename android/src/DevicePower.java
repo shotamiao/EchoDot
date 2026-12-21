@@ -1,6 +1,9 @@
 package me.echodot.presence;
 
 import android.Manifest;
+import android.app.KeyguardManager;
+import android.hardware.display.DisplayManager;
+import android.view.Display;
 import android.bluetooth.*;
 import android.content.*;
 import android.content.pm.PackageManager;
@@ -114,9 +117,31 @@ final class DevicePower {
         }
     }
 
-    Beacon.Reading sample(boolean power, boolean headset) {
+    static int fields(SharedPreferences prefs) {
+        int selected=0;
+        for(int bit=1;bit<=Beacon.SYNC;bit<<=1)
+            if((bit&Beacon.ALL)!=0 && prefs.getBoolean("detail_"+bit,false))selected|=bit;
+        return selected;
+    }
+    Beacon.Reading sample(boolean power, boolean headset,int fields) {
         Beacon.Reading r=new Beacon.Reading();
-        if (power) try {
+        r.fields=fields;
+        r.sendPercent=power;
+        if(r.enabled(Beacon.UPTIME))r.uptime=SystemClock.elapsedRealtime()/1000;
+        if(r.enabled(Beacon.LOCK))try {
+            KeyguardManager lock=ctx.getSystemService(KeyguardManager.class);
+            if(lock!=null)r.locked=lock.isKeyguardLocked()?1:0;
+        } catch(RuntimeException ignored) {}
+        if(r.enabled(Beacon.SCREEN))try {
+            Display display=ctx.getSystemService(DisplayManager.class).getDisplay(Display.DEFAULT_DISPLAY);
+            if(display!=null)switch(display.getState()) {
+                case Display.STATE_ON: r.screen="on";break;
+                case Display.STATE_OFF:r.screen="off";break;
+                case Display.STATE_DOZE:case Display.STATE_DOZE_SUSPEND:r.screen="dim";break;
+                default:break;
+            }
+        } catch(RuntimeException ignored) {}
+        if (power || r.enabled(Beacon.POWER)) try {
             Intent info=ctx.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
             if (info!=null && info.getBooleanExtra(BatteryManager.EXTRA_PRESENT,true)) {
                 int status=info.getIntExtra(BatteryManager.EXTRA_STATUS,BatteryManager.BATTERY_STATUS_UNKNOWN);
@@ -126,10 +151,16 @@ final class DevicePower {
                     plugged>0 ? "plugged" : plugged==0 ? "battery" : "unknown";
                 r.power(info.getIntExtra(BatteryManager.EXTRA_LEVEL,-1),
                     info.getIntExtra(BatteryManager.EXTRA_SCALE,-1),state);
+                if(r.enabled(Beacon.FAST) && status==BatteryManager.BATTERY_STATUS_CHARGING) {
+                    BatteryManager bm=ctx.getSystemService(BatteryManager.class);
+                    if(bm!=null)r.fast=Beacon.fastRate(bm.getIntProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW),
+                        info.getIntExtra(BatteryManager.EXTRA_VOLTAGE,-1));
+                }
             }
         } catch (RuntimeException ignored) {}
-        if (headset && allowed(ctx)) try {
-            r.headset=audioBattery();
+        if ((headset || r.enabled(Beacon.AUDIO)) && allowed(ctx)) try {
+            int level=audioBattery(r,headset);
+            if(headset)r.headset=level;
         } catch (RuntimeException unavailable) {
             r.headset=Beacon.ABSENT;
         } catch (InterruptedException interrupted) {
@@ -179,69 +210,128 @@ final class DevicePower {
         synchronized (matches) { return new LinkedHashSet<>(matches); }
     }
 
-    private int audioBattery() throws InterruptedException {
+    private int audioBattery(Beacon.Reading r,boolean total) throws InterruptedException {
         BluetoothManager manager=ctx.getSystemService(BluetoothManager.class);
         BluetoothAdapter adapter=manager==null ? null : manager.getAdapter();
         if (adapter==null || !adapter.isEnabled()) return Beacon.ABSENT;
         Set<BluetoothDevice> devices=connected(adapter);
         if (devices.isEmpty()) return Beacon.ABSENT;
         Hint level=hint;
-        if (level!=null && devices.contains(level.device) && SystemClock.elapsedRealtime()-level.time<180000L)
-            return level.value;
-        // A classic audio link alone is not consent to start a BLE link.
-        // Attach a short-lived GATT client only to an already connected peer.
+        boolean recent=level!=null && devices.contains(level.device) && SystemClock.elapsedRealtime()-level.time<180000L;
+        if(recent && !r.enabled(Beacon.AUDIO))return level.value;
+        // Stay on a single headset. No discovery, pairing or BLE connection
+        // to devices that only have a classic audio link.
         try {
-            for (BluetoothDevice d:manager.getConnectedDevices(BluetoothProfile.GATT)) {
-                if (devices.contains(d) && d.getBondState()==BluetoothDevice.BOND_BONDED)
-                    return new BatteryRead().read(ctx,d);
+            for(BluetoothDevice d:manager.getConnectedDevices(BluetoothProfile.GATT)) {
+                if(!devices.contains(d) || (recent && !level.device.equals(d)) ||
+                    d.getBondState()!=BluetoothDevice.BOND_BONDED)continue;
+                int percent=new BatteryRead().read(ctx,d,r,total && !recent);
+                return recent?level.value:percent;
             }
-        } catch (RuntimeException ignored) {}
-        return Beacon.CONNECTED;
+        } catch(RuntimeException ignored) {}
+        return recent?level.value:Beacon.CONNECTED;
     }
 
+    // Read at most four labelled Battery Service instances on the same
+    // already connected GATT peer. Instance order never defines left/right.
     private static final class BatteryRead extends BluetoothGattCallback {
+        private static final UUID FORMAT=UUID.fromString("00002904-0000-1000-8000-00805f9b34fb");
+        private static final UUID DESCRIPTION=UUID.fromString("00002901-0000-1000-8000-00805f9b34fb");
         private final CountDownLatch done=new CountDownLatch(1);
-        private volatile int value=Beacon.CONNECTED;
-        int read(Context ctx,BluetoothDevice device) throws InterruptedException {
+        private final java.util.List<BluetoothGattCharacteristic> items=new java.util.ArrayList<>();
+        private final int[] parts={-1,-1,-1};
+        private int index=-1,part,phase,value=Beacon.CONNECTED,fields;
+        private boolean needTotal;
+        int read(Context ctx,BluetoothDevice device,Beacon.Reading r,boolean total) throws InterruptedException {
+            fields=r.fields;
+            needTotal=total;
             BluetoothGatt link=device.connectGatt(ctx.getApplicationContext(),false,this,BluetoothDevice.TRANSPORT_LE);
-            if (link==null) return Beacon.CONNECTED;
+            if(link==null)return Beacon.CONNECTED;
             try {
-                return done.await(1600,TimeUnit.MILLISECONDS) ? value : Beacon.CONNECTED;
+                done.await(2600,TimeUnit.MILLISECONDS);
+                synchronized(this) {
+                    done.countDown();
+                    System.arraycopy(parts,0,r.parts,0,3);
+                    return value;
+                }
             } finally {
                 done.countDown();
-                try { link.close(); } catch (RuntimeException ignored) {}
+                try {link.close();} catch(RuntimeException ignored) {}
             }
         }
         @Override public void onConnectionStateChange(BluetoothGatt g,int status,int state) {
-            if (done.getCount()==0) return;
+            if(done.getCount()==0)return;
             try {
-                if (status==BluetoothGatt.GATT_SUCCESS && state==BluetoothProfile.STATE_CONNECTED &&
-                        g.discoverServices()) return;
-            } catch (RuntimeException ignored) {}
-            // A failed GATT read says nothing about the existing audio link.
+                if(status==BluetoothGatt.GATT_SUCCESS && state==BluetoothProfile.STATE_CONNECTED &&
+                        g.discoverServices())return;
+            } catch(RuntimeException ignored) {}
             done.countDown();
         }
-        @Override public void onServicesDiscovered(BluetoothGatt g,int status) {
-            if (done.getCount()==0) return;
+        @Override public synchronized void onServicesDiscovered(BluetoothGatt g,int status) {
+            if(done.getCount()==0)return;
             try {
-                BluetoothGattService service=status==BluetoothGatt.GATT_SUCCESS ? g.getService(BATTERY) : null;
-                BluetoothGattCharacteristic c=service==null ? null : service.getCharacteristic(LEVEL);
-                if (c!=null && (c.getProperties()&BluetoothGattCharacteristic.PROPERTY_READ)!=0 &&
-                        g.readCharacteristic(c)) return;
-            } catch (RuntimeException ignored) {}
-            done.countDown();
+                if(status==BluetoothGatt.GATT_SUCCESS)for(BluetoothGattService service:g.getServices()) {
+                    if(!BATTERY.equals(service.getUuid())) continue;
+                    BluetoothGattCharacteristic c=service.getCharacteristic(LEVEL);
+                    if(c!=null && (c.getProperties()&BluetoothGattCharacteristic.PROPERTY_READ)!=0)items.add(c);
+                    if(items.size()==4)break;
+                }
+                next(g);
+            } catch(RuntimeException ignored) {done.countDown();}
         }
-        private void result(BluetoothGattCharacteristic c,byte[] bytes,int status) {
-            if (done.getCount()==0) return;
-            if (status==BluetoothGatt.GATT_SUCCESS && LEVEL.equals(c.getUuid()) &&
-                bytes!=null && bytes.length==1 && (bytes[0]&255)<=100) value=bytes[0]&255;
-            done.countDown();
+        private void next(BluetoothGatt g) {
+            index++;
+            phase=0;
+            part=-1;
+            step(g);
+        }
+        private void step(BluetoothGatt g) {
+            if(done.getCount()==0)return;
+            if(index>=items.size()) {done.countDown();return;}
+            BluetoothGattCharacteristic c=items.get(index);
+            try {
+                while(phase<2) {
+                    BluetoothGattDescriptor d=c.getDescriptor(phase++==0?FORMAT:DESCRIPTION);
+                    if(d!=null && g.readDescriptor(d))return;
+                }
+                boolean identified=part>=0 && (fields&(Beacon.LEFT<<part))!=0;
+                boolean overall=part==-1 && needTotal && items.size()==1;
+                if((identified || overall) && g.readCharacteristic(c))return;
+            } catch(RuntimeException ignored) {}
+            next(g);
+        }
+        private synchronized void descriptor(BluetoothGatt g,BluetoothGattDescriptor d,int status,byte[] bytes) {
+            if(done.getCount()==0 || index<0 || index>=items.size() || d.getCharacteristic()!=items.get(index))return;
+            if(status==BluetoothGatt.GATT_SUCCESS && bytes!=null) {
+                int found=-1;
+                if(FORMAT.equals(d.getUuid()) && bytes.length==7 && bytes[4]==1)
+                    found=Beacon.partByCode((bytes[5]&255)|((bytes[6]&255)<<8));
+                else if(DESCRIPTION.equals(d.getUuid()) && bytes.length<64)
+                    found=Beacon.partByText(new String(bytes,java.nio.charset.StandardCharsets.UTF_8));
+                if(found>=0)part=part==-1 || part==found?found:-2;
+            }
+            step(g);
+        }
+        @Override public void onDescriptorRead(BluetoothGatt g,BluetoothGattDescriptor d,int status) {
+            descriptor(g,d,status,d.getValue());
+        }
+        @Override public void onDescriptorRead(BluetoothGatt g,BluetoothGattDescriptor d,int status,byte[] bytes) {
+            descriptor(g,d,status,bytes);
+        }
+        private synchronized void result(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] bytes,int status) {
+            if(done.getCount()==0 || index<0 || index>=items.size() || c!=items.get(index))return;
+            if(status==BluetoothGatt.GATT_SUCCESS && bytes!=null && bytes.length==1 && (bytes[0]&255)<=100) {
+                int p=bytes[0]&255;
+                if(part>=0)parts[part]=parts[part]==-1?p:-2;
+                else if(part==-1 && items.size()==1)value=p;
+            }
+            next(g);
         }
         @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic c,int status) {
-            result(c,c.getValue(),status);
+            result(g,c,c.getValue(),status);
         }
         @Override public void onCharacteristicRead(BluetoothGatt g,BluetoothGattCharacteristic c,byte[] bytes,int status) {
-            result(c,bytes,status);
+            result(g,c,bytes,status);
         }
     }
 }

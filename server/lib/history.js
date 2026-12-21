@@ -1,3 +1,4 @@
+import {recordStats,statsKeys} from './statistics.js';
 import {defaults} from './devices.js';
 import {livePower, POWER_TTL} from './power.js';
 
@@ -11,8 +12,9 @@ export const platforms = Object.keys(ttl);
 export const keys = name => ['state', 'ranges', 'app', 'power'].map(part => 'echodot:v2:' + name + ':' + part);
 export const legacy = name => 'echodot:v1:' + name;
 
-// One atomic transition per device. State is six decimal fields:
-// trackedFrom,lastSeen,sessionStart,expiresAt,revision,hasApp.
+// One atomic transition per device. State keeps the six legacy fields
+// trackedFrom,lastSeen,sessionStart,expiresAt,revision,hasApp and an optional
+// sync visibility flag (0 legacy, 1 share, 2 private).
 // Closed intervals have their own 24h expiry. A normal heartbeat doesn't
 // touch them. Only the separate short-lived application key gets a label.
 export const transition = [
@@ -22,13 +24,14 @@ export const transition = [
   "if raw then",
   "  local fields = {}",
   "  for n in string.gmatch(raw, '%d+') do fields[#fields+1] = tonumber(n) end",
-  "  if #fields ~= 6 then return redis.error_reply('Invalid device state') end",
+  "  if #fields ~= 6 and #fields ~= 7 then return redis.error_reply('Invalid device state') end",
   "  first, last, started, expires, revision, shared = unpack(fields)",
   "  if t < revision then return 0 end",
   "elseif lease == 0 then",
   "  redis.call('DEL', KEYS[4], KEYS[3], KEYS[5])",
   "  return 1",
   "end",
+  recordStats,
   "local cutoff = t - day",
   "if started > 0 and (lease == 0 or t >= expires) then",
   "  local finish = math.min(t, expires)",
@@ -68,15 +71,15 @@ export const transition = [
   "else",
   "  redis.call('DEL', KEYS[5])",
   "end",
-  "local nextState = table.concat({math.max(first,cutoff),last,math.max(started,0),expires,t,shared}, ',')",
+  "local nextState = table.concat({math.max(first,cutoff),last,math.max(started,0),expires,t,shared,tonumber(ARGV[7]) or 0}, ',')",
   "redis.call('SET', KEYS[1], nextState)",
   "return 1"
 ].join('\n');
 
-export function writeCommand(device, active, app, now, platform=device, reading='') {
+export function writeCommand(device, active, app, now, platform=device, reading='', options={}) {
   const [state,ranges,label,power]=keys(device);
-  return ['EVAL', transition, 5, state,ranges,label,legacy(device),power,active ? reading : '',
-    now, active ? ttl[platform] : 0, active ? app : '', APP_TTL, DAY];
+  return ['EVAL', transition, 7, state,ranges,label,legacy(device),power,...statsKeys(device),active ? reading : '',
+    now, active ? ttl[platform] : 0, active ? app : '', APP_TTL, DAY,options.sync??0,options.statistics?30*DAY:0];
 }
 
 export function readCommand(detailed, roster=defaults) {
@@ -99,10 +102,10 @@ function decode(values, now, detailed, device) {
   if (v1 !== null && v1 !== 1 && v1 !== '1') throw Error('Unexpected legacy status');
   if (state === null) {
     return {online:v1 !== null, app:null, lastSeen:null, trackedFrom:null, sessions:[],
-      expiresAt:null,appUntil:null,power:null,headset:null,powerUntil:null};
+      expiresAt:null,appUntil:null,power:null,headset:null,details:null,lastSync:null,powerUntil:null};
   }
-  if (typeof state !== 'string' || !/^\d+(,\d+){4},[01]$/.test(state)) throw Error('Unexpected state');
-  const [first, last, started, expires, updated, shared] = state.split(',').map(Number);
+  if (typeof state !== 'string' || !/^\d+(,\d+){4},[01](?:,[012])?$/.test(state)) throw Error('Unexpected state');
+  const [first, last, started, expires, updated, shared, sync=0] = state.split(',').map(Number);
   if (!first || !last || !updated || last > updated || started > last ||
       Boolean(started) !== Boolean(expires) || (started && expires < last) ||
       ![first,last,started,expires,updated].every(Number.isSafeInteger)) throw Error('Invalid state');
@@ -126,11 +129,30 @@ function decode(values, now, detailed, device) {
     add(start,end);
   }
   if (started) add(started,expires);
-  const until = Math.min(expires,last+APP_TTL*1000);
-  const app = online && shared && now < until && safeLabel(label) ? label : null;
-  return {online, app, lastSeen:last, trackedFrom:Math.max(cutoff,first), sessions,
-    expiresAt:online ? expires : null, appUntil:app ? until : null,
-    ...livePower(reading,device,last,expires,now)};
+  const deniedSync=device.hideDetails?.includes('sync');
+  const privateSync=sync===2 || deniedSync;
+  const shareSync=sync===1 && !deniedSync;
+  // A browser refreshes after 30s. With sync sharing off it only needs a
+  // short validity window, not three exact copies of the heartbeat + TTL.
+  // End optional readings conservatively. Presence itself is authoritative
+  // at 'asOf' and may remain displayed up to 5s until the next check.
+  function validUntil(t,presence=false) {
+    if(!privateSync)return t;
+    const bucket=presence?Math.ceil(t/5000):Math.floor(t/5000);
+    return Math.min(now+45000,bucket*5000);
+  }
+  const live=livePower(reading,device,last,expires,now);
+  const noApp=live.details?.locked || live.details?.screen==='off';
+  if(live.powerUntil!=null) {
+    live.powerUntil=validUntil(live.powerUntil);
+    if(live.powerUntil<=now)live.power=live.headset=live.details=live.powerUntil=null;
+  }
+  const until=validUntil(Math.min(expires,last+APP_TTL*1000));
+  const app=online && !noApp && shared && now<until && safeLabel(label)?label:null;
+  const lastSeen=online && (sync || deniedSync)?null:last;
+  return {online,app,lastSeen,lastSync:shareSync?updated:null,
+    trackedFrom:Math.max(cutoff,first),sessions,
+    expiresAt:online?validUntil(expires,true):null,appUntil:app?until:null,...live};
 }
 
 export function snapshot(raw, now, detailed, roster=defaults) {

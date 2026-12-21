@@ -5,7 +5,8 @@ export const defaults = [
   {id:'windows',platform:'windows',name:'Windows 电脑',tokenEnv:'WINDOWS_TOKEN'},
   {id:'android',platform:'android',name:'Android 手机',tokenEnv:'ANDROID_TOKEN'}
 ];
-const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset']);
+const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset','hideDetails','trackStats']);
+export const detailNames=['uptime','screen','locked','idle','charge','fast','low','left','right','case','sync'];
 const keyName = /^(?:WINDOWS|ANDROID|ECHODOT_[A-Z0-9_]{1,40})_TOKEN$/;
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._+()（）·-]{0,23}$/u;
 const invalid = () => { throw new Error('Invalid device configuration'); };
@@ -15,18 +16,21 @@ export function deviceList(list=defaults) {
   const ids=new Set(), variables=new Set();
   return list.map(entry=>{
     if (!entry || typeof entry!=='object' || Object.keys(entry).some(k=>!allowed.has(k))) invalid();
-    const {id,platform,name,tokenEnv,sharePower=true,shareHeadset=true}=entry;
+    const {id,platform,name,tokenEnv,sharePower=true,shareHeadset=true,hideDetails=[],trackStats=true}=entry;
     if (typeof id!=='string' || !/^[a-z][a-z0-9_-]{0,31}$/.test(id) || id in Object.prototype ||
         ids.has(id) || !['windows','android'].includes(platform) ||
         (['windows','android'].includes(id) && id!==platform) ||
         typeof name!=='string' || !namePattern.test(name) || name.trim()!==name ||
-        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || variables.has(tokenEnv) ||
+        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || tokenEnv==='ECHODOT_STATS_TOKEN' || variables.has(tokenEnv) ||
         (tokenEnv==='WINDOWS_TOKEN' && platform!=='windows') ||
         (tokenEnv==='ANDROID_TOKEN' && platform!=='android') ||
-        typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean') invalid();
+        typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean' ||
+        typeof trackStats!=='boolean' || !Array.isArray(hideDetails) ||
+        hideDetails.some(k=>!detailNames.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
     ids.add(id);
     variables.add(tokenEnv);
-    return {id,platform,name,sharePower,shareHeadset,tokenEnv};
+    return {id,platform,name,sharePower,shareHeadset,tokenEnv,
+      ...(hideDetails.length?{hideDetails}:{}),...(!trackStats?{trackStats:false}:{})};
   });
 }
 
@@ -41,6 +45,8 @@ export function registry(env) {
   });
   // A misconfigured display name or ID must not become a public credential.
   for (const {id,name} of entries) {
+    const privateToken=env.ECHODOT_STATS_TOKEN;
+    if(privateToken?.length>=24 && (id.includes(privateToken)||name.includes(privateToken)))invalid();
     for (const secret of tokens) if (id.includes(secret) || name.includes(secret)) invalid();
   }
   return entries;

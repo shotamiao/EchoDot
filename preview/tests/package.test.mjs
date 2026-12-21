@@ -19,8 +19,8 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
   const folder=mkdtempSync(join(root,'.build','unpack-'));
   const extract=(name,target,count)=>py(['-c',"import sys,zipfile,pathlib\nwith zipfile.ZipFile(sys.argv[1]) as archive:\n    assert len(archive.namelist()) == int(sys.argv[3])\n    assert archive.testzip() is None\n    for path in archive.namelist():\n        assert not pathlib.Path(path).is_absolute() and '..' not in pathlib.Path(path).parts and ':' not in path\n    archive.extractall(sys.argv[2])",
     join(root,'release',name+'.zip'),join(folder,target),String(count)]);
-  extract('EchoDot-'+tag,'full',19);
-  extract('EchoDot-'+tag+'-server','live',12);
+  extract('EchoDot-'+tag,'full',21);
+  extract('EchoDot-'+tag+'-server','live',14);
   const from=(part,file)=>read(join(folder,part,file));
   assert(from('full','EchoDot.exe').includes(Buffer.from('EchoDot '+tag,'utf16le')));
   const manifest=py(['-c',"import zipfile,sys\nwith zipfile.ZipFile(sys.argv[1]) as apk:\n    assert apk.testzip() is None\n    print(apk.read('AndroidManifest.xml').hex())",
@@ -30,7 +30,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
     assert(from('full',name).includes('EchoDot '+tag),name+' must match VERSION');
   assert.equal(JSON.parse(from('live','package.json')).version,tag.slice(1)+'.0');
   const files=from('full','SHA256SUMS.txt').toString().trim().split(/\r?\n/);
-  assert.equal(files.length,18);
+  assert.equal(files.length,20);
   const domains=new Set();
   for(const row of files){
     const [digest,file]=row.split('  ');
@@ -45,7 +45,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
       for(const match of text.matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g))domains.add(match[1]);
     }
   }
-  console.log('Verified 18 hashes and both archives. Text URL hosts:',[...domains].join(', '));
+  console.log('Verified 20 hashes and both archives. Text URL hosts:',[...domains].join(', '));
   const browser=await launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:935},serviceWorkers:'block'});
@@ -62,7 +62,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
   const config=await page.locator('#json').inputValue();
   const roster=JSON.parse(config);
   assert.equal(roster.length,4);
-  const env={ECHODOT_DEVICES:config,KV_REST_API_URL:'https://example.upstash.io',KV_REST_API_TOKEN:'test-only'};
+  const env={ECHODOT_DEVICES:config,ECHODOT_STATS_TOKEN:randomBytes(32).toString('base64url'),KV_REST_API_URL:'https://example.upstash.io',KV_REST_API_TOKEN:'test-only'};
   for(const entry of roster) env[entry.tokenEnv]=randomBytes(18).toString('base64url');
   const previous={};
   for(const [key,value] of Object.entries(env)){
@@ -84,29 +84,45 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
     return Response.json({result});
   });
   const apis={};
-  for(const name of ['heartbeat','offline','status','devices']){
+  for(const name of ['heartbeat','offline','status','devices','stats']){
     const path=pathToFileURL(join(folder,'live','api',name+'.js')).href;
     apis[name]=(await import(path)).default;
   }
   const origin='https://unit.invalid';
   const request=(name,init)=>apis[name].fetch(new Request(origin+'/v1/'+name,init));
-  async function post(index,app=null,power=null,headset=null) {
+  async function post(index,app=null,power=null,headset=null,fields=null) {
     const headers={authorization:'Bearer '+env[roster[index].tokenEnv],'content-type':'text/plain'};
     if(power)headers['X-EchoDot-Power']=power;
     if(headset)headers['X-EchoDot-Headset']=headset;
+    if(fields)headers['X-EchoDot-Details']=fields;
     const res=await request(app===null?'offline':'heartbeat',{headers,method:'POST',body:app||''});
     assert.equal(res.status,204);
   }
   await post(0,'Editor','ac');
-  await post(1,'音乐','84;charging','32');
+  await post(1,'音乐','84;unknown','32','v4;uptime=8600;screen=on;locked=0;sync=1;left=0;right=51;case=33;charge=charging;fast=1');
   await post(2,'微信','0;battery','connected');
   await post(3,'','55;plugged');
   assert.deepEqual(await (await request('status')).json(),{online:true});
+  assert.equal((await request('stats',{headers:{authorization:'Bearer '+env[roster[1].tokenEnv]}})).status,401);
+  let reads=0;
   await page.route(origin+'/**',async r=>{
     const path=new URL(r.request().url()).pathname;
     if(path==='/')return r.fulfill({contentType:'text/html; charset=utf-8',body:from('live','public/index.html')});
+    if(path==='/v1/stats'){
+      reads++;
+      assert.equal(r.request().url(),origin+'/v1/stats');
+      const res=await request('stats',{headers:{authorization:r.request().headers().authorization}});
+      assert.equal(res.status,200);
+      const payload=await res.text();
+      assert.doesNotMatch(payload,/sessions|app|Editor|音乐|微信|charge|headset|lastSync|details|power/i);
+      assert(!payload.includes(env.ECHODOT_STATS_TOKEN));
+      return r.fulfill({contentType:'application/json',body:payload});
+    }
+    assert(!r.request().headers().authorization);
     if(path!=='/v1/devices')return r.abort();
     const payload=await (await request('devices')).text();
+    assert.doesNotMatch(payload,/periods|archive|longest/);
+    assert(!payload.includes(env.ECHODOT_STATS_TOKEN));
     assert(!roster.some(entry=>payload.includes(entry.tokenEnv)||payload.includes(env[entry.tokenEnv])));
     return r.fulfill({contentType:'application/json',body:payload});
   });
@@ -116,6 +132,30 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
   assert.match(await page.locator('#overview').innerText(),/4 台设备在线/);
   assert.match(await spare.innerText(),/微信.*0%.*耳机已连接/s);
   assert.match(await page.locator('#device-android').innerText(),/音乐.*84%.*32%/s);
+  const card=page.locator('#device-android');
+  await card.locator('.telemetry summary').click();
+  const text=await card.innerText();
+  for(const field of ['开机','亮屏','未锁屏','最后同步','左耳','0%','右耳','51%','充电盒','33%','快充'])
+    assert(text.includes(field),field);
+  assert.equal(reads,0);
+  assert(await page.locator('#statistics').isHidden());
+  await page.goto(origin+'/#owner');
+  await page.locator('#stats-toggle').click();
+  assert.equal(reads,0);
+  await page.locator('#stats-key').fill(env.ECHODOT_STATS_TOKEN);
+  await page.locator('#stats-load').click();
+  await page.locator('.daily-bar').first().waitFor();
+  assert.equal(reads,1);
+  assert.equal(await page.locator('.daily-bar').count(),7);
+  assert.equal(await page.locator('.heat-day').count(),30);
+  assert.equal(await page.locator('.share-device').count(),4);
+  assert.equal(await page.locator('.daily-bar').first().getAttribute('title').then(s=>s.includes('暂无记录')),true);
+  await page.locator('[data-days="30"]').click();
+  assert.equal(await page.locator('.daily-bar').count(),30);
+  await page.locator('#stats-lock').click();
+  assert.equal(await page.locator('.heat-day').count(),0);
+  await page.goto(origin+'/#public');
+  assert(await page.locator('#statistics').isHidden());
   await post(2);
   await post(1,'','85;charging');
   await page.locator('#reload').click();
@@ -124,6 +164,9 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
   assert.doesNotMatch(await spare.innerText(),/微信|0%|耳机/);
   assert.match(await page.locator('#device-android').innerText(),/85%/);
   assert.doesNotMatch(await page.locator('#device-android').innerText(),/音乐|耳机/);
+  assert.equal(await card.locator('.telemetry').count(),0);
+  assert.doesNotMatch(await card.innerText(),/快充|最后同步|左耳/);
+  assert.equal(reads,1);
   assert.equal(await page.locator('.lane').count(),4);
   for(const i of [0,1,3])await post(i);
   assert.deepEqual(await (await request('status')).json(),{online:false});

@@ -13,8 +13,9 @@ function createPreviewSettings(types, onChange, onGuest) {
     version: 1, name: '小回', bio: '', range: 24, zone: 'beijing', seconds: true,
     order: 'windows', mode: 'details', rule: 'hide', blocked: '', allowed: '',
     scheme: 'system', palette: 'coast', transparency: 55, blur: 10,
-    devices: Object.fromEntries(types.map(({key}) => [key,
-      { name: '', offline: '', visible: true, app: true, seen: true, history: true, power:true, headset:true }]))
+    devices: Object.fromEntries(types.map(({key,css}) => [key,
+      { name: '', offline: '', visible: true, app: true, seen: true, history: true, power:true, headset:true,
+        ...Object.fromEntries(fieldsFor(css==='phone').map(([name])=>[name,true])) }]))
   });
   const check = valid => { if (!valid) throw new Error('Invalid settings'); };
   const valueOf = (obj, allowed) => {
@@ -65,7 +66,8 @@ function createPreviewSettings(types, onChange, onGuest) {
       for (const prop of ['visible','app','seen','history']) {
         valid.devices[key][prop] = valueOf(d[prop], [true,false]);
       }
-      for (const prop of ['power','headset']) {
+      for (const prop of ['power','headset',...statusFields.map(([k])=>k)]) {
+        if(!Object.hasOwn(valid.devices[key],prop))continue;
         if (d[prop]!==undefined) valid.devices[key][prop]=valueOf(d[prop],[true,false]);
       }
     }
@@ -151,6 +153,13 @@ function createPreviewSettings(types, onChange, onGuest) {
       '<input maxlength="16" aria-label="'+info.short+'别名" placeholder="别名（默认 '+info.name+'）" type="text" id="'+id+'-name" autocomplete="off">' +
       '<div class="device-options">'+fields.map(([prop,label])=>
         '<label><input type="checkbox" aria-label="'+info.short+label+'" id="'+id+'-'+prop+'">'+label+'</label>').join('')+'</div>';
+    const extra=document.createElement('details');
+    extra.id=id+'-extra';
+    extra.className='extra-fields';
+    extra.innerHTML='<summary>设备详情与提醒</summary><div class="device-options">'+
+      fieldsFor(info.css==='phone').map(([prop,label])=>
+        '<label><input type="checkbox" aria-label="'+info.short+label+'" id="'+id+'-'+prop+'">'+label+'</label>').join('')+'</div>';
+    block.append(extra);
     $('device-editors').append(block);
   }
 
@@ -246,7 +255,8 @@ function createPreviewSettings(types, onChange, onGuest) {
     $('offline-count').textContent = custom ? custom+' 台已设置' : '默认';
     for (const {key} of types) {
       const device = value.devices[key];
-      for (const [field] of fields) {
+      for (const [field] of [...fields,...statusFields]) {
+        if(!Object.hasOwn(device,field))continue;
         const el = $(key+'-'+field);
         el.disabled = !device.visible || (field === 'history' && !device.seen);
         el.checked = !el.disabled && device[field];
@@ -255,7 +265,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   }
   function sync() {
     rules.update(value);
-    document.title = value.name + '的状态 · EchoDot v0.3 多设备预览';
+    document.title = value.name + '的状态 · EchoDot v0.4 多设备预览';
     document.querySelector('h1').textContent = value.name;
     $('bio').textContent = value.bio;
     $('bio').hidden = !value.bio;

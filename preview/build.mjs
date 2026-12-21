@@ -11,11 +11,16 @@ function wallpaper(name) {
 const theme=read('theme.css')
     .replace('url(afternoon.webp)',()=>wallpaper('afternoon'))
     .replace('url(night.webp)',()=>wallpaper('night'));
+const core=readFileSync(new URL('../server/lib/statistics.js',import.meta.url),'utf8')
+  .split('// BEGIN AGGREGATE')[1].split('// END AGGREGATE')[0];
+const aggregateDemo='function localMetrics(){const dayMs=86400000,offset=8*3600000;'+core+'\nreturn aggregate;}\nconst aggregate=localMetrics();';
 const base=read('template.html')
-  .replace('/* STYLE */',()=>theme+'\n'+read('settings.css')+'\n'+read('fleet.css'));
+  .replace('    <!-- STATS -->',()=>read('statistics.html'))
+  .replace('/* STYLE */',()=>theme+'\n'+read('settings.css')+'\n'+read('fleet.css')+'\n'+read('statistics.css'));
 const html = base
   .replace('<!-- MANAGER -->',()=>read('settings.html'))
-  .replace('/* PREVIEW */',()=>['wallpaper.js','framing.js','rules.js','settings.js','demo.js','app.js'].map(read).join('\n'));
+  .replace(/^[ \t]*<!-- PRIVATE ACCESS -->/m,'')
+  .replace('/* PREVIEW */',()=>aggregateDemo+'\n'+['detail-fields.js','wallpaper.js','framing.js','rules.js','settings.js','demo.js','stats-demo.js','statistics.js','app.js'].map(read).join('\n'));
 const outbound = [...html.matchAll(/\b(?:src|href)=["']([^"']*)/gi)]
   .map(m => m[1]).filter(value => !value.startsWith('#') && !value.startsWith('data:'));
 if (outbound.length !== 1 || outbound[0] !== 'https://github.com/shotamiao/EchoDot' ||
@@ -31,7 +36,7 @@ const validator=readFileSync(new URL('../server/lib/devices.js',import.meta.url)
   .split('export function registry(')[0].replace(/^export /gm,'');
 const editor=read('roster.html')
   .replace('/* STYLE */',()=>theme+'\n'+read('roster.css'))
-  .replace('/* TOOL */',()=>validator+'\n'+read('roster.js'))+'\n';
+  .replace('/* TOOL */',()=>validator+'\n'+read('detail-fields.js')+'\n'+read('roster.js'))+'\n';
 if (!validator.includes('function deviceList(') || /\bfetch\s*\(|localStorage|env\[|\.token\b/.test(editor))
   throw Error('Unexpected data dependency in list editor');
 writeFileSync(new URL('./device-list.html',import.meta.url),editor);
@@ -47,6 +52,7 @@ if (process.argv.includes('--live')) {
   // Build the read-only page from the same card and timeline sources. Never
   // ship the editor, the demo records or a saved local profile to the server.
   const page=base.replace('<!-- MANAGER -->','')
+    .replace('<!-- PRIVATE ACCESS -->',()=>read('access.html'))
     .replace("connect-src 'none'","connect-src 'self'")
     .replace(/<title>[^<]*<\/title>/,'<title>设备状态 · EchoDot '+tag+'</title>')
     .replace('<h1>小回</h1>','<h1>设备状态</h1>')
@@ -60,7 +66,7 @@ if (process.argv.includes('--live')) {
     .replace('当前应用已隐藏','设备详情已隐藏')
     .replace('启用 JavaScript 后可预览本地模拟数据。','启用 JavaScript 后可查看设备状态。')
     .replace('<span>'+tag+' · 本地模拟</span>','<span>'+tag+' · 每 30 秒更新</span>')
-    .replace('/* PREVIEW */',()=>read('live.js')+'\n'+read('app.js'))
+    .replace('/* PREVIEW */',()=>['detail-fields.js','live.js','stats-access.js','statistics.js','app.js'].map(read).join('\n'))
     .replace(/^[ \t]+$/gm,'');
   if (/createPreviewSettings|localStorage|id="(?:manage|appearance|scene)"|网易云音乐|sampleTime|type="file"/.test(page)
       || !page.includes("connect-src 'self'") || !page.includes("fetch('/v1/devices'"))

@@ -1,4 +1,5 @@
-param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview)
+param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview, [switch]$Glass)
+if ($Glass) { $Preview = $true }
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 if (!$Sdk) { $Sdk = "$PWD\.build\sdk" }
@@ -21,21 +22,28 @@ if ($Preview) {
     if ($version -notmatch '^\d+\.\d+$') { throw 'Invalid release version' }
     $release = "$release\v$version"
     $private = "$private\device-power"
+    if ($Glass) {
+        $out = "$PWD\.build\android-glass"
+        $release = "$PWD\release\clients-glass"
+    }
 }
-New-Item -ItemType Directory -Path "$out\classes","$out\gen","$out\dex",$private,$release -Force | Out-Null
+# A fresh classes directory prevents stale inner classes after UI changes.
+$classes = "$out\classes-$([Guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path $classes,"$out\gen","$out\dex",$private,$release -Force | Out-Null
 $apk = "$release\EchoDot.apk"
 Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resources.zip"
 $manifest = 'android\AndroidManifest.xml'
 if ($Preview) {
     $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
-    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.3"')
+    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.4"')
     $manifest = "$out\AndroidManifest.xml"
     [IO.File]::WriteAllText($manifest, $xml)
 }
 Invoke-AndroidTool "$tools\aapt2.exe" link -o "$out\base.apk" --manifest $manifest -I $api --custom-package me.echodot.presence --java "$out\gen" "$out\resources.zip"
 $sources = Get-ChildItem -Path android\src,"$out\gen" -Recurse -Filter *.java | Select-Object -ExpandProperty FullName
-Invoke-AndroidTool javac -encoding UTF-8 -source 8 -target 8 '-Xlint:-options' -bootclasspath "$api;$tools\core-lambda-stubs.jar" -d "$out\classes" @sources
-Invoke-AndroidTool jar cf "$out\app.jar" -C "$out\classes" .
+Invoke-AndroidTool javac -encoding UTF-8 -source 8 -target 8 '-Xlint:-options' -bootclasspath "$api;$tools\core-lambda-stubs.jar" -d $classes @sources
+Invoke-AndroidTool jar cf "$out\app.jar" -C $classes .
+[IO.File]::WriteAllText("$out\classpath.txt", $classes)
 Invoke-AndroidTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib $api --output "$out\dex" "$out\app.jar"
 Invoke-AndroidTool jar uf "$out\base.apk" -C "$out\dex" classes.dex
 Invoke-AndroidTool "$tools\zipalign.exe" -f 4 "$out\base.apk" "$out\aligned.apk"

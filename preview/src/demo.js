@@ -42,9 +42,13 @@ function createPageSource() {
       const d=shot.devices;
       d.laptop=device(false,ago(95),150,null,[[1010,930],[795,690],[455,409],[394,235],[188,95]]);
       d.spare=device(true,now-42000,900,'微信',[[1422,1390],[1250,1200],[955,935],[613,520],[447,401],[43,0]]);
-      Object.assign(d.windows,{power:{percent:null,state:'ac'},powerUntil:now+120000});
-      Object.assign(d.android,{power:{percent:82,state:'charging'},headset:{percent:63},powerUntil:now+360000});
-      Object.assign(d.spare,{power:{percent:16,state:'battery'},headset:{percent:null},powerUntil:now+360000});
+      Object.assign(d.windows,{power:null,powerUntil:now+120000,lastSync:d.windows.lastSeen,
+        details:{charge:'ac',uptime:253612,idle:326,screen:'on',locked:false}});
+      Object.assign(d.android,{power:{percent:82,state:'unknown'},headset:{percent:63},powerUntil:now+360000,lastSync:d.android.lastSeen,
+        details:{charge:'charging',fast:true,uptime:182188,screen:'on',locked:false,left:67,right:59,case:38}});
+      Object.assign(d.spare,{power:{percent:16,state:'unknown'},headset:{percent:null},powerUntil:now+360000,lastSync:d.spare.lastSeen,
+        details:{low:true,charge:'battery',uptime:505200,screen:'off',locked:true},app:null,appUntil:null});
+      d.laptop.lastSync=d.laptop.lastSeen;
     } else if (scene==='android' || scene==='both') {
       Object.assign(shot.devices.android,{power:{percent:82,state:'charging'},headset:{percent:63},powerUntil:now+360000});
       if (pc) Object.assign(shot.devices.windows,{power:{percent:56,state:'battery'},powerUntil:now+120000});

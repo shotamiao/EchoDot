@@ -85,18 +85,20 @@
 
   function powerRow(d) {
     const row=create('div','power-row');
-    if (d.power) {
-      const {percent,state}=d.power;
+    const detail=d.details || {};
+    const state=detail.charge || d.power?.state || 'unknown';
+    if (d.power || detail.charge) {
+      const percent=d.power?.percent;
       const item=create('span','power-value');
-      const label={charging:'充电中',plugged:'已接电源',full:'已充满',ac:'外接电源',unknown:'',battery:''}[state];
-      if (state==='ac') {
+      const label={charging:'充电中',plugged:'已接电源',full:'已充满',ac:'外接电源',unknown:'',battery:detail.charge?'电池供电':''}[state];
+      if (percent==null) {
         item.append(icon('plug'),label);
       } else {
         const battery=create('span','battery');
         battery.setAttribute('aria-hidden','true');
         battery.style.setProperty('--charge',percent+'%');
         if (state==='charging' || state==='full') battery.classList.add('charging');
-        else if (percent<=20) battery.classList.add('low');
+        else if (detail.low) battery.classList.add('low');
         item.append(battery,create('strong','',percent+'%'));
         if (state==='charging') item.append(icon('bolt'));
         if (label) item.append(create('span','power-label',label));
@@ -104,6 +106,12 @@
       }
       row.append(item);
     }
+    if (detail.fast) {
+      const hint=create('span','fast-note','快充（估算）');
+      hint.title='根据电池实际充入的功率估算';
+      row.append(hint);
+    }
+    if (detail.low)row.append(create('strong','low-note','低电量'));
     if (d.headset) {
       const item=create('span','audio-value');
       item.append(icon('headset'));
@@ -114,6 +122,56 @@
       row.append(item);
     }
     return row;
+  }
+
+  const openCards=new Set();
+  function hardware(info,d) {
+    const detail=d.details??{};
+    const fields=[];
+    const duration=seconds=>{
+      const days=Math.floor(seconds/86400),hours=Math.floor(seconds/3600)%24;
+      return seconds<60?'不足 1 分钟':(days?days+' 天 ':'')+
+        (hours?hours+' 小时 ':'')+Math.floor(seconds%3600/60)+' 分';
+    };
+    if(detail.uptime!=null)fields.push(['开机时长',duration(detail.uptime)]);
+    if(detail.idle!=null)fields.push(['空闲时间',duration(detail.idle)]);
+    const screen={on:'亮屏',off:'熄屏',dim:'暗屏'}[detail.screen];
+    const lock=detail.locked==null?'':detail.locked?'已锁屏':'未锁屏';
+    const parts=[['left','左耳'],['right','右耳'],['case','充电盒']].filter(([key])=>detail[key]!=null);
+    if(!fields.length && !screen && !lock && !parts.length)return null;
+    const wrap=create('details','telemetry');
+    wrap.open=openCards.has(info.key);
+    const summary=create('summary');
+    summary.append(create('span','', '设备详情'),create('span','reading-brief',[screen,lock].filter(Boolean).join(' · ')),icon('down'));
+    wrap.append(summary);
+    const list=create('dl','detail-grid');
+    for(const [label,text] of fields){
+      const unit=create('div');
+      unit.append(create('dt','',label),create('dd','',text));list.append(unit);
+    }
+    if(fields.length)wrap.append(list);
+    if(parts.length) {
+      const series=create('div','parts');
+      for(const [key,label] of parts) {
+        const part=create('div');
+        const meter=create('span','part-level');
+        meter.style.setProperty('--level',detail[key]+'%');
+        meter.setAttribute('aria-hidden','true');
+        part.append(create('span','',label),create('b','',detail[key]+'%'),meter);
+        series.append(part);
+      }
+      wrap.append(series);
+    }
+    wrap.addEventListener('toggle',()=>{
+      if(!wrap.isConnected)return;
+      if(wrap.open)openCards.add(info.key);else openCards.delete(info.key);
+    });
+    if(!fields.length && !parts.length){
+      const line=create('div','screen-status');
+      line.append(create('span','','屏幕状态'),create('span','',[screen,lock].filter(Boolean).join(' · ')));
+      return line;
+    }
+    return wrap;
   }
 
   function card(info) {
@@ -134,7 +192,7 @@
     if (app) {
       description.append('正在使用 ', create('strong', '', app));
     } else if (online) {
-      description.append(d.power || d.headset ? '未分享应用名' : '仅分享在线状态');
+      description.append(d.details?.locked || d.details?.screen==='off'?'应用名已隐藏':d.power || d.headset || d.details || d.lastSync ? '未分享应用名' : '仅分享在线状态');
     } else {
       description.append(state === '暂无记录' ? '等待首次连接' :
         info.offline || (d.lastSeen == null ? '当前未连接' : agoText(now - d.lastSeen)));
@@ -152,10 +210,16 @@
     const latest = d.sessions.at(-1);
     const length = latest ? (latest[0]===now-day?'至少 ':'')+elapsed(latest[1] - latest[0]) : online ? '刚刚连接' : '—';
     if (info.history) addFact(online ? '本次在线时长' : '上次在线时长', length, 'time');
-    if (info.seen) addFact('最后在线', d.lastSeen == null ? '—' :
+    if (d.lastSync) addFact('最后同步',
+      (daysAgo(d.lastSync,now)?calendarDay(d.lastSync,now):'')+clock(d.lastSync,settings.value.seconds),'clock');
+    if (info.seen && (!online || d.lastSeen!=null) && !d.lastSync) addFact('最后在线', d.lastSeen == null ? '—' :
       (daysAgo(d.lastSeen, now) ? calendarDay(d.lastSeen,now) : '') + clock(d.lastSeen,settings.value.seconds), 'clock');
     article.append(head);
-    if (online && (d.power || d.headset)) article.append(powerRow(d));
+    if (online && (d.power || d.headset || d.details?.charge || d.details?.fast || d.details?.low))article.append(powerRow(d));
+    if (online && d.details) {
+      const more=hardware(info,d);
+      if(more)article.append(more);
+    }
     if (facts.childElementCount) article.append(facts);
     return article;
   }
@@ -490,12 +554,16 @@
     const output = {asOf:source.asOf,devices:{}};
     for (const info of visible) {
       const input = source.devices[info.key];
-      const app = settings.permits(info.key,input.app) ? input.app : null;
+      const fresh=input.online && input.powerUntil>source.asOf;
+      const details=fresh?publicFields(input.details,info.css==='phone',info):null;
+      const app = !input.details?.locked && input.details?.screen!=='off' && settings.permits(info.key,input.app) ? input.app : null;
       output.devices[info.key] = {
         online:input.online, expiresAt:input.expiresAt,
-        lastSeen:info.seen ? input.lastSeen : null,
+        lastSeen:info.seen && !(input.lastSync && input.online) ? input.lastSeen : null,
+        lastSync:info.sync===false?null:input.lastSync,details,
         app, appUntil:app ? input.appUntil : null,
-        power:info.power && input.powerUntil>source.asOf ? input.power : null,
+        power:info.power && fresh && input.power ? (info.charge===false ?
+          input.power.percent==null?null:{percent:input.power.percent,state:'unknown'} : input.power) : null,
         headset:info.headset && input.powerUntil>source.asOf ? input.headset : null,
         trackedFrom:info.history ? input.trackedFrom :
           input.trackedFrom == null ? null : source.asOf,
@@ -572,6 +640,7 @@
     document.querySelector('#quiet use').setAttribute('href',privateMode?'#i-hide':'#i-eye');
     const shown=details ? visible.filter(info=>matches(filter,info,source)) : [];
     snapshot = details ? visibleSnapshot(source,shown) : null;
+    statistics.show(Boolean(details && !document.getElementById('enter-guest')?.hidden),visible,source);
     if (!snapshot) return;
     $('filter-empty').hidden=shown.length!==0;
     $('devices').append(...shown.map(card));
@@ -605,6 +674,7 @@
     }
     changeScene(preserveSelection);
   }
+  const statistics=createStatistics(page);
   const settings=page.configure(refresh);
   page.start(settings,()=>{filter='all';changeScene();},()=>refresh(null,true));
   if (!live) refresh(settings.value.range);

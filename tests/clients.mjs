@@ -19,11 +19,13 @@ const save = (file,text) => writeFileSync(join(cwd,file),text);
 const opts = {cwd, windowsHide:true, encoding:'utf8', timeout:25000};
 const requests = [];
 const readings = [];
+const details=[];
 const key = randomBytes(18).toString('base64url');
 const service = createServer(async (req,res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   requests.push([req.method,req.url,Buffer.concat(chunks).toString('utf8')]);
+  details.push(req.headers['x-echodot-details']);
   readings.push([req.headers['x-echodot-power']??null,req.headers['x-echodot-headset']??null]);
   res.writeHead(req.headers.authorization === 'Bearer '+key ? 204 : 401).end();
 });
@@ -36,6 +38,7 @@ before(async () => {
     .replace('WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE','WINHTTP_DEFAULT_ACCEPT_TYPES,0'));
   save('foreground.h',read('windows/foreground.h'));
   save('power.h',read('windows/power.h'));
+  save('sensors.h',read('windows/sensors.h'));
   save('check.c',String.raw`
 #include <stdio.h>
 static int testPort;
@@ -63,7 +66,20 @@ int wmain(int argc, wchar_t **argv) {
             mapPower(&s,&data);
             if(wcscmp(data.power,expect[k]))return 20+k;
         }
-        Reading empty=sampleReading(FALSE,FALSE);
+        SYSTEM_POWER_STATUS unknown={0};
+        unknown.ACLineStatus=1; unknown.BatteryLifePercent=255; unknown.BatteryFlag=8;
+        Reading sample={0};
+        WCHAR fields[260];
+        mapPower(&unknown,&sample);
+        detailsHeader(fields,SHOW_CHARGE|SHOW_LOW,TRUE,&sample);
+        if(sample.power[0] || !wcsstr(fields,L";charge=charging") || wcsstr(fields,L";low=1"))return 43;
+        detailsHeader(fields,SHOW_LOW,TRUE,&sample);
+        if(wcsstr(fields,L";charge="))return 44;
+        if(partByCode(0x010d)!=0 || partByCode(0x010e)!=1 || partByCode(0x0110)!=-1 ||
+           partByText("case")!=2 || partByText("Left Earbud")!=0 || partByText("speaker")!=-1 ||
+           partByText("RIGHT")!=1 || partByText("unknown")!=-1) return 41;
+        if(fastRate(44999) || !fastRate(45000) || fastRate(-1075)) return 42;
+        Reading empty=sampleReading(FALSE,FALSE,0,-1,-1);
         if(empty.power[0] || empty.headset!=HEADSET_NONE) return 30;
         printf("passed");return 0;
     }
@@ -80,7 +96,13 @@ int wmain(int argc, wchar_t **argv) {
         d.sharePower=mode!=6; d.shareHeadset=mode!=7;
         if(mode==5){status.BatteryLifePercent=255;mapPower(&status,&data);data.headset=HEADSET_UNKNOWN;}
         if(mode==9){status.BatteryFlag=128;mapPower(&status,&data);data.headset=HEADSET_NONE;}
-        printf("%lu",postReading(&d,mode!=8,L"",&data));
+        if(mode>=10) {
+            data.uptime=345600; data.idle=81; data.screen=0; data.locked=1; data.fast=TRUE;
+            data.parts[0]=0;data.parts[1]=90;data.parts[2]=64;
+            d.sharePower=FALSE;d.shareHeadset=FALSE;
+            d.fields=mode==10?ALL_FIELDS:mode==11?(SHOW_RIGHT|SHOW_SCREEN):mode==12?SHOW_SYNC:0;
+        }
+        printf("%lu",postReading(&d,mode!=8 && mode!=12,L"",&data));
         return 0;
     }
     d.shareApp=mode!=2;
@@ -92,7 +114,7 @@ int wmain(int argc, wchar_t **argv) {
 }
 `);
   execFileSync('gcc',['-std=c11','-finput-charset=UTF-8','-municode','check.c','-o','check.exe',
-    '-lwinhttp','-lcrypt32','-ladvapi32','-lversion','-luser32','-lsetupapi','-lbthprops'],opts);
+    '-lwinhttp','-lcrypt32','-ladvapi32','-lversion','-luser32','-lsetupapi','-lbthprops','-lbluetoothapis'],opts);
   save('Beacon.java',read('android/src/Beacon.java')
     .replace('javax.net.ssl.HttpsURLConnection','java.net.HttpURLConnection')
     .replaceAll('HttpsURLConnection','HttpURLConnection')
@@ -113,12 +135,24 @@ public class Check {
             }
             data.power(10,100,"untrusted");
             if(!data.summary().isEmpty()) throw new AssertionError();
+            data.fields=Beacon.CHARGE|Beacon.LOW;
+            data.power(-1,0,"charging");
+            if(!data.details(true).equals("v4;charge=charging"))throw new AssertionError("independent state");
+            data.clearPower();
+            if(!data.details(true).equals("v4"))throw new AssertionError("stale power");
+            data.fields=Beacon.CHARGE;
             data.power(50,100,"charging");
             data.headset=0;
             if(!data.summary().equals("手机 50% 充电中 · 耳机 0%")) throw new AssertionError();
             data.clearPower();
             data.headset=Beacon.CONNECTED;
             if(!data.summary().equals("耳机已连接")) throw new AssertionError();
+            if(Beacon.partByCode(0x010d)!=0 || Beacon.partByCode(0x010e)!=1 ||
+               Beacon.partByCode(0x0110)!=-1 || Beacon.partByText("Charging Case")!=2 ||
+               Beacon.partByText("Left bud")!=0 || Beacon.partByText("RIGHT")!=1 ||
+               Beacon.partByText("mystery")!=-1)throw new AssertionError("Bluetooth part");
+            if(Beacon.fastRate(-1000000,4000) || Beacon.fastRate(Integer.MIN_VALUE,4000) ||
+               !Beacon.fastRate(4000000,4000) || Beacon.fastRate(800000,4000))throw new AssertionError("power");
             System.out.print("passed");return;
         }
         if (!Beacon.validKey(args[1]) || Beacon.validKey("short")) throw new AssertionError();
@@ -129,7 +163,13 @@ public class Check {
             if(mode!=6) data.power(mode==5 ? -1 : 0,100,"charging");
             if(mode!=7) data.headset=mode==5 ? Beacon.CONNECTED : 76;
             if(mode==9) { data.power(37,50,"battery"); data.headset=Beacon.ABSENT; }
-            System.out.print(Beacon.post(base,args[1],mode!=8,"",data));
+            if(mode>=10) {
+                data.uptime=345600;data.screen="off";data.locked=1;data.fast=true;
+                data.parts[0]=0;data.parts[1]=90;data.parts[2]=64;
+                data.sendPercent=false;data.headset=Beacon.ABSENT;
+                data.fields=mode==10?Beacon.ALL:mode==11?(Beacon.RIGHT|Beacon.SCREEN):mode==12?Beacon.SYNC:0;
+            }
+            System.out.print(Beacon.post(base,args[1],mode!=8 && mode!=12,"",data));
             return;
         }
         String name=args[2].equals("2") ? "" : args[2].equals("3") ? "Private - Chrome" : "微信";
@@ -173,9 +213,18 @@ for (const [device,program,args] of [
     const count=readings.length;
     for(const mode of ['4','5','6','7','8','9']) assert.equal(await run('status.unit.internal',mode),'204');
     assert.deepEqual(readings.slice(count),[
-      ['0;charging','76'],[null,'connected'],[null,'76'],['0;charging',null],
-      [null,null],[device==='Windows'?'ac':'74;battery',null]
+      ['0;unknown','76'],[null,'connected'],[null,'76'],['0;unknown',null],
+      [null,null],[device==='Windows'?null:'74;unknown',null]
     ]);
+    assert(requests.slice(count).every(r=>!r[2]));
+  });
+  test(device+' sends only the enabled v0.4 fields, preserves zero and drops telemetry on logout',async()=>{
+    const count=details.length;
+    for (let m=10;m<=13;m++)assert.equal(await run('status.unit.internal',String(m)),'204');
+    const normalize=s=>s.split(';').sort();
+    const all='v4;uptime=345600;locked=1;screen=off;charge=charging;fast=1;low=1;left=0;right=90;case=64;sync=1'+(device==='Windows'?';idle=81':'');
+    assert.deepEqual(details.slice(count).map(normalize),[all,'v4;screen=off;right=90','v4;sync=1','v4'].map(normalize));
+    assert.deepEqual(readings.slice(count),Array(4).fill([null,null]));
     assert(requests.slice(count).every(r=>!r[2]));
   });
   test(device+' maps boundary and unsupported hardware readings without network I/O',async()=>{
@@ -184,3 +233,14 @@ for (const [device,program,args] of [
     assert.equal(requests.length,count);
   });
 }
+
+test('Windows native tabs, settings, chart and opt-in per-field controls',()=>{
+  const work={...opts,cwd:join(base,'windows')};
+  execFileSync(process.execPath,['icon.mjs'],work);
+  execFileSync('windres',['-c','65001','-i','app.rc','-o',join(cwd,'controls.o')],work);
+  execFileSync('gcc',['-std=c11','-Os','-municode','-DUNICODE','-D_UNICODE','-DECHODOT_PREVIEW',
+    '-D_WIN32_WINNT=0x0A00','-finput-charset=UTF-8',join(base,'tests','windows-controls.c'),'controls.o',
+    '-o','controls.exe','-lwinhttp','-lshell32','-lcrypt32','-ladvapi32','-lcomctl32','-lgdi32','-luser32',
+    '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm'],opts);
+  assert.equal(execFileSync(join(cwd,'controls.exe'),[],opts).trim(),'passed');
+});

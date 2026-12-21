@@ -84,6 +84,19 @@ function powerText(d,now) {
     parts.push(('电量 '+d.power.percent+'% '+states[d.power.state]).trim());
   if(d.headset?.percent===null) parts.push('耳机已连接');
   else if(percent(d.headset?.percent)) parts.push('耳机 '+d.headset.percent+'%');
+  const detail=d.details||{};
+  const seconds=n=>Number.isInteger(n) && n>=0 && n<=999999999;
+  if(seconds(detail.uptime))parts.push('开机 '+duration(detail.uptime*1000));
+  const screens={on:'亮屏',off:'熄屏',dim:'屏幕调暗'};
+  if(Object.hasOwn(screens,detail.screen))parts.push(screens[detail.screen]);
+  if(typeof detail.locked==='boolean')parts.push(detail.locked?'已锁屏':'未锁屏');
+  if(seconds(detail.idle))parts.push('空闲 '+duration(detail.idle*1000));
+  if(detail.charge==='ac')parts.push('外接电源');
+  else if(Object.hasOwn(states,detail.charge) && states[detail.charge])parts.push(states[detail.charge]);
+  if(detail.fast===true)parts.push('快充（估算）');
+  if(detail.low===true)parts.push('低电量');
+  for(const [key,name] of [['left','左耳'],['right','右耳'],['case','充电盒']])
+    if(percent(detail[key]))parts.push(name+' '+detail[key]+'%');
   return parts.join('  ·  ');
 }
 function card(id,d,now) {
@@ -99,13 +112,15 @@ function card(id,d,now) {
   identity.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'+icons[platform]+'</svg>';
   const text=node('div');
   const power=on ? powerText(d,now) : '';
-  const app=on && d.app && d.appUntil>now ? '正在使用 '+d.app :
+  const app=on && !d.details?.locked && d.details?.screen!=='off' && d.app && d.appUntil>now ? '正在使用 '+d.app :
     on ? (power?'未分享应用名':'仅显示在线状态') : d.lastSeen ? '当前未连接' : '还没有收到设备上报';
   text.append(node('h2','',name),node('p','',app));
   identity.append(text);
   top.append(identity,node('span','stat',on?'在线':'离线'));
   const bottom=node('div','bottom');
-  bottom.append(node('span','','最后在线  '+timeLabel(d.lastSeen,now)));
+  const sync=Number.isSafeInteger(d.lastSync) && d.lastSync>0;
+  bottom.append(node('span','',sync?'最后同步  '+timeLabel(d.lastSync,now):
+    on && !d.lastSeen?'当前在线':'最后在线  '+timeLabel(d.lastSeen,now)));
   const total=d.sessions.reduce((sum,[a,b])=>sum+b-a,0);
   if(d.sessions.length) {
     const details=node('details');

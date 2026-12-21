@@ -125,3 +125,32 @@ test('lightweight example switches to multiple devices with independent battery 
   await checkCredit(page);
   assert.deepEqual(remote,[]);
 });
+
+test('lightweight view respects lock, per-field publication, zero battery, expiry and no stats request',async t=>{
+  const origin='https://unit.invalid';
+  const {page,remote}=await tab(t,360,async r=>{
+    const path=new URL(r.request().url()).pathname;
+    if(path==='/v1/devices'){
+      const asOf=Date.now();
+      const windows={online:true,lastSeen:null,lastSync:asOf-3000,app:'StaleApp',appUntil:asOf+1000,
+        expiresAt:asOf+120000,powerUntil:asOf+1000,trackedFrom:asOf-10000,sessions:[[asOf-10000,asOf]],
+        details:{uptime:3600,locked:true,screen:'off',idle:61,charge:'charging',fast:true,low:true,left:0,right:80,case:92}};
+      return r.fulfill({json:{asOf,online:true,devices:{windows}}});
+    }
+    if(!['/','/example.js','/example.css'].includes(path))return r.abort();
+    const file=path==='/'?'index.html':path.slice(1);
+    const type=path==='/'?'text/html':path.endsWith('.js')?'text/javascript':'text/css';
+    return r.fulfill({body:readFileSync(new URL('server/public/'+file,root),'utf8').replace('data-source="demo"','data-source="live"'),contentType:type+';charset=utf-8'});
+  });
+  await page.clock.install();
+  await page.goto(origin+'/#owner');
+  const card=page.locator('#windows');
+  const view=await card.innerText();
+  assert.doesNotMatch(view,/StaleApp/);
+  for(const expected of ['已锁屏','熄屏','开机','空闲','左耳 0%','右耳 80%','充电盒 92%','快充','低电量','同步'])assert(view.includes(expected),expected);
+  await page.clock.fastForward(2000);
+  assert.doesNotMatch(await card.innerText(),/锁屏|快充|低电量|99%|充电盒|StaleApp/);
+  assert.match(await card.innerText(),/同步/);
+  assert(!remote.some(r=>r.includes('stats')));
+  await checkCredit(page);
+});

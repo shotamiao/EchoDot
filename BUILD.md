@@ -1,8 +1,20 @@
-# 在 Windows 上构建 EchoDot v0.3
+# 在 Windows 上构建 EchoDot v0.4
 
-项目版本记录在 `VERSION`。Android 显示版本为 `0.3`，构建号为 `6`。Windows 文件版本为 `0.3.0.0`。Node.js 包版本为 `0.3.0`。接口仍使用 `/v1/`。
+项目版本记录在 `VERSION`。Android 显示版本为 `0.4`，构建号为 `8`。Windows 文件版本为 `0.4.0.0`。Node.js 包版本为 `0.4.0`。接口仍使用 `/v1/`。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
+
+## 仅构建新版原生客户端
+
+以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/clients-glass/`。普通构建也包含同一套界面。
+
+```powershell
+& { .\windows\build.ps1 -Glass }
+& { .\android\build.ps1 -Glass -Sdk "$env:ANDROID_HOME" }
+node --test tests/client-history.mjs tests/clients.mjs tests/version.test.mjs
+```
+
+联机前的检查、统计口径和可选权限见 [原生客户端指南](CLIENTS.md)。使用 Windows 10 1607 及以上或 Windows 11 x64。界面使用系统 GDI+ 和原生控件，Android 使用原生 View 和 Canvas。
 
 ## 独立安装的版本包
 
@@ -13,7 +25,7 @@ node preview/build.mjs --live --fleet
 node preview/package.mjs
 ```
 
-生成 `release/v0.3/`、`release/EchoDot-v0.3.zip` 及独立服务包 `release/EchoDot-v0.3-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
+生成 `release/v0.4/`、`release/EchoDot-v0.4.zip` 及独立服务包 `release/EchoDot-v0.4-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
 
 下文的普通构建使用原始程序标识和配置位置。若本机已有旧版配置，普通 Windows 构建会沿用原配置。
 
@@ -43,7 +55,7 @@ node preview/package.mjs
 
 ## 构建管理页和只读实时页
 
-仓库已包含可单独打开的 `preview/index.html`。修改 `preview/src/` 后，在仓库根目录执行以下命令重新生成页面。构建只使用本机文件和 Node.js 内置模块。
+仓库已包含可单独打开的 `preview/index.html`。修改 `preview/src/`、`server/lib/devices.js` 或 `server/lib/statistics.js` 后，在仓库根目录执行以下命令重新生成页面。构建只使用本机文件和 Node.js 内置模块。
 
 ```powershell
 node preview/build.mjs --live
@@ -58,9 +70,9 @@ node --test tests/version.test.mjs server/tests/*.test.js worker/test.mjs
 node --test tests/clients.mjs
 ```
 
-第一组测试使用本地样本。第二组需要 Windows、MinGW-w64 和 JDK，会在 `.build` 下编译测试副本，使用随机测试密钥向本机临时 HTTP 服务发包。正式程序使用 HTTPS。
+第一组测试使用本地样本。第二组需要 Windows、MinGW-w64 和 JDK，会在 `.build` 下编译测试副本，使用随机测试密钥向本机临时 HTTP 服务发包。正式程序使用 HTTPS。Windows 控件测试使用隐藏窗口和空白配置，逐个核对 11 个复选框、保存与取消。
 
-如已安装 Python 3 和 `lupa`，可以运行 `node --test server/tests/redis.local.mjs`。测试使用 Lua 5.1 在内存中执行实际的 Redis 状态转换脚本，核对应用和电量的独立过期时间、暂停和多设备隔离。无需数据库凭据。
+如已安装 Python 3 和 `lupa`，可以运行 `node --test server/tests/redis.local.mjs`。测试使用 Lua 5.1 在内存中执行实际的 Redis 状态转换脚本，核对应用和电量的独立过期时间、暂停、多设备隔离、私有时段和停止统计后的清理。无需数据库凭据。
 
 可选的网页测试需要本机 Chrome 或设置 `BROWSER_PATH` 指向兼容的 Chromium 可执行文件。在仓库根目录执行下面的命令。测试拦截 HTTP 请求，不连接实际设备服务。
 
@@ -71,7 +83,7 @@ npm.cmd --prefix preview/tests install --ignore-scripts
 npm.cmd --prefix preview/tests test
 ```
 
-最后两条命令用于管理页的测试，覆盖访客视角、应用名单、配置、手机触控和时间轴。仅查看页面时可跳过这些安装步骤。
+最后两条命令用于管理页的测试，覆盖访客视角、应用名单、配置、手机触控、时间轴和统计解锁。仅查看页面时可跳过这些安装步骤。
 
 构建版本包后可用 `node --test preview/tests/package.test.mjs` 校验压缩包、文件哈希和模拟设备到浏览器的完整流程。此项需要上述 Python、lupa、Chrome 和浏览器测试依赖。只在临时目录解压，不访问线上数据库。
 

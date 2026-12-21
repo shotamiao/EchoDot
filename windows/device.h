@@ -13,6 +13,7 @@ typedef struct {
     BOOL shareApp;
     BOOL sharePower;
     BOOL shareHeadset;
+    DWORD fields;
 } Device;
 #ifdef ECHODOT_PREVIEW
 #define APP_CONFIG L"EchoDotPresencePreview"
@@ -80,9 +81,10 @@ static BOOL load(Device *d) {
     if (!CryptUnprotectData(&src,NULL,NULL,NULL,NULL,CRYPTPROTECT_UI_FORBIDDEN,&clear)) return FALSE;
     // Preserve prior configurations. New fields start disabled on upgrade.
     BOOL ok = clear.cbData == sizeof(*d) || clear.cbData == offsetof(Device,shareApp)
-        || clear.cbData == offsetof(Device,sharePower);
+        || clear.cbData == offsetof(Device,sharePower) || clear.cbData == offsetof(Device,fields);
     SecureZeroMemory(d,sizeof(*d));
     if (ok) CopyMemory(d,clear.pbData,clear.cbData);
+    d->fields &= ALL_FIELDS;
     d->shareApp = d->shareApp == TRUE;
     d->sharePower = d->sharePower == TRUE;
     d->shareHeadset = d->shareHeadset == TRUE;
@@ -111,7 +113,7 @@ static DWORD postReading(const Device *d, BOOL online, const WCHAR *app, const R
     int length = 0;
     if (online && d->shareApp && app && *app && wcslen(app) <= 48)
         length = WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,app,(int)wcslen(app),body,sizeof(body),NULL,NULL);
-    HINTERNET session = WinHttpOpen(L"EchoDot/0.3",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET session = WinHttpOpen(L"EchoDot/0.4",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     if (!session) return 0;
     WinHttpSetTimeouts(session,4500,5000,5000,5000);
@@ -122,13 +124,14 @@ static DWORD postReading(const Device *d, BOOL online, const WCHAR *app, const R
         WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE) : NULL;
     if (req) {
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        WCHAR header[220];
+        WCHAR header[512],extra[256];
         wsprintfW(header,L"Authorization: Bearer %s\r\n",d->key);
         if (length) lstrcatW(header,L"Content-Type: text/plain; charset=utf-8\r\n");
-        if (online && data && d->sharePower && data->power[0]) {
-            lstrcatW(header,L"X-EchoDot-Power: ");
-            lstrcatW(header,data->power);
-            lstrcatW(header,L"\r\n");
+        detailsHeader(extra,d->fields,online,data);
+        lstrcatW(header,extra);
+        if (online && data && d->sharePower && wcschr(data->power,L';')) {
+            swprintf(extra,256,L"X-EchoDot-Power: %d;unknown\r\n",_wtoi(data->power));
+            lstrcatW(header,extra);
         }
         if (online && data && d->shareHeadset && data->headset>=HEADSET_UNKNOWN && data->headset<=100) {
             WCHAR value[12]=L"connected";

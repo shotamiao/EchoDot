@@ -118,8 +118,8 @@ test('accept only app labels or legacy empty heartbeats, with server-assigned id
     writeCommand('android',true,'微信',now),
     writeCommand('android',false,'',now)
   ]);
-  assert.equal(captured[0].at(-4),150000);
-  assert.equal(captured[1].at(-4),900000);
+  assert.equal(captured[0].at(-6),150000);
+  assert.equal(captured[1].at(-6),900000);
   assert(!JSON.stringify(captured).includes(env.ANDROID_TOKEN));
   for(const label of ['https://example.com/','www.test.com','标题 - Google Chrome','document.pdf',
     'C:\\folder\\file','A\nB','a\tb','<script>','x'.repeat(49),'界'.repeat(80),'a\u202eb',
