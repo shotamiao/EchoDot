@@ -305,7 +305,7 @@ article { padding:15px var(--inner) 13px; }
   border-radius: 6px;
 }
 .needle { position:absolute; top:2px; bottom:2px; width:2px; transform:translateX(-50%); background: var(--ink); box-shadow: 0 0 0 1px var(--panel); pointer-events: none; }
-.needle::before, .needle::after {
+.needle i {
   content: "";
   position: absolute;
   width: 9px;
@@ -316,8 +316,7 @@ article { padding:15px var(--inner) 13px; }
   left:50%;
   transform:translate(-50%,-50%);
 }
-.needle::before { top: calc(var(--row) * .5 - 2px); }
-.needle::after { top: calc(var(--row) * 1.5 - 2px); }
+.needle i { top:calc(var(--row) * (var(--index) + .5) - 2px); }
 
 .key { justify-content:center; flex-wrap:wrap; gap:5px 20px; color:var(--muted); font-size:12px; margin-top:12px; }
 .key span { gap:6px; }
@@ -450,11 +449,10 @@ footer a { gap:3px; min-height:40px; }
   #stamp { font-size:12px; }
   .needle {
     top:25px; bottom:7px;
-    background:linear-gradient(to bottom,var(--ink) 26px,transparent 26px,transparent 58px,var(--ink) 58px);
+    background:repeating-linear-gradient(to bottom,var(--ink) 0 26px,transparent 26px var(--row));
     box-shadow:none;
   }
-  .needle::before { top:13px; }
-  .needle::after { top:calc(13px + var(--row)); }
+  .needle i { top:calc(13px + var(--row) * var(--index)); }
   .key { column-gap:14px; margin-top:10px; }
   .key i { width:9px; height:9px; }
   .timeline-bottom { margin-top:11px; }

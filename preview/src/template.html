@@ -7,13 +7,17 @@
   <meta name="robots" content="noindex,nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: blob:; connect-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'">
   <link rel="icon" href="data:,">
-  <title>小回的状态 · EchoDot v0.2 本地预览</title>
+  <title>小回的状态 · EchoDot v0.3 多设备预览</title>
   <style>/* STYLE */</style>
 </head>
 <body>
   <svg class="defs" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
     <symbol id="i-pc" viewBox="0 0 24 24"><rect x="2" y="3.5" width="20" height="13.5" rx="2.5"/><path d="M12 17v4m-4.5 0h9"/></symbol>
     <symbol id="i-mobile" viewBox="0 0 24 24"><rect x="5.5" y="2" width="13" height="20" rx="2.5"/><path d="M10 5h4m-3 14h2"/></symbol>
+    <symbol id="i-headset" viewBox="0 0 24 24"><path d="M3 14v-2a9 9 0 0 1 18 0v2"/><rect x="3" y="12" width="5" height="9" rx="2"/><rect x="16" y="12" width="5" height="9" rx="2"/></symbol>
+    <symbol id="i-plug" viewBox="0 0 24 24"><path d="M8 3v5m8-5v5M5 8h14v3a7 7 0 0 1-14 0zM12 18v4"/></symbol>
+    <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4 14h7l-1 8 10-13h-8z" fill="currentColor" stroke="none"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 9a8 8 0 1 0 0 6M20 4v5h-5"/></symbol>
     <symbol id="i-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
     <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 1.8"/></symbol>
     <symbol id="i-night" viewBox="0 0 24 24"><path d="M20.8 14.2A9 9 0 0 1 10 3.1 9 9 0 1 0 20.8 14.2Z"/><path d="M17 3v6m-3-3h6"/></symbol>
@@ -56,6 +60,7 @@
           <option value="windows">电脑在线</option>
           <option value="android">手机在线</option>
           <option value="both">同时在线</option>
+          <option value="fleet">多台设备</option>
           <option value="hidden">隐藏应用</option>
           <option value="offline">全部离线</option>
           <option value="fresh">首次连接</option>
@@ -85,6 +90,13 @@
         <h2 id="device-title">当前设备</h2>
         <span>模拟 · 北京时间 20:00</span>
       </div>
+      <div class="filters" role="group" aria-label="筛选设备" hidden>
+        <button data-filter="all">全部</button>
+        <button data-filter="pc">电脑</button>
+        <button data-filter="phone">手机</button>
+        <button data-filter="online">在线</button>
+      </div>
+      <p id="filter-empty" hidden>当前没有在线设备</p>
       <div class="devices" id="devices"></div>
     </section>
     <section class="notice" id="error" hidden>
@@ -103,16 +115,6 @@
       </div>
       <div class="timeline-card">
       <div class="graph" id="chart">
-        <div class="lane pc">
-          <div class="lane-name"><svg class="icon" aria-hidden="true"><use href="#i-pc"/></svg>电脑</div>
-          <div class="track" id="pc-track" aria-hidden="true"></div>
-          <span class="duration" id="pc-duration"></span>
-        </div>
-        <div class="lane phone">
-          <div class="lane-name"><svg class="icon" aria-hidden="true"><use href="#i-mobile"/></svg>手机</div>
-          <div class="track" id="phone-track" aria-hidden="true"></div>
-          <span class="duration" id="phone-duration"></span>
-        </div>
         <div id="axis" aria-hidden="true"></div>
         <span id="stamp" aria-hidden="true" hidden></span>
         <div id="scrub" role="slider" tabindex="0" aria-label="对照两台设备的在线状态"
@@ -148,7 +150,7 @@
     <noscript>启用 JavaScript 后可预览本地模拟数据。</noscript>
   </main>
   <footer>
-    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-echo"/></svg><b>EchoDot</b><span>v0.2 · 本地模拟</span></div>
+    <div class="brand"><svg class="icon" aria-hidden="true"><use href="#i-echo"/></svg><b>EchoDot</b><span>v0.3 · 本地模拟</span></div>
     <button class="view-mode" id="enter-guest"><svg class="icon" aria-hidden="true"><use href="#i-eye"/></svg>访客视角</button>
     <button class="view-mode" id="exit-guest" hidden><svg class="icon" aria-hidden="true"><use href="#i-back"/></svg>返回管理</button>
     <a href="https://github.com/shotamiao/EchoDot" rel="noopener noreferrer" target="_blank">

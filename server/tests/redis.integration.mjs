@@ -13,7 +13,7 @@ function isolated(key) {
 }
 async function run(command) {
   const firstKey = command[0] === 'EVAL' ? 3 : 1;
-  const end = command[0] === 'EVAL' ? 7 : command[0] === 'SET' ? 2 : command.length;
+  const end = command[0] === 'EVAL' ? firstKey+command[2] : command[0] === 'SET' ? 2 : command.length;
   const rewritten = command.slice();
   for (let i=firstKey;i<end;i++) rewritten[i]=isolated(command[i]);
   return redis(rewritten, process.env);

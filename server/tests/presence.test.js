@@ -37,7 +37,7 @@ test('production entry points reject unsupported methods and unauthenticated acc
 });
 
 const now=1797697100000;
-const raw=(last,expires,app,shared=1)=>[null,[now-3600000,last,last-30000,expires,last,shared].join(','),null,app];
+const raw=(last,expires,app,shared=1)=>[null,[now-3600000,last,last-30000,expires,last,shared].join(','),null,app,null];
 
 test('separate status, summary compatibility, TTL, and non-cached reads',async t=>{
   t.mock.method(Date,'now',()=>now);
@@ -49,7 +49,7 @@ test('separate status, summary compatibility, TTL, and non-cached reads',async t
     assert.equal(opt.headers.Authorization,'Bearer test-only');
     const command=JSON.parse(opt.body);
     calls.push(command);
-    const result=command.length===9 ? actual : [null,actual[1],null,actual[5]];
+    const result=command.length===11 ? actual : [null,actual[1],null,actual[6]];
     return Response.json({result});
   });
   const summary=await status(get(),env);
@@ -78,7 +78,7 @@ test('separate status, summary compatibility, TTL, and non-cached reads',async t
 
 test('legacy, never seen and rolling 24-hour boundaries',()=>{
   assert.deepEqual(snapshot([1,null,null,null],now,false),{online:true});
-  const unseen=snapshot(Array(8).fill(null),now,true);
+  const unseen=snapshot(Array(10).fill(null),now,true);
   assert.equal(unseen.online,false);
   assert.equal(unseen.devices.windows.lastSeen,null);
   assert.equal(unseen.devices.android.trackedFrom,null);
@@ -86,14 +86,14 @@ test('legacy, never seen and rolling 24-hour boundaries',()=>{
   const closed=[
     null,[start-600000,now-60000,0,0,now-60000,0].join(','),
     [[start-530000,start-350000],[start-50000,start+180000],[now-90000,now-60000]].map(a=>a.join(',')+';').join(''),
-    'Old'
+    'Old',null
   ];
-  const shot=snapshot([...closed,null,null,null,null],now,true);
+  const shot=snapshot([...closed,null,null,null,null,null],now,true);
   assert.equal(shot.devices.windows.trackedFrom,start);
   assert.equal(shot.devices.windows.lastSeen,now-60000);
   assert.deepEqual(shot.devices.windows.sessions,[[start,start+180000],[now-90000,now-60000]]);
   assert.equal(shot.devices.windows.app,null);
-  assert.deepEqual(snapshot([...closed,null,null,null,null],now+DAY,true).devices.windows.sessions,[]);
+  assert.deepEqual(snapshot([...closed,null,null,null,null,null],now+DAY,true).devices.windows.sessions,[]);
 });
 
 function post(token,body,contentType='text/plain; charset=utf-8') {

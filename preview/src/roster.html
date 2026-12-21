@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <title>设备清单 · EchoDot v0.3</title>
+  <link rel="icon" href="data:,">
+  <style>/* STYLE */</style>
+</head>
+<body>
+  <div class="wallpaper" aria-hidden="true"></div>
+  <div class="sheet">
+    <header><div>
+      <h1>设备清单</h1>
+      <p>为每台设备分配独立的密钥变量。这里只填公开别名，请勿粘贴密钥。</p>
+    </div><button id="import">导入清单</button><input id="load-list" type="file" accept=".json,application/json" hidden></header>
+    <main>
+      <div class="row-title">
+        <h2 id="count">已添加的设备</h2>
+        <div><button id="add-phone">＋ 手机</button><button id="add-pc">＋ 电脑</button></div>
+      </div>
+      <div id="entries"></div>
+      <p class="tip">别名会显示在状态页。勾选表示服务端允许接收并显示这项读数，还需在对应的客户端开启分享。用箭头调整展示顺序。</p>
+      <section>
+        <div class="row-title">
+          <h2>ECHODOT_DEVICES</h2>
+          <div><button id="download">保存 JSON</button><button class="primary" id="copy">复制配置</button></div>
+        </div>
+        <textarea id="json" readonly spellcheck="false" aria-label="设备清单 JSON" rows="4"></textarea>
+        <div class="announce" role="status">
+          <span id="result"></span>
+          <button id="confirm-load" hidden>确认替换</button><button id="cancel-load" hidden>取消</button>
+        </div>
+        <ol>
+          <li>在 Vercel 项目的环境变量里，将上面的清单粘贴为 <code>ECHODOT_DEVICES</code> 的值。</li>
+          <li>按每行的变量名分别配置不同的 24 位设备密钥。保留旧设备原来的密钥，再重新部署。</li>
+          <li>客户端填写自己的密钥和相同的服务地址。以后增减设备时，请先导入保存的清单，保留原有标识。</li>
+        </ol>
+      </section>
+    </main>
+    <footer><span>EchoDot v0.3 · 离线工具</span>
+    <a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">开发者 shotamiao · GitHub ↗</a></footer>
+  </div>
+  <template id="line"><article class="device-line">
+    <div class="who"><b></b><span></span></div>
+    <input class="alias" type="text" maxlength="24" autocomplete="off" placeholder="公开别名">
+    <code></code>
+    <div class="privacy">
+      <label><input type="checkbox" class="power">设备电量</label>
+      <label><input type="checkbox" class="headset">耳机状态</label>
+    </div>
+    <div class="buttons">
+      <button class="move-up">↑</button><button class="move-down">↓</button><button class="remove-device">移除</button>
+    </div>
+  </article></template>
+  <script>/* TOOL */</script>
+</body>
+</html>

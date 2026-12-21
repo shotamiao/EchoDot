@@ -14,7 +14,7 @@ function createPreviewSettings(types, onChange, onGuest) {
     order: 'windows', mode: 'details', rule: 'hide', blocked: '', allowed: '',
     scheme: 'system', palette: 'coast', transparency: 55, blur: 10,
     devices: Object.fromEntries(types.map(({key}) => [key,
-      { name: '', offline: '', visible: true, app: true, seen: true, history: true }]))
+      { name: '', offline: '', visible: true, app: true, seen: true, history: true, power:true, headset:true }]))
   });
   const check = valid => { if (!valid) throw new Error('Invalid settings'); };
   const valueOf = (obj, allowed) => {
@@ -56,13 +56,17 @@ function createPreviewSettings(types, onChange, onGuest) {
     valid.mode = valueOf(raw.mode, ['details','online','private']);
     Object.assign(valid,themeFields(raw));
     valid.order = valueOf(raw.order, ['windows','android']);
-    for (const {key} of types) {
+    for (const {key,extra} of types) {
       const d = raw.devices[key];
+      if (extra && d===undefined) continue;
       check(d);
       valid.devices[key].name = safeText(d.name,16).trim();
       if (d.offline !== undefined) valid.devices[key].offline = safeText(d.offline,32).trim();
       for (const prop of ['visible','app','seen','history']) {
         valid.devices[key][prop] = valueOf(d[prop], [true,false]);
+      }
+      for (const prop of ['power','headset']) {
+        if (d[prop]!==undefined) valid.devices[key][prop]=valueOf(d[prop],[true,false]);
       }
     }
     return valid;
@@ -119,12 +123,27 @@ function createPreviewSettings(types, onChange, onGuest) {
       return false;
     }
   }
-  const fields = [['app','当前应用'],['seen','最后在线'],['history','时间轴与时长']];
+  const fields = [['app','当前应用'],['seen','最后在线'],['history','时间轴与时长'],['power','设备电量'],['headset','耳机状态']];
   for (const info of types) {
-    // Only the two built-in device descriptors are used as markup. Edited names
+    // Only built-in demo device descriptors are used as markup. Edited names
     // are written as plain input values and text nodes throughout the preview.
     const id = info.key;
     const block = document.createElement('fieldset');
+    if (info.extra) {
+      block.dataset.extra='true';
+      const label=document.createElement('label');
+      const field=document.createElement('input');
+      label.className='field';
+      label.textContent=info.short+'离线时';
+      field.id=id+'-offline';
+      label.htmlFor=field.id;
+      field.type='text';
+      field.maxLength=32;
+      field.autocomplete='off';
+      field.placeholder='留空显示最后在线时间';
+      label.dataset.extra=field.dataset.extra='true';
+      $('offline-options').append(label,field);
+    }
     block.className = 'device-editor ' + info.css;
     block.setAttribute('aria-label',info.name);
     block.innerHTML = '<div class="device-toggle"><svg class="icon" aria-hidden="true"><use href="#i-'+info.icon+'"/></svg>' +
@@ -223,7 +242,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   function syncDeviceFields() {
     $('privacy-override').hidden = value.mode === 'details';
     $('privacy-rule').textContent = value.mode === 'private' ? '已暂停展示状态' : '当前仅显示在线或离线';
-    const custom = types.filter(d=>value.devices[d.key].offline).length;
+    const custom = types.filter(d=>(!d.extra || $('scene').value==='fleet') && value.devices[d.key].offline).length;
     $('offline-count').textContent = custom ? custom+' 台已设置' : '默认';
     for (const {key} of types) {
       const device = value.devices[key];
@@ -236,7 +255,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   }
   function sync() {
     rules.update(value);
-    document.title = value.name + '的状态 · EchoDot v0.2 本地预览';
+    document.title = value.name + '的状态 · EchoDot v0.3 多设备预览';
     document.querySelector('h1').textContent = value.name;
     $('bio').textContent = value.bio;
     $('bio').hidden = !value.bio;
@@ -400,7 +419,7 @@ function createPreviewSettings(types, onChange, onGuest) {
         const candidate = validate(raw);
         importValue = {config:candidate};
         const label = {details:'按设备展示',online:'只展示在线或离线',private:'暂停展示'}[candidate.mode];
-        const count = types.filter(({key})=>candidate.devices[key].visible).length;
+        const count = types.filter(({key,extra})=>(!extra || $('scene').value==='fleet') && candidate.devices[key].visible).length;
         const rule = candidate.rule === 'only' ? '只显示名单内的应用' : '隐藏名单内的应用';
         $('import-summary').textContent = '将使用「'+candidate.name+'」的完整配置，'+label+'，启用 '+count+' 台设备。'+rule+'。应用后会替换当前设置，保留本次选择的图片。';
       }
@@ -547,6 +566,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   sync();
   return {
     get value() { return value; },
+    sceneChanged(){ syncDeviceFields(); rules.update(value); },
     permits: rules.permits
   };
 }

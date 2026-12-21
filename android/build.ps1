@@ -1,4 +1,4 @@
-param([string]$Sdk = $env:ANDROID_HOME)
+param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview)
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
 if (!$Sdk) { $Sdk = "$PWD\.build\sdk" }
@@ -15,10 +15,24 @@ function Invoke-AndroidTool([string]$tool) {
 $out = "$PWD\.build\android"
 $release = "$PWD\release"
 $private = "$PWD\.local"
+if ($Preview) {
+    $out = "$out-preview"
+    $version = (Get-Content -LiteralPath "$PWD\VERSION" -Raw -Encoding utf8).Trim()
+    if ($version -notmatch '^\d+\.\d+$') { throw 'Invalid release version' }
+    $release = "$release\v$version"
+    $private = "$private\device-power"
+}
 New-Item -ItemType Directory -Path "$out\classes","$out\gen","$out\dex",$private,$release -Force | Out-Null
 $apk = "$release\EchoDot.apk"
 Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resources.zip"
-Invoke-AndroidTool "$tools\aapt2.exe" link -o "$out\base.apk" --manifest android\AndroidManifest.xml -I $api --java "$out\gen" "$out\resources.zip"
+$manifest = 'android\AndroidManifest.xml'
+if ($Preview) {
+    $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
+    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.3"')
+    $manifest = "$out\AndroidManifest.xml"
+    [IO.File]::WriteAllText($manifest, $xml)
+}
+Invoke-AndroidTool "$tools\aapt2.exe" link -o "$out\base.apk" --manifest $manifest -I $api --custom-package me.echodot.presence --java "$out\gen" "$out\resources.zip"
 $sources = Get-ChildItem -Path android\src,"$out\gen" -Recurse -Filter *.java | Select-Object -ExpandProperty FullName
 Invoke-AndroidTool javac -encoding UTF-8 -source 8 -target 8 '-Xlint:-options' -bootclasspath "$api;$tools\core-lambda-stubs.jar" -d "$out\classes" @sources
 Invoke-AndroidTool jar cf "$out\app.jar" -C "$out\classes" .

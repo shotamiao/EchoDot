@@ -5,6 +5,7 @@
 node_modules
 tests
 README.md
+devices.example.json
 **/*.p12
 **/*-devices.txt
 .local

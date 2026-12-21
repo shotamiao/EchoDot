@@ -1,4 +1,4 @@
-// EchoDot v0.2 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot
+// EchoDot v0.3 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot
 // <echodot-status endpoint="https://status.example.com" credit></echodot-status>
 (() => {
   if (customElements.get('echodot-status')) return;
@@ -15,7 +15,7 @@
         '[data-state=unknown] i{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;opacity:.65}' +
         'small{font-size:.85em;opacity:.75}small:empty{display:none}</style>' +
         '<span role="status" aria-live="polite"><i aria-hidden="true"></i><bdi></bdi><small></small></span>' +
-        '<a target="_blank" rel="noopener noreferrer" href="https://github.com/shotamiao/EchoDot" title="EchoDot v0.2 · 开发者 shotamiao · GitHub 项目">EchoDot ↗</a>';
+        '<a target="_blank" rel="noopener noreferrer" href="https://github.com/shotamiao/EchoDot" title="EchoDot v0.3 · 开发者 shotamiao · GitHub 项目">EchoDot ↗</a>';
       this.panel = this.shadowRoot.querySelector('span');
       this.visibility = () => this.refresh();
     }
@@ -46,8 +46,11 @@
         online === false ? '离线' : data === null ? '状态未知' : '查询中';
       const names = [];
       if (online && this.hasAttribute('devices')) {
-        if (data.devices?.windows) names.push('电脑');
-        if (data.devices?.android) names.push('手机');
+        const extra=Object.entries(data.devices||{}).filter(([id,value])=>
+          !['windows','android'].includes(id) && value===true).length;
+        if (data.devices?.windows===true) names.push('电脑');
+        if (data.devices?.android===true) names.push('手机');
+        if (extra) names.push((names.length?'另有 ':'')+extra+' 台设备');
       }
       this.panel.querySelector('small').textContent = names.join(' · ');
     }

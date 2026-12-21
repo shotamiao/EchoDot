@@ -3,16 +3,17 @@ import assert from 'node:assert/strict';
 import {snapshot} from './src/state.js';
 import worker, {Presence} from './src/index.js';
 
-function fixture(show = true) {
+function fixture(show = true,config={}) {
   const map = new Map();
   const storage = {
     get: keys => new Map(keys.map(key => [key, map.get(key)])),
     put: (key, value) => map.set(key, value),
     delete: key => map.delete(key)
   };
-  const owner = new Presence({storage}, {SHOW_DEVICES: show});
+  const owner = new Presence({storage}, {SHOW_DEVICES:show,...config});
   const env = {
     WINDOWS_TOKEN: 'w'.repeat(24), ANDROID_TOKEN: 'a'.repeat(24),
+    ...config,
     PRESENCE: {idFromName: x => x, get: () => ({
       fetch: (url, init) => owner.fetch(new Request(url, init))
     })}
@@ -61,4 +62,20 @@ test('invalid auth, routes and methods cannot change status', async () => {
   delete env.ANDROID_TOKEN;
   assert.equal((await send('heartbeat','undefined')).status,503);
   assert.equal((await status()).online,false);
+});
+
+test('the optional Worker separates more than one phone without storing battery or labels',async()=>{
+  const list=[
+    {id:'one',name:'主手机',platform:'android',tokenEnv:'ANDROID_TOKEN'},
+    {id:'two',name:'备用手机',platform:'android',tokenEnv:'ECHODOT_SECOND_TOKEN'}
+  ];
+  const config={ECHODOT_DEVICES:JSON.stringify(list),ANDROID_TOKEN:'a'.repeat(24),
+    ECHODOT_SECOND_TOKEN:'b'.repeat(24),SHOW_DEVICES:true};
+  const {send,status,env}=fixture(true,config);
+  await send('heartbeat',env.ANDROID_TOKEN);
+  assert.deepEqual(await status(),{online:true,devices:{one:true,two:false}});
+  await send('heartbeat',env.ECHODOT_SECOND_TOKEN);
+  await send('offline',env.ANDROID_TOKEN);
+  assert.deepEqual(await status(),{online:true,devices:{one:false,two:true}});
+  assert.equal((await send('heartbeat',env.WINDOWS_TOKEN)).status,401);
 });

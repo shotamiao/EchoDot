@@ -18,11 +18,13 @@ const read = path => readFileSync(join(base,path),'utf8');
 const save = (file,text) => writeFileSync(join(cwd,file),text);
 const opts = {cwd, windowsHide:true, encoding:'utf8', timeout:25000};
 const requests = [];
+const readings = [];
 const key = randomBytes(18).toString('base64url');
 const service = createServer(async (req,res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   requests.push([req.method,req.url,Buffer.concat(chunks).toString('utf8')]);
+  readings.push([req.headers['x-echodot-power']??null,req.headers['x-echodot-headset']??null]);
   res.writeHead(req.headers.authorization === 'Bearer '+key ? 204 : 401).end();
 });
 
@@ -33,6 +35,7 @@ before(async () => {
     .replace('d->host,INTERNET_DEFAULT_HTTPS_PORT','L"127.0.0.1",testPort')
     .replace('WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE','WINHTTP_DEFAULT_ACCEPT_TYPES,0'));
   save('foreground.h',read('windows/foreground.h'));
+  save('power.h',read('windows/power.h'));
   save('check.c',String.raw`
 #include <stdio.h>
 static int testPort;
@@ -43,10 +46,43 @@ int wmain(int argc, wchar_t **argv) {
     Device d={0};
     if (!parseHost(argv[1],d.host)) { printf("blocked"); return 0; }
     if (wcscmp(argv[3], L"parse")==0) { printf("accepted"); return 0; }
+    if (wcscmp(argv[3],L"mapping")==0) {
+        if (!isHeadset(0x0404) || !isHeadset(0x0418) || isHeadset(0x0414) || isHeadset(0x0500)) return 10;
+        const WCHAR *addr=L"ABCDEF012345";
+        if (!belongsTo(L"BTHENUM\\DEV_ABCDEF012345\\instance",addr) ||
+           !belongsTo(L"BTHENUM\\{GUID}\\X&ABCDEF012345_C000",addr) ||
+           belongsTo(L"BTHENUM\\DEV_FABCDEF012345\\instance",addr) ||
+           belongsTo(L"BTHENUM\\DEV_ABCDEF0123456\\instance",addr) ||
+           belongsTo(L"BTHENUM\\DEV_AAAAAA012345\\instance",addr)) return 11;
+        const int cases[][3]={{1,128,255},{0,0,0},{1,8,37},{1,0,86},{1,0,100},{255,255,255},{255,255,42},{0,0,101}};
+        const WCHAR *expect[]={L"ac",L"0;battery",L"37;charging",L"86;plugged",L"100;full",L"",L"42;unknown",L""};
+        for (int k=0;k<8;k++) {
+            SYSTEM_POWER_STATUS s={0};
+            s.ACLineStatus=cases[k][0];s.BatteryFlag=cases[k][1];s.BatteryLifePercent=cases[k][2];
+            Reading data={{0},HEADSET_NONE};
+            mapPower(&s,&data);
+            if(wcscmp(data.power,expect[k]))return 20+k;
+        }
+        Reading empty=sampleReading(FALSE,FALSE);
+        if(empty.power[0] || empty.headset!=HEADSET_NONE) return 30;
+        printf("passed");return 0;
+    }
     if (!validKey(argv[2]) || validKey(L"bad")) return 2;
     testPort=_wtoi(argv[4]);
     wcscpy(d.key,argv[2]);
     int mode=_wtoi(argv[3]);
+    if(mode>=4) {
+        SYSTEM_POWER_STATUS status={0};
+        status.ACLineStatus=1; status.BatteryFlag=8; status.BatteryLifePercent=0;
+        Reading data={0};
+        mapPower(&status,&data);
+        data.headset=76;
+        d.sharePower=mode!=6; d.shareHeadset=mode!=7;
+        if(mode==5){status.BatteryLifePercent=255;mapPower(&status,&data);data.headset=HEADSET_UNKNOWN;}
+        if(mode==9){status.BatteryFlag=128;mapPower(&status,&data);data.headset=HEADSET_NONE;}
+        printf("%lu",postReading(&d,mode!=8,L"",&data));
+        return 0;
+    }
     d.shareApp=mode!=2;
     WCHAR name[49]={0};
     productName(mode==3?L"C:\\private\\LockApp.exe":L"C:\\private\\WeChat.exe",name);
@@ -56,7 +92,7 @@ int wmain(int argc, wchar_t **argv) {
 }
 `);
   execFileSync('gcc',['-std=c11','-finput-charset=UTF-8','-municode','check.c','-o','check.exe',
-    '-lwinhttp','-lcrypt32','-ladvapi32','-lversion','-luser32'],opts);
+    '-lwinhttp','-lcrypt32','-ladvapi32','-lversion','-luser32','-lsetupapi','-lbthprops'],opts);
   save('Beacon.java',read('android/src/Beacon.java')
     .replace('javax.net.ssl.HttpsURLConnection','java.net.HttpURLConnection')
     .replaceAll('HttpsURLConnection','HttpURLConnection')
@@ -69,8 +105,33 @@ public class Check {
         String base=Beacon.normalize(args[0]);
         if (base.isEmpty()) { System.out.print("blocked"); return; }
         if (args[2].equals("parse")) { System.out.print("accepted"); return; }
+        if (args[2].equals("mapping")) {
+            Beacon.Reading data=new Beacon.Reading();
+            for (int[] pair:new int[][]{{-1,100},{101,100},{0,0},{1,-1}}) {
+                data.power(pair[0],pair[1],"charging");
+                if(!data.summary().isEmpty()) throw new AssertionError();
+            }
+            data.power(10,100,"untrusted");
+            if(!data.summary().isEmpty()) throw new AssertionError();
+            data.power(50,100,"charging");
+            data.headset=0;
+            if(!data.summary().equals("手机 50% 充电中 · 耳机 0%")) throw new AssertionError();
+            data.clearPower();
+            data.headset=Beacon.CONNECTED;
+            if(!data.summary().equals("耳机已连接")) throw new AssertionError();
+            System.out.print("passed");return;
+        }
         if (!Beacon.validKey(args[1]) || Beacon.validKey("short")) throw new AssertionError();
         port=args[3];
+        int mode=Integer.parseInt(args[2]);
+        if(mode>=4) {
+            Beacon.Reading data=new Beacon.Reading();
+            if(mode!=6) data.power(mode==5 ? -1 : 0,100,"charging");
+            if(mode!=7) data.headset=mode==5 ? Beacon.CONNECTED : 76;
+            if(mode==9) { data.power(37,50,"battery"); data.headset=Beacon.ABSENT; }
+            System.out.print(Beacon.post(base,args[1],mode!=8,"",data));
+            return;
+        }
         String name=args[2].equals("2") ? "" : args[2].equals("3") ? "Private - Chrome" : "微信";
         System.out.print(Beacon.post(base,args[1],!args[2].equals("0"),name));
     }
@@ -106,5 +167,20 @@ for (const [device,program,args] of [
       ['POST','/v1/heartbeat','微信'],['POST','/v1/heartbeat',''],
       ['POST','/v1/heartbeat',''],['POST','/v1/offline','']
     ]);
+    assert.deepEqual(readings.slice(count),Array(4).fill([null,null]));
+  });
+  test(device+' independently opts in, distinguishes missing and 0%, clears on pause', async()=>{
+    const count=readings.length;
+    for(const mode of ['4','5','6','7','8','9']) assert.equal(await run('status.unit.internal',mode),'204');
+    assert.deepEqual(readings.slice(count),[
+      ['0;charging','76'],[null,'connected'],[null,'76'],['0;charging',null],
+      [null,null],[device==='Windows'?'ac':'74;battery',null]
+    ]);
+    assert(requests.slice(count).every(r=>!r[2]));
+  });
+  test(device+' maps boundary and unsupported hardware readings without network I/O',async()=>{
+    const count=requests.length;
+    assert.equal(await run('status.unit.internal','mapping'),'passed');
+    assert.equal(requests.length,count);
   });
 }

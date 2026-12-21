@@ -7,6 +7,28 @@ import java.util.regex.Pattern;
 import javax.net.ssl.HttpsURLConnection;
 
 public final class Beacon {
+    static final int ABSENT=-2, CONNECTED=-1;
+    static final class Reading {
+        private String power;
+        void clearPower() { power=null; }
+        int headset=ABSENT;
+        void power(int level,int scale,String state) {
+            power=null;
+            if (level<0 || scale<=0 || level>scale) return;
+            int percent=(int)(100L*level/scale);
+            if (!("battery".equals(state) || "charging".equals(state) || "plugged".equals(state)
+                    || "full".equals(state) || "unknown".equals(state))) return;
+            if ("full".equals(state) && percent!=100) state="plugged";
+            power=percent+";"+state;
+        }
+        String summary() {
+            String message=power==null ? "" : "手机 "+power.substring(0,power.indexOf(';'))+"%";
+            if (power!=null && power.endsWith(";charging")) message+=" 充电中";
+            if (headset>=CONNECTED && headset<=100)
+                message+=(message.isEmpty() ? "" : " · ")+(headset==CONNECTED ? "耳机已连接" : "耳机 "+headset+"%");
+            return message;
+        }
+    }
     private static final Pattern LABEL=Pattern.compile("[\\p{L}\\p{N}][\\p{L}\\p{M}\\p{N} ._+#&()（）!·™®-]{0,47}");
     private static final Pattern BLOCKED=Pattern.compile("(?i)(?:\\s-\\s|www\\.|\\.(?:exe|apk|html?|pdf)$|[\\w-]+\\.(?:com|net|org|cn|io|online|dev)\\b)");
     private static final Pattern PLACEHOLDER=Pattern.compile(
@@ -34,6 +56,10 @@ public final class Beacon {
     }
 
     static int post(String base, String key, boolean active, String app) {
+        return post(base,key,active,app,null);
+    }
+
+    static int post(String base, String key, boolean active, String app, Reading reading) {
         base=normalize(base);
         if (base.isEmpty() || !validKey(key)) return -1;
         byte[] body=(active ? label(app) : "").getBytes(StandardCharsets.UTF_8);
@@ -46,8 +72,13 @@ public final class Beacon {
             c.setUseCaches(false);
             c.setRequestMethod("POST");
             c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("User-Agent", "EchoDot/0.2");
+            c.setRequestProperty("User-Agent", "EchoDot/0.3");
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
+            if (active && reading!=null) {
+                if (reading.power!=null) c.setRequestProperty("X-EchoDot-Power",reading.power);
+                if (reading.headset>=CONNECTED && reading.headset<=100)
+                    c.setRequestProperty("X-EchoDot-Headset",reading.headset==CONNECTED ? "connected" : Integer.toString(reading.headset));
+            }
             c.setDoOutput(true);
             c.setFixedLengthStreamingMode(body.length);
             try (java.io.OutputStream stream=c.getOutputStream()) {

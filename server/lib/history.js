@@ -1,3 +1,6 @@
+import {defaults} from './devices.js';
+import {livePower, POWER_TTL} from './power.js';
+
 // All times are assigned by the service in epoch milliseconds. The public
 // timeline contains connection ranges only. No application names enter it.
 export const DAY = 86400000;
@@ -5,7 +8,7 @@ export const APP_TTL = 105;
 export const ttl = { windows: 150000, android: 900000 };
 export const platforms = Object.keys(ttl);
 
-export const keys = name => ['state', 'ranges', 'app'].map(part => 'echodot:v2:' + name + ':' + part);
+export const keys = name => ['state', 'ranges', 'app', 'power'].map(part => 'echodot:v2:' + name + ':' + part);
 export const legacy = name => 'echodot:v1:' + name;
 
 // One atomic transition per device. State is six decimal fields:
@@ -13,7 +16,7 @@ export const legacy = name => 'echodot:v1:' + name;
 // Closed intervals have their own 24h expiry. A normal heartbeat doesn't
 // touch them. Only the separate short-lived application key gets a label.
 export const transition = [
-  "local t, lease, app, appTTL, day = tonumber(ARGV[1]), tonumber(ARGV[2]), ARGV[3], tonumber(ARGV[4]), tonumber(ARGV[5])",
+  "local reading, t, lease, app, appTTL, day = ARGV[1], tonumber(ARGV[2]), tonumber(ARGV[3]), ARGV[4], tonumber(ARGV[5]), tonumber(ARGV[6])",
   "local raw = redis.call('GET', KEYS[1])",
   "local first, last, started, expires, revision, shared = t, 0, 0, 0, 0, 0",
   "if raw then",
@@ -23,7 +26,7 @@ export const transition = [
   "  first, last, started, expires, revision, shared = unpack(fields)",
   "  if t < revision then return 0 end",
   "elseif lease == 0 then",
-  "  redis.call('DEL', KEYS[4])",
+  "  redis.call('DEL', KEYS[4], KEYS[3], KEYS[5])",
   "  return 1",
   "end",
   "local cutoff = t - day",
@@ -60,18 +63,24 @@ export const transition = [
   "  redis.call('DEL', KEYS[3])",
   "  shared = 0",
   "end",
+  "if reading ~= '' and lease > 0 then",
+  "  redis.call('SET', KEYS[5], reading, 'EX', math.min(lease/1000, "+POWER_TTL+"))",
+  "else",
+  "  redis.call('DEL', KEYS[5])",
+  "end",
   "local nextState = table.concat({math.max(first,cutoff),last,math.max(started,0),expires,t,shared}, ',')",
   "redis.call('SET', KEYS[1], nextState)",
   "return 1"
 ].join('\n');
 
-export function writeCommand(device, active, app, now) {
-  return ['EVAL', transition, 4, ...keys(device), legacy(device),
-    now, active ? ttl[device] : 0, active ? app : '', APP_TTL, DAY];
+export function writeCommand(device, active, app, now, platform=device, reading='') {
+  const [state,ranges,label,power]=keys(device);
+  return ['EVAL', transition, 5, state,ranges,label,legacy(device),power,active ? reading : '',
+    now, active ? ttl[platform] : 0, active ? app : '', APP_TTL, DAY];
 }
 
-export function readCommand(detailed) {
-  const wanted = platforms.flatMap(name => {
+export function readCommand(detailed, roster=defaults) {
+  const wanted = roster.flatMap(({id:name}) => {
     const fields = keys(name);
     return [legacy(name), fields[0], ...(detailed ? fields.slice(1) : [])];
   });
@@ -85,11 +94,12 @@ export function safeLabel(s) {
     && !/(?:\s[-–—|]\s|www\.|\.exe$|\.apk$|\.html?$|\.pdf$|[\w-]+\.(?:com|net|org|cn|io|online|dev)\b)/i.test(s);
 }
 
-function decode(values, now, detailed) {
-  const [v1, state, history, label] = values;
+function decode(values, now, detailed, device) {
+  const [v1, state, history, label, reading] = values;
   if (v1 !== null && v1 !== 1 && v1 !== '1') throw Error('Unexpected legacy status');
   if (state === null) {
-    return {online:v1 !== null, app:null, lastSeen:null, trackedFrom:null, sessions:[]};
+    return {online:v1 !== null, app:null, lastSeen:null, trackedFrom:null, sessions:[],
+      expiresAt:null,appUntil:null,power:null,headset:null,powerUntil:null};
   }
   if (typeof state !== 'string' || !/^\d+(,\d+){4},[01]$/.test(state)) throw Error('Unexpected state');
   const [first, last, started, expires, updated, shared] = state.split(',').map(Number);
@@ -119,16 +129,19 @@ function decode(values, now, detailed) {
   const until = Math.min(expires,last+APP_TTL*1000);
   const app = online && shared && now < until && safeLabel(label) ? label : null;
   return {online, app, lastSeen:last, trackedFrom:Math.max(cutoff,first), sessions,
-    expiresAt:online ? expires : null, appUntil:app ? until : null};
+    expiresAt:online ? expires : null, appUntil:app ? until : null,
+    ...livePower(reading,device,last,expires,now)};
 }
 
-export function snapshot(raw, now, detailed) {
-  const width = detailed ? 4 : 2;
-  if (!Array.isArray(raw) || raw.length !== platforms.length*width) throw Error('Wrong storage response');
+export function snapshot(raw, now, detailed, roster=defaults) {
+  const width = detailed ? 5 : 2;
+  if (!Array.isArray(raw) || raw.length !== roster.length*width) throw Error('Wrong storage response');
   const devices = {};
-  platforms.forEach((platform, i) => {
-    devices[platform] = decode(raw.slice(i*width,(i+1)*width), now, detailed);
+  roster.forEach((entry, i) => {
+    const {id,platform,name}=entry;
+    const info=decode(raw.slice(i*width,(i+1)*width),now,detailed,entry);
+    devices[id]={platform,name,...info};
   });
-  const online = platforms.some(name => devices[name].online);
+  const online = Object.values(devices).some(d=>d.online);
   return detailed ? {online, asOf:now, devices} : {online};
 }

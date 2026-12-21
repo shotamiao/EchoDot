@@ -1,0 +1,6 @@
+[
+  {"id":"windows","platform":"windows","name":"书房电脑","tokenEnv":"WINDOWS_TOKEN"},
+  {"id":"android","platform":"android","name":"主力手机","tokenEnv":"ANDROID_TOKEN"},
+  {"id":"spare","platform":"android","name":"备用手机","tokenEnv":"ECHODOT_SPARE_TOKEN","shareHeadset":false},
+  {"id":"laptop","platform":"windows","name":"随身笔记本","tokenEnv":"ECHODOT_LAPTOP_TOKEN"}
+]

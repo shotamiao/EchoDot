@@ -1,8 +1,21 @@
-# 在 Windows 上构建 EchoDot v0.2
+# 在 Windows 上构建 EchoDot v0.3
 
-当前项目版本为 `v0.2`。Android 显示版本为 `0.2`，内部构建号为 `4`。Windows 文件版本为 `0.2.0.0`，服务端和 Worker 的包版本为 `0.2.0`。接口路径中的 `/v1/` 表示协议版本，独立于项目版本。
+项目版本记录在 `VERSION`。Android 显示版本为 `0.3`，构建号为 `6`。Windows 文件版本为 `0.3.0.0`。Node.js 包版本为 `0.3.0`。接口仍使用 `/v1/`。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
+
+## 独立安装的版本包
+
+```powershell
+.\windows\build.ps1 -Preview
+.\android\build.ps1 -Preview -Sdk "$env:ANDROID_HOME"
+node preview/build.mjs --live --fleet
+node preview/package.mjs
+```
+
+生成 `release/v0.3/`、`release/EchoDot-v0.3.zip` 及独立服务包 `release/EchoDot-v0.3-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
+
+下文的普通构建使用原始程序标识和配置位置。若本机已有旧版配置，普通 Windows 构建会沿用原配置。
 
 ## Windows 10 / 11 x64
 
@@ -28,24 +41,26 @@
 
 包名为 `me.echodot.presence`。安装后从设置页底部可进入项目。前台通知可以暂停同步。可选的应用名称分享需要系统使用情况访问权限，拒绝后仍可只报告在线。强制停止、深度休眠或厂商的后台限制可能延迟心跳。
 
-## 构建 v0.2 管理页
+## 构建管理页和只读实时页
 
 仓库已包含可单独打开的 `preview/index.html`。修改 `preview/src/` 后，在仓库根目录执行以下命令重新生成页面。构建只使用本机文件和 Node.js 内置模块。
 
 ```powershell
-node preview/build.mjs
+node preview/build.mjs --live
 ```
 
-本地管理页使用模拟数据，完整服务仍使用 `server/public/` 下的示例。详见[预览与配置说明](preview/REFERENCE.md)。
+本地管理页使用模拟数据，离线清单工具使用共享的清单校验规则。加 `--live` 同时生成 `server/public/devices.html`，这是只读实时页。详见[预览与配置说明](preview/REFERENCE.md)。
 
 ## 验证
 
 ```powershell
-node --test server/tests/*.test.js worker/test.mjs
+node --test tests/version.test.mjs server/tests/*.test.js worker/test.mjs
 node --test tests/clients.mjs
 ```
 
 第一组测试使用本地样本。第二组需要 Windows、MinGW-w64 和 JDK，会在 `.build` 下编译测试副本，使用随机测试密钥向本机临时 HTTP 服务发包。正式程序使用 HTTPS。
+
+如已安装 Python 3 和 `lupa`，可以运行 `node --test server/tests/redis.local.mjs`。测试使用 Lua 5.1 在内存中执行实际的 Redis 状态转换脚本，核对应用和电量的独立过期时间、暂停和多设备隔离。无需数据库凭据。
 
 可选的网页测试需要本机 Chrome 或设置 `BROWSER_PATH` 指向兼容的 Chromium 可执行文件。在仓库根目录执行下面的命令。测试拦截 HTTP 请求，不连接实际设备服务。
 
@@ -57,6 +72,8 @@ npm.cmd --prefix preview/tests test
 ```
 
 最后两条命令用于管理页的测试，覆盖访客视角、应用名单、配置、手机触控和时间轴。仅查看页面时可跳过这些安装步骤。
+
+构建版本包后可用 `node --test preview/tests/package.test.mjs` 校验压缩包、文件哈希和模拟设备到浏览器的完整流程。此项需要上述 Python、lupa、Chrome 和浏览器测试依赖。只在临时目录解压，不访问线上数据库。
 
 `.build/`、`.local/`、`release/`、`.dev.vars*` 和 `.env*` 均不属于应提交的源码。打包前应再次检查待提交文件列表。
 

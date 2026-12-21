@@ -5,7 +5,6 @@ const demo = document.documentElement.dataset.source !== 'live' || location.prot
 const byId = id => document.getElementById(id);
 const action = byId('action');
 const minute = 60000, day = 1440 * minute;
-const platforms = ['windows','android'];
 const clock = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',hourCycle:'h23',
   hour:'2-digit',minute:'2-digit'});
 const calendar = new Intl.DateTimeFormat('zh-CN',{timeZone:'Asia/Shanghai',
@@ -21,11 +20,20 @@ function example(index) {
     return {online,app:online ? name : null,trackedFrom:asOf-day,lastSeen,
       expiresAt:online ? asOf+2*minute : null,appUntil:online ? asOf+minute : null,sessions};
   }
-  const pc = index===0 || index===2, phone = index===1 || index===2;
-  return {asOf,devices:{
+  const pc = index===0 || index===2 || index===4, phone = index===1 || index===2 || index===4;
+  const data={asOf,devices:{
     windows:device(pc,'Visual Studio Code',[[1430,1335],[1255,1185],[601,463],[379,220],[165,pc?0:58]]),
     android:device(phone,'音乐',[[1440,1360],[1280,1154],[736,627],[568,515],[480,354],[279,233],[144,phone?0:47]])
   }};
+  if(index===4) {
+    const powerUntil=asOf+minute;
+    Object.assign(data.devices.windows,{powerUntil,power:{percent:null,state:'ac'}});
+    Object.assign(data.devices.android,{powerUntil,power:{percent:82,state:'charging'},headset:{percent:63}});
+    data.devices.laptop={...device(false,null,[[930,792],[505,430],[187,95]]),name:'随身笔记本',platform:'windows'};
+    data.devices.spare={...device(true,'微信',[[1010,900],[333,291],[88,0]]),name:'备用手机',
+      platform:'android',powerUntil,power:{percent:16,state:'battery'},headset:{percent:null}};
+  }
+  return data;
 }
 
 function node(tag,cls,text) {
@@ -66,19 +74,33 @@ const icons = {
   windows:'<rect x="2" y="3" width="20" height="14" rx="2"/><path d="M12 17v4m-5 0h10"/>',
   android:'<rect x="6" y="2" width="12" height="20" rx="2.5"/><path d="M11 18.5h2"/>'
 };
-function card(platform,d,now) {
-  const name=platform==='windows'?'Windows 电脑':'Android 手机';
-  const on=d.online && d.expiresAt>now;
+function powerText(d,now) {
+  if(!(d.powerUntil>now)) return '';
+  const parts=[];
+  const percent=x=>Number.isInteger(x) && x>=0 && x<=100;
+  const states={full:'已充满',charging:'充电中',plugged:'已接电源',battery:'电池供电',unknown:''};
+  if(d.power?.state==='ac') parts.push('外接电源');
+  else if(percent(d.power?.percent) && Object.hasOwn(states,d.power.state))
+    parts.push(('电量 '+d.power.percent+'% '+states[d.power.state]).trim());
+  if(d.headset?.percent===null) parts.push('耳机已连接');
+  else if(percent(d.headset?.percent)) parts.push('耳机 '+d.headset.percent+'%');
+  return parts.join('  ·  ');
+}
+function card(id,d,now) {
+  const platform=d.platform||id;
+  const name=d.name || (platform==='windows'?'Windows 电脑':'Android 手机');
+  const on=d.online && (d.expiresAt==null || d.expiresAt>now);
   const entry=node('article',on?'online':'');
-  entry.id=platform;
+  entry.id=['windows','android'].includes(id)?id:'device-'+id;
   entry.setAttribute('aria-label',name);
   const top=node('div','top');
   const identity=node('div','identity');
   // Only these fixed icons use markup. Service fields are plain text.
   identity.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'+icons[platform]+'</svg>';
   const text=node('div');
+  const power=on ? powerText(d,now) : '';
   const app=on && d.app && d.appUntil>now ? '正在使用 '+d.app :
-    on ? '仅显示在线状态' : d.lastSeen ? '当前未连接' : '还没有收到设备上报';
+    on ? (power?'未分享应用名':'仅显示在线状态') : d.lastSeen ? '当前未连接' : '还没有收到设备上报';
   text.append(node('h2','',name),node('p','',app));
   identity.append(text);
   top.append(identity,node('span','stat',on?'在线':'离线'));
@@ -87,7 +109,7 @@ function card(platform,d,now) {
   const total=d.sessions.reduce((sum,[a,b])=>sum+b-a,0);
   if(d.sessions.length) {
     const details=node('details');
-    details.open=!!byId(platform)?.querySelector('details')?.open;
+    details.open=!!byId(entry.id)?.querySelector('details')?.open;
     const summary=node('summary','','在线 '+duration(total));
     summary.title='查看在线时段';
     details.append(summary);
@@ -99,7 +121,9 @@ function card(platform,d,now) {
     }
     bottom.append(details);
   } else bottom.append(node('span','',d.trackedFrom?'暂无在线时段':'暂无记录'));
-  entry.append(top,...timeline(d,now),bottom);
+  entry.append(top);
+  if(power) entry.append(node('p','reading',power));
+  entry.append(...timeline(d,now),bottom);
   return entry;
 }
 
@@ -107,15 +131,15 @@ let expiry,refresh,request,scenario=0;
 function render(data,now=data.asOf) {
   clearTimeout(expiry);
   const focused=document.activeElement?.closest('article')?.id;
-  const cards=platforms.map(p=>card(p,data.devices[p],now));
+  const cards=Object.entries(data.devices).map(([id,device])=>card(id,device,now));
   const online=cards.filter(c=>c.classList.contains('online')).length;
   byId('devices').replaceChildren(...cards);
-  if(focused) byId(focused).querySelector('summary')?.focus({preventScroll:true});
-  byId('summary').textContent=online+' / 2 台在线  ·  '+(demo?'示例时间 ':'更新于 ')+clock.format(data.asOf);
+  if(focused) byId(focused)?.querySelector('summary')?.focus({preventScroll:true});
+  byId('summary').textContent=online+' / '+cards.length+' 台在线  ·  '+(demo?'示例时间 ':'更新于 ')+clock.format(data.asOf);
   const list=Object.values(data.devices);
   byId('unknown').hidden=!list.some(d=>!d.trackedFrom || d.trackedFrom>data.asOf-day);
   if(!demo) {
-    const next=Math.min(...list.flatMap(d=>[d.appUntil,d.expiresAt]).filter(t=>t>now));
+    const next=Math.min(...list.flatMap(d=>[d.appUntil,d.powerUntil,d.expiresAt]).filter(t=>t>now));
     if(Number.isFinite(next)) expiry=setTimeout(()=>render(data,next),next-now);
   }
 }
@@ -136,8 +160,10 @@ async function load() {
       redirect:'error',referrerPolicy:'no-referrer',signal:current.signal});
     if(!response.ok) throw Error('Unavailable');
     const data=await response.json();
-    if(!Number.isSafeInteger(data?.asOf) || !platforms.every(p=>
-       typeof data.devices?.[p]?.online==='boolean' && Array.isArray(data.devices[p].sessions)))
+    const devices=Object.entries(data?.devices||{});
+    if(!Number.isSafeInteger(data?.asOf) || !devices.length || devices.length>32 ||
+       !devices.every(([id,d])=>/^[a-z][a-z0-9_-]{0,31}$/.test(id) && ['android','windows'].includes(d.platform||id) &&
+       typeof d.online==='boolean' && Array.isArray(d.sessions)))
       throw Error('Invalid status');
     if(request===current) render(data);
   } catch {
@@ -156,7 +182,7 @@ if(demo) {
   document.documentElement.dataset.source='demo';
   byId('source').textContent='模拟数据';
   action.textContent='切换示例';
-  action.onclick=()=>{scenario=(scenario+1)%4;render(example(scenario));};
+  action.onclick=()=>{scenario=(scenario+1)%5;render(example(scenario));};
   render(example(0));
 } else {
   byId('source').textContent='实时状态';

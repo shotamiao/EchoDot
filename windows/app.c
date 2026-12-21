@@ -10,7 +10,8 @@
 #define REFRESH    1
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
-static const WCHAR title[] = L"EchoDot v0.2  ·  电脑在线状态";
+#define POWER_CHANGED 4
+static const WCHAR title[] = L"EchoDot v0.3  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window;
 static NOTIFYICONDATAW tray;
@@ -21,7 +22,7 @@ static BOOL busy, pausing, exiting, hasIcon, background;
 static BOOL locked, sessionEvents, pending;
 static HINSTANCE instance;
 
-typedef struct { Device copy; BOOL online; } Request;
+typedef struct { Device copy; BOOL online; Reading reading; } Request;
 static Request request;
 
 static void status(const WCHAR *state, const WCHAR *info) {
@@ -36,6 +37,8 @@ static void controls(void) {
     EnableWindow(GetDlgItem(window,ID_HOST),editable);
     EnableWindow(GetDlgItem(window,ID_KEY),editable);
     EnableWindow(GetDlgItem(window,ID_SHARE),!pausing && !exiting);
+    EnableWindow(GetDlgItem(window,ID_POWER),!pausing && !exiting);
+    EnableWindow(GetDlgItem(window,ID_HEADSET),!pausing && !exiting);
     EnableWindow(GetDlgItem(window,ID_SYNC),!pausing && !exiting);
     SetDlgItemTextW(window,ID_SYNC,pausing ? L"正在暂停…" :
         device.enabled ? L"暂停同步" : L"保存并开始同步");
@@ -45,9 +48,13 @@ static DWORD WINAPI sendThread(void *param) {
     Request *r = param;
     WCHAR label[49]={0};
     if (r->online && r->copy.shareApp) foregroundApp(label);
-    DWORD code = label[0] ? postLabel(&r->copy,TRUE,label) : post(&r->copy,r->online);
-    // If an unusual product name is rejected, still report presence alone.
-    if (label[0] && code==400) code=post(&r->copy,TRUE);
+    r->reading=sampleReading(r->online && r->copy.sharePower,r->online && r->copy.shareHeadset);
+    DWORD code = postReading(&r->copy,r->online,label,&r->reading);
+    if (label[0] && code==400) code=postReading(&r->copy,TRUE,NULL,&r->reading);
+    if (r->online && code==400 && (r->copy.sharePower || r->copy.shareHeadset)) {
+        r->reading=sampleReading(FALSE,FALSE);
+        code=postLabel(&r->copy,TRUE,NULL);
+    }
     SecureZeroMemory(label,sizeof(label));
     SecureZeroMemory(&r->copy,sizeof(Device));
     PostMessageW(window, RESPONSE, code, r->online);
@@ -81,6 +88,8 @@ static void stop(BOOL quit) {
     exiting = quit;
     KillTimer(window,REFRESH);
     KillTimer(window,AFTER_HIDE);
+    KillTimer(window,POWER_CHANGED);
+    SetDlgItemTextW(window,ID_READING,L"");
     if (quit) {
         ShowWindow(window,SW_HIDE);
         if (!device.enabled && !pausing) { DestroyWindow(window); return; }
@@ -110,13 +119,15 @@ static void toggle(void) {
         return;
     }
     if (!validKey(key)) {
-        MessageBoxW(window,L"请粘贴 WINDOWS_TOKEN 等号后的 24 位密钥。",L"检查电脑密钥",MB_ICONINFORMATION);
+        MessageBoxW(window,L"请粘贴分配给这台电脑的 24 位密钥。",L"检查电脑密钥",MB_ICONINFORMATION);
         SetFocus(GetDlgItem(window,ID_KEY));
         return;
     }
     lstrcpyW(temp.key,key);
     temp.enabled = TRUE;
     temp.shareApp = IsDlgButtonChecked(window,ID_SHARE)==BST_CHECKED;
+    temp.sharePower = IsDlgButtonChecked(window,ID_POWER)==BST_CHECKED;
+    temp.shareHeadset = IsDlgButtonChecked(window,ID_HEADSET)==BST_CHECKED;
     if (!save(&temp)) {
         MessageBoxW(window,L"保存失败，请确认可以写入当前用户配置。",L"EchoDot",MB_ICONWARNING);
         return;
@@ -125,6 +136,25 @@ static void toggle(void) {
     SecureZeroMemory(&temp,sizeof(temp));
     SecureZeroMemory(key,sizeof(key));
     start();
+}
+
+static void showReading(const Reading *r) {
+    WCHAR text[96]={0}, value[24]={0};
+    if (device.sharePower && r->power[0]) {
+        if (!wcscmp(r->power,L"ac")) wcscpy(text,L"外接电源");
+        else {
+            const WCHAR *state=wcschr(r->power,L';');
+            swprintf(text,96,L"电脑 %d%%%ls",_wtoi(r->power),
+                !wcscmp(state,L";charging") ? L" 充电中" : !wcscmp(state,L";full") ? L" 已充满" :
+                !wcscmp(state,L";plugged") ? L" 已接电源" : L"");
+        }
+    }
+    if (device.shareHeadset && r->headset>=HEADSET_UNKNOWN) {
+        if (text[0]) wcscat(text,L"   ·   ");
+        if (r->headset==HEADSET_UNKNOWN) wcscat(text,L"耳机已连接");
+        else { swprintf(value,24,L"耳机 %d%%",r->headset); wcscat(text,value); }
+    }
+    SetDlgItemTextW(window,ID_READING,text);
 }
 
 static void handleResponse(DWORD code, BOOL online) {
@@ -139,13 +169,16 @@ static void handleResponse(DWORD code, BOOL online) {
     }
     if (pending && device.enabled) { sendSignal(TRUE); return; }
     WCHAR line[96];
+    if (code!=204) SetDlgItemTextW(window,ID_READING,L"");
     if (code == 204) {
+        showReading(&request.reading);
         SYSTEMTIME t;
         GetLocalTime(&t);
         wsprintfW(line,L"上次同步  %02u:%02u:%02u  ·  %s",t.wHour,t.wMinute,t.wSecond,
-            device.shareApp && !locked ? L"应用分享已开启" : L"仅分享在线状态");
+            device.shareApp && !locked ? L"应用分享已开启" :
+            device.sharePower || device.shareHeadset ? L"设备状态已同步" : L"仅分享在线状态");
         status(L"电脑在线",line);
-    } else if (code == 401) status(L"密钥有误",L"请暂停后检查 WINDOWS_TOKEN。");
+    } else if (code == 401) status(L"密钥有误",L"请暂停后检查本机密钥。");
     else if (code == 0) status(L"暂未连通",L"请检查网络和地址，一分钟后重试。");
     else {
         wsprintfW(line,L"服务返回 %lu，请检查服务配置。",code);
@@ -206,7 +239,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         tray.hIcon = icon;
         lstrcpyW(tray.szTip,L"EchoDot");
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
-        if (!RegGetValueW(HKEY_CURRENT_USER,RUN,L"EchoDotPresence",RRF_RT_REG_SZ,NULL,NULL,NULL))
+        if (!RegGetValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG,RRF_RT_REG_SZ,NULL,NULL,NULL))
             CheckDlgButton(h,ID_AUTORUN,BST_CHECKED);
         if (load(&device)) {
             WCHAR address[270];
@@ -214,6 +247,8 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             SetDlgItemTextW(h,ID_HOST,address);
             SetDlgItemTextW(h,ID_KEY,device.key);
             CheckDlgButton(h,ID_SHARE,device.shareApp ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(h,ID_POWER,device.sharePower ? BST_CHECKED : BST_UNCHECKED);
+            CheckDlgButton(h,ID_HEADSET,device.shareHeadset ? BST_CHECKED : BST_UNCHECKED);
             if (device.enabled) start();
             else status(L"已暂停",L"点击下方按钮即可恢复同步。");
         } else {
@@ -234,6 +269,19 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             break;
         case ID_SYNC: toggle(); break;
         case ID_EXIT: stop(TRUE); break;
+        case ID_POWER: case ID_HEADSET: {
+            if (pausing || exiting) break;
+            BOOL *option=LOWORD(w)==ID_POWER ? &device.sharePower : &device.shareHeadset;
+            *option=IsDlgButtonChecked(h,LOWORD(w))==BST_CHECKED;
+            if (device.host[0] && !save(&device)) {
+                *option=FALSE;
+                CheckDlgButton(h,LOWORD(w),BST_UNCHECKED);
+                MessageBoxW(h,L"无法保存设置，本次运行已关闭该项分享。",L"EchoDot",MB_ICONWARNING);
+            }
+            SetDlgItemTextW(h,ID_READING,L"");
+            if (device.enabled) sendSignal(TRUE);
+            break;
+        }
         case ID_SHARE: {
             if (pausing || exiting) break;
             BOOL on=IsDlgButtonChecked(h,ID_SHARE)==BST_CHECKED;
@@ -278,6 +326,10 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         }
         return TRUE;
     case WM_TIMER:
+        if (w == POWER_CHANGED) {
+            KillTimer(h,POWER_CHANGED);
+            if (device.enabled && device.sharePower && !pausing && !exiting) sendSignal(TRUE);
+        }
         if (w == AFTER_HIDE) {
             KillTimer(h,AFTER_HIDE);
             if (device.enabled && device.shareApp && !locked && !pausing && !exiting) sendSignal(TRUE);
@@ -291,6 +343,8 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return FALSE;
     case WM_POWERBROADCAST:
         if (w == PBT_APMRESUMEAUTOMATIC && device.enabled && !pausing) sendSignal(TRUE);
+        if (w==PBT_APMPOWERSTATUSCHANGE && device.enabled && device.sharePower && !pausing)
+            SetTimer(h,POWER_CHANGED,2500,NULL);
         return FALSE;
     case WM_SYSCOMMAND:
         if ((w & 0xfff0) == SC_MINIMIZE && hasIcon) { ShowWindow(h,SW_HIDE); return TRUE; }
@@ -313,7 +367,11 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
     (void)prev; (void)show;
     instance = inst;
     background = !lstrcmpiW(args,L"/background");
+#ifdef ECHODOT_PREVIEW
+    HANDLE mutex = CreateMutexW(NULL,FALSE,L"Local\\EchoDotPersonalPresence_preview");
+#else
     HANDLE mutex = CreateMutexW(NULL,FALSE,L"Local\\EchoDotPersonalPresence_v1");
+#endif
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(L"#32770",title);
         if (other && !background) { window=other; openSettings(); }

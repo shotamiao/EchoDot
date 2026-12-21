@@ -29,16 +29,29 @@ public final class Pulse extends Service {
     private final ExecutorService queue = Executors.newSingleThreadExecutor();
     private final Runnable timer = () -> send(false);
     private final Foreground foreground = new Foreground();
+    private DevicePower power;
+    private final Runnable changedPower=() -> { if (active && sharingPower()) requestUpdate(); };
+    private boolean sharingPower() {
+        return prefs.getBoolean("power",false) || (prefs.getBoolean("headset",false) && DevicePower.allowed(this));
+    }
+    private void powerEvent() {
+        if (!active || !sharingPower()) return;
+        main.removeCallbacks(changedPower);
+        // Coalesce A2DP + HFP transitions and charging events into one sync.
+        long delay=Math.max(2000L,10000L-(SystemClock.elapsedRealtime()-lastRun));
+        main.postDelayed(changedPower,delay);
+    }
     private final Runnable afterUnlock = () -> {
-        if (active && prefs.getBoolean("share",false) && Foreground.unlocked(this)) requestUpdate();
+        if (active && (prefs.getBoolean("share",false) || sharingPower()) && Foreground.unlocked(this)) requestUpdate();
     };
     private volatile int generation;
     private boolean pending, observingScreen;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
-            if (!active || !prefs.getBoolean("share",false)) return;
+            if (!active) return;
             main.removeCallbacks(afterUnlock);
             if (Intent.ACTION_SCREEN_OFF.equals(intent.getAction())) {
+                if (!prefs.getBoolean("share",false)) return;
                 generation++;
                 requestUpdate();
             } else {
@@ -86,6 +99,7 @@ public final class Pulse extends Service {
     @Override public void onCreate() {
         super.onCreate();
         prefs = getSharedPreferences("device", 0);
+        power=new DevicePower(this,this::powerEvent);
         NotificationChannel channel = new NotificationChannel(CHANNEL,"在线同步",NotificationManager.IMPORTANCE_LOW);
         channel.setShowBadge(false);
         getSystemService(NotificationManager.class).createNotificationChannel(channel);
@@ -136,7 +150,8 @@ public final class Pulse extends Service {
             return START_NOT_STICKY;
         }
         active = true;
-        watchScreen(prefs.getBoolean("share",false));
+        watchScreen(prefs.getBoolean("share",false) || sharingPower());
+        power.watch(prefs.getBoolean("power",false),prefs.getBoolean("headset",false));
         if (!watching) {
             getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networks);
             watching = true;
@@ -151,6 +166,8 @@ public final class Pulse extends Service {
         generation++;
         pending=false;
         watchScreen(false);
+        power.watch(false,false);
+        main.removeCallbacks(changedPower);
         main.removeCallbacks(timer);
         main.removeCallbacks(afterUnlock);
         getSystemService(AlarmManager.class).cancel(alarm);
@@ -164,16 +181,27 @@ public final class Pulse extends Service {
         if (!end && (busy || !active || destroyed)) return;
         busy = true;
         pending = false;
+        main.removeCallbacks(changedPower);
         int version=generation;
         PowerManager.WakeLock lock = getSystemService(PowerManager.class)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echodot:beacon");
         lock.acquire(20000L);
         queue.execute(() -> {
+            Beacon.Reading data=power.sample(!end && version==generation && prefs.getBoolean("power",false),
+                !end && version==generation && prefs.getBoolean("headset",false));
             String label=foreground.sample(this,!end && version==generation && prefs.getBoolean("share",false),version);
             if (version!=generation || !prefs.getBoolean("share",false) ||
                 (!label.isEmpty() && (!Foreground.unlocked(this) || !Foreground.allowed(this)))) label="";
-            int result=Beacon.post(base,key,!end,label);
-            if (result==400 && !label.isEmpty()) result=Beacon.post(base,key,true);
+            if (version!=generation || end) data=new Beacon.Reading();
+            if (!prefs.getBoolean("power",false)) data.clearPower();
+            if (!DevicePower.allowed(this) || !prefs.getBoolean("headset",false)) data.headset=Beacon.ABSENT;
+            int result=Beacon.post(base,key,!end,label,data);
+            if (result==400 && !label.isEmpty() && version==generation) result=Beacon.post(base,key,true,"",data);
+            if (result==400 && !end && !data.summary().isEmpty() && version==generation) {
+                result=Beacon.post(base,key,true);
+                data=new Beacon.Reading();
+            }
+            String readings=data.summary();
             int code=result;
             main.post(() -> {
                 try {
@@ -192,7 +220,7 @@ public final class Pulse extends Service {
                     main.removeCallbacks(timer);
                     AlarmManager alarms = getSystemService(AlarmManager.class);
                     boolean sharing=prefs.getBoolean("share",false) && Foreground.allowed(this);
-                    boolean fast=sharing && Foreground.unlocked(this);
+                    boolean fast=(sharing || sharingPower()) && Foreground.unlocked(this);
                     // When offline the network callback will wake us. Don't keep waking the phone to poll.
                     if (code == 0 && getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
                         alarms.cancel(alarm);
@@ -204,9 +232,11 @@ public final class Pulse extends Service {
                     }
                     if (code == 204) {
                         String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
-                        report("手机在线", "上次同步 " + time + (fast ? "  ·  正在分享应用名" : "  ·  仅分享在线状态"));
+                        String text=sharing && fast ? "  ·  分享应用名" : "";
+                        if (!readings.isEmpty()) text+="  ·  "+readings;
+                        report("手机在线", "上次同步 " + time + (text.isEmpty() ? "  ·  仅分享在线状态" : text));
                     } else if (code == 401) {
-                        report("密钥有误", "请暂停后检查 ANDROID_TOKEN。");
+                        report("密钥有误", "请暂停后检查分配给本机的密钥。");
                     } else if (code == 0) {
                         report("暂未连通", "请检查网络和地址。恢复联网后会自动重试。");
                     } else {

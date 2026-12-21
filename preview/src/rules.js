@@ -32,7 +32,7 @@ function createAppRules(devices, changeList) {
     $('blocked-apps').hidden = only;
     $('allowed-apps').hidden = !only;
     const help = only ? (names.size ? '只公开列出的应用名。' : '名单为空，所有应用名均隐藏。') : '名单中的应用名会被隐藏。';
-    $('app-rule-help').textContent = help + '两台设备共用，按完整名称匹配，忽略英文大小写。';
+    $('app-rule-help').textContent = help + '所有设备共用，按完整名称匹配，忽略英文大小写。';
     if (!panel.hidden) preview();
   }
   function proposal() {
@@ -56,6 +56,7 @@ function createAppRules(devices, changeList) {
     action.disabled = Boolean(message);
     if (!trial.value.trim() || split.test(trial.value)) return;
     for (const item of devices) {
+      if (item.extra && $('scene').value!=='fleet') continue;
       const reason = decision(item.key, trial.value);
       const row = document.createElement('div');
       row.id = 'check-'+item.key;

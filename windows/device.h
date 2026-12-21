@@ -4,14 +4,22 @@
 #include <winhttp.h>
 #include <wchar.h>
 #include <stddef.h>
+#include "power.h"
 
 typedef struct {
     WCHAR host[256];
     WCHAR key[25];
     BOOL enabled;
     BOOL shareApp;
+    BOOL sharePower;
+    BOOL shareHeadset;
 } Device;
-static const WCHAR CONFIG[] = L"Software\\EchoDotPresence";
+#ifdef ECHODOT_PREVIEW
+#define APP_CONFIG L"EchoDotPresencePreview"
+#else
+#define APP_CONFIG L"EchoDotPresence"
+#endif
+static const WCHAR CONFIG[] = L"Software\\" APP_CONFIG;
 static const WCHAR RUN[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
 
 static BOOL letter(WCHAR c) {
@@ -70,12 +78,14 @@ static BOOL load(Device *d) {
     if (RegGetValueW(HKEY_CURRENT_USER,CONFIG,L"Device",RRF_RT_REG_BINARY,NULL,blob,&len)) return FALSE;
     DATA_BLOB src = {len,blob}, clear = {0};
     if (!CryptUnprotectData(&src,NULL,NULL,NULL,NULL,CRYPTPROTECT_UI_FORBIDDEN,&clear)) return FALSE;
-    // Existing v1 installs retain the server, token and sync preference.
-    // Newly added app sharing is always opt-in.
-    BOOL ok = clear.cbData == sizeof(*d) || clear.cbData == offsetof(Device,shareApp);
+    // Preserve prior configurations. New fields start disabled on upgrade.
+    BOOL ok = clear.cbData == sizeof(*d) || clear.cbData == offsetof(Device,shareApp)
+        || clear.cbData == offsetof(Device,sharePower);
     SecureZeroMemory(d,sizeof(*d));
     if (ok) CopyMemory(d,clear.pbData,clear.cbData);
     d->shareApp = d->shareApp == TRUE;
+    d->sharePower = d->sharePower == TRUE;
+    d->shareHeadset = d->shareHeadset == TRUE;
     SecureZeroMemory(clear.pbData,clear.cbData);
     LocalFree(clear.pbData);
     WCHAR host[256];
@@ -85,23 +95,23 @@ static BOOL load(Device *d) {
 
 static BOOL setAutorun(BOOL on) {
     if (!on) {
-        LONG r = RegDeleteKeyValueW(HKEY_CURRENT_USER,RUN,L"EchoDotPresence");
+        LONG r = RegDeleteKeyValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG);
         return r == ERROR_SUCCESS || r == ERROR_FILE_NOT_FOUND;
     }
     WCHAR path[MAX_PATH], cmd[MAX_PATH+32];
     DWORD n = GetModuleFileNameW(NULL,path,MAX_PATH);
     if (!n || n >= MAX_PATH) return FALSE;
     wsprintfW(cmd,L"\"%s\" /background",path);
-    return !RegSetKeyValueW(HKEY_CURRENT_USER,RUN,L"EchoDotPresence",REG_SZ,cmd,(lstrlenW(cmd)+1)*sizeof(WCHAR));
+    return !RegSetKeyValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG,REG_SZ,cmd,(lstrlenW(cmd)+1)*sizeof(WCHAR));
 }
 
-static DWORD postLabel(const Device *d, BOOL online, const WCHAR *app) {
+static DWORD postReading(const Device *d, BOOL online, const WCHAR *app, const Reading *data) {
     if (placeholderHost(d->host)) return 0;
     char body[192]={0};
     int length = 0;
     if (online && d->shareApp && app && *app && wcslen(app) <= 48)
         length = WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,app,(int)wcslen(app),body,sizeof(body),NULL,NULL);
-    HINTERNET session = WinHttpOpen(L"EchoDot/0.2",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET session = WinHttpOpen(L"EchoDot/0.3",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     if (!session) return 0;
     WinHttpSetTimeouts(session,4500,5000,5000,5000);
@@ -112,9 +122,21 @@ static DWORD postLabel(const Device *d, BOOL online, const WCHAR *app) {
         WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE) : NULL;
     if (req) {
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        WCHAR header[128];
+        WCHAR header[220];
         wsprintfW(header,L"Authorization: Bearer %s\r\n",d->key);
         if (length) lstrcatW(header,L"Content-Type: text/plain; charset=utf-8\r\n");
+        if (online && data && d->sharePower && data->power[0]) {
+            lstrcatW(header,L"X-EchoDot-Power: ");
+            lstrcatW(header,data->power);
+            lstrcatW(header,L"\r\n");
+        }
+        if (online && data && d->shareHeadset && data->headset>=HEADSET_UNKNOWN && data->headset<=100) {
+            WCHAR value[12]=L"connected";
+            if (data->headset>=0) swprintf(value,12,L"%d",data->headset);
+            lstrcatW(header,L"X-EchoDot-Headset: ");
+            lstrcatW(header,value);
+            lstrcatW(header,L"\r\n");
+        }
         if (WinHttpSetOption(req,WINHTTP_OPTION_REDIRECT_POLICY,&policy,sizeof(policy))
             && WinHttpSendRequest(req,header,(DWORD)-1,length ? body : NULL,length,length,0)
             && WinHttpReceiveResponse(req,NULL))
@@ -129,6 +151,6 @@ static DWORD postLabel(const Device *d, BOOL online, const WCHAR *app) {
     return code;
 }
 
-static DWORD post(const Device *d, BOOL online) {
-    return postLabel(d,online,NULL);
+static DWORD postLabel(const Device *d, BOOL online, const WCHAR *app) {
+    return postReading(d,online,app,NULL);
 }

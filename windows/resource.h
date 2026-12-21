@@ -12,3 +12,6 @@
 #define ID_SMALL 112
 #define ID_SHARE 113
 #define ID_PROJECT 114
+#define ID_POWER 115
+#define ID_HEADSET 116
+#define ID_READING 117

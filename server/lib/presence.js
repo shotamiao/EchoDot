@@ -1,5 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 
+import { registry } from './devices.js';
+import { powerReport } from './power.js';
 import { readCommand, safeLabel, snapshot, writeCommand } from './history.js';
 
 const noStore = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
@@ -30,8 +32,9 @@ async function query(request, env, detailed) {
   const headers = detailed ? deviceHeaders : publicRead;
   if (request.method !== 'GET') return empty(405, { ...headers, Allow: 'GET' });
   try {
-    const raw = await redis(readCommand(detailed), env);
-    return Response.json(snapshot(raw, Date.now(), detailed), {headers});
+    const devices = registry(env);
+    const raw = await redis(readCommand(detailed,devices), env);
+    return Response.json(snapshot(raw,Date.now(),detailed,devices), {headers});
   } catch {
     return empty(503, headers);
   }
@@ -40,8 +43,8 @@ async function query(request, env, detailed) {
 export const status = (request, env = process.env) => query(request, env, false);
 export const details = (request, env = process.env) => query(request, env, true);
 
-// An empty heartbeat reports presence only. The optional input is a
-// UTF-8 application label. No device names, timestamps or activity descriptions.
+// Only the UTF-8 application label may appear in the body. The separate
+// power headers are independently validated, even on an empty heartbeat.
 async function labelFrom(request) {
   if (!request.body) return '';
   if (Number(request.headers.get('content-length')) > 192) throw Error('Length');
@@ -74,27 +77,28 @@ async function labelFrom(request) {
 export async function update(request, action, env = process.env) {
   if (request.method !== 'POST') return empty(405, { ...noStore, Allow: 'POST' });
   if (action !== 'heartbeat' && action !== 'offline') return empty(404);
-  const windows = env.WINDOWS_TOKEN?.trim();
-  const android = env.ANDROID_TOKEN?.trim();
-  const valid = value => typeof value === 'string' && /^[A-Za-z0-9_-]{24}$/.test(value);
-  if (!valid(windows) || !valid(android) || windows === android) return empty(503);
+  let devices;
+  try { devices=registry(env); } catch { return empty(503); }
   const bearer = request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{24})$/i);
   if (!bearer) return empty(401);
   const input = Buffer.from(bearer[1]);
-  const isWindows = timingSafeEqual(input, Buffer.from(windows));
-  const isAndroid = timingSafeEqual(input, Buffer.from(android));
-  if (!isWindows && !isAndroid) return empty(401);
-  const device = isWindows ? 'windows' : 'android';
+  let device;
+  for (const entry of devices) {
+    if (timingSafeEqual(input,Buffer.from(entry.token))) device=entry;
+  }
+  if (!device) return empty(401);
   const online = action === 'heartbeat';
-  let app;
+  let app, reading;
+  const now=Date.now();
   try {
     app = await labelFrom(request);
     if (!online && app) return empty(400);
+    reading=powerReport(request.headers,device,online,now);
   } catch {
     return empty(400);
   }
   try {
-    const result = await redis(writeCommand(device, online, app, Date.now()), env);
+    const result = await redis(writeCommand(device.id,online,app,now,device.platform,reading), env);
     return empty(result === 1 || result === 0 ? 204 : 503);
   } catch {
     return empty(503);

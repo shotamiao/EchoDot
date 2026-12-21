@@ -1,0 +1,101 @@
+/* Device readings stay in the current card. Time lanes use platform colours. */
+.filters,.filters button,.power-row,.power-value,.audio-value { display:flex; align-items:center; }
+.filters { gap:4px; margin:0 0 11px -4px; flex-wrap:wrap; }
+.filters button { color:var(--copy); min-height:34px; padding:0 12px; border-radius:9px; font-size:13px; gap:7px; }
+.filters button span { font-size:12px; font-variant-numeric:tabular-nums; }
+.filters button[aria-pressed=true] { background:var(--active); box-shadow:0 1px 4px var(--lift); color:var(--ink); font-weight:650; }
+#filter-empty { color:var(--copy); text-align:center; padding:23px; }
+@media(hover:hover) {
+  .filters button[aria-pressed=false]:hover { background:var(--control); }
+}
+.power-row { flex-wrap:wrap; gap:6px 14px; font-size:13px; color:var(--copy); margin-top:11px; line-height:1.55; }
+.power-value,.audio-value { gap:5px; }
+.power-row strong { color:var(--ink); font-size:14px; font-weight:650; font-variant-numeric:tabular-nums; }
+.power-row .icon { color:var(--muted); width:17px; height:17px; margin:0 3px 0 2px; }
+.power-row .power-value .icon:not(:first-child) { margin:0 -5px 0 -2px; color:var(--live); }
+.battery { position:relative; display:inline-block; width:22px; height:12px; border:1.4px solid currentColor; border-radius:3.5px; color:var(--copy); margin-right:5px; }
+.battery::before { content:""; position:absolute; inset:1.5px; border-radius:1px; background:linear-gradient(to right,currentColor 0 var(--charge),transparent var(--charge)); }
+.battery::after { content:""; position:absolute; right:-3.5px; width:1.5px; height:5px; border-radius:0 3px 3px 0; top:50%; transform:translateY(-50%); background:currentColor; }
+.battery.charging,.battery.charging ~ .power-label { color:var(--live); }
+.battery.low,.battery.low + strong { color:#9d331f; }
+[data-theme=dark] .battery.low,[data-theme=dark] .battery.low + strong { color:#ffaf91; }
+.power-value + .audio-value::before { content:""; width:1px; background:var(--rule); height:13px; margin-right:6px; }
+.card-head h3,.power-row,.facts dd { overflow-wrap:anywhere; }
+.graph.named .lane-name { padding-right:9px; min-width:0; }
+.graph.named .lane-name span { overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.graph.named .lane-name .icon { flex-shrink:0; }
+.timeline-card:has(.named) .inspector { min-width:0; flex:1; }
+.timeline-card:has(.named) #reading { flex-wrap:wrap; min-width:0; gap:4px 12px; }
+.timeline-card:has(.named) #reading span { white-space:normal; overflow-wrap:anywhere; }
+.timeline-card:has(.named) .timeline-bottom { gap:8px; }
+.timeline-card:has(.named) .expand,.timeline-card:has(.named) #reset { flex:none; }
+.fleet { --cover:826px; }
+/* In the wide single-column layout keep current activity and battery on
+   one line. Both fields can still wrap for a long app name or alias. */
+@media(min-width:681px) {
+  .sheet:not(.fleet) article:has(.power-row) {
+    display:grid;
+    grid-template-columns:auto minmax(0,1fr) auto auto;
+    align-items:center;
+    column-gap:9px;
+  }
+  .sheet:not(.fleet) article:has(.power-row) .card-head { display:contents; }
+  .sheet:not(.fleet) article:has(.power-row) h3 { grid-column:2 / 4; }
+  .sheet:not(.fleet) article:has(.power-row) .state { justify-self:end; }
+  .sheet:not(.fleet) article:has(.power-row) .activity { grid-column:1 / 3; }
+  .sheet:not(.fleet) article:has(.power-row) .power-row { grid-column:3 / 5; justify-self:end; margin-top:9px; }
+  .sheet:not(.fleet) article:has(.power-row) .facts { grid-column:1 / -1; }
+}
+@media(min-width:681px) and (max-height:810px) {
+  .sheet:not(.fleet) article:has(.power-row) .power-row { margin-top:7px; }
+}
+@media(min-width:1100px) {
+  body:has(#appearance[open]) .sheet.fleet {
+    margin-right:clamp(0px,calc(1685px - 100vw),410px);
+    max-width:calc(100% - 464px);
+  }
+}
+@media(min-width:795px) {
+  body:has(.sheet.fleet) { padding-top:clamp(18px,calc((100svh - 935px)/2),72px); }
+}
+.fleet article { display:flex; flex-direction:column; min-width:0; }
+.fleet .facts { margin-top:auto; }
+.fleet .card-head:last-child,.fleet article:has(.facts) .card-head:not(:has(+ .power-row)),.fleet .power-row { margin-bottom:11px; }
+.fleet .facts > div { gap:5px; }
+.fleet article:has(.power-row:last-child) .power-row { margin-bottom:0; }
+.fleet .facts dd { white-space:normal; text-align:end; }
+@media(min-width:561px) {
+  .graph.named { --left:clamp(108px,16vw,142px); }
+  .graph.named .lane-name { font-size:13px; }
+}
+@media(min-width:795px) {
+  .fleet .devices { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .fleet .devices article:only-child { grid-column:1/-1; }
+  .fleet .facts { gap:6px; }
+  .fleet .facts dt { gap:4px; }
+  .fleet .facts dd { font-size:12px; }
+  .fleet .facts > div { flex-wrap:wrap; }
+  .fleet .facts > div:last-child { justify-content:flex-end; }
+  .fleet .facts > div:first-child { justify-content:flex-start; }
+}
+@media(max-width:560px) {
+  .filters { gap:2px; justify-content:space-between; margin-left:0; }
+  .filters button { min-height:36px; padding-inline:8px; gap:5px; }
+  .power-row { gap:4px 11px; margin-top:9px; }
+  .fleet .facts { margin-top:0; }
+  .fleet .facts>div:last-child { text-align:right; }
+  .fleet .facts>div:first-child { text-align:left; }
+  .fleet .facts dd { text-align:inherit; }
+  .timeline-card:has(.named) .timeline-bottom:has(#reading:not([hidden])) { align-items:stretch; flex-wrap:wrap; }
+  .timeline-card:has(.named) .inspector:has(#reading:not([hidden])) { flex:1 0 100%; }
+  .timeline-card:has(.named) .timeline-bottom:has(#reading:not([hidden])) .expand { margin-left:auto; }
+}
+@media(max-width:360px) {
+  .filters button { padding-inline:6px; gap:4px; font-size:12px; }
+  .power-row { gap:5px 7px; font-size:12px; }
+  .power-value + .audio-value::before { margin-right:0; }
+}
+@media(forced-colors:active) {
+  .filters button[aria-pressed=true] { outline:2px solid Highlight; }
+  .battery::before { forced-color-adjust:none; color:CanvasText; }
+}

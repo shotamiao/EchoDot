@@ -1,13 +1,13 @@
 // One private Durable Object stores only the last update for each device.
+import {defaults} from '../../server/lib/devices.js';
 export const expiry = { windows: 150_000, android: 900_000 };
-export const devices = Object.keys(expiry);
-export function snapshot(records, now, showDevices) {
+export function snapshot(records, now, showDevices, roster=defaults) {
   const active = {};
-  for (const name of devices) {
-    const last = records.get(name);
-    active[name] = Number.isFinite(last) && now - last < expiry[name];
+  for (const {id,platform} of roster) {
+    const last = records.get(id);
+    active[id] = Number.isFinite(last) && now - last < expiry[platform];
   }
-  const result = {online: active.android || active.windows};
+  const result = {online: Object.values(active).some(Boolean)};
   if (showDevices) result.devices = active;
   return result;
 }

@@ -11,6 +11,7 @@ key.properties
 *-devices.txt
 *-password.txt
 EchoDot-settings*.json
+EchoDot-devices*.json
 *.p12
 *.pfx
 *.keystore

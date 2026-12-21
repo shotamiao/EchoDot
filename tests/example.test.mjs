@@ -112,3 +112,16 @@ test('opt-in deployment reads only same-origin status and clears stale data', as
   assert(!remote.some(u=>!u.startsWith(origin+'/')));
   assert.equal(remote.filter(u=>u.endsWith('/v1/devices')).length,2);
 });
+
+test('lightweight example switches to multiple devices with independent battery fields',async t=>{
+  const {page,remote}=await tab(t,350);
+  await page.goto(new URL('server/public/index.html',root).href);
+  for(let i=0;i<4;i++)await page.locator('#action').click();
+  assert.equal(await page.locator('article').count(),4);
+  assert.match(await page.locator('#summary').innerText(),/3 \/ 4/);
+  assert.match(await page.locator('#android').innerText(),/82%.*63%/s);
+  assert.match(await page.locator('#device-spare').innerText(),/16%.*耳机已连接/s);
+  assert.doesNotMatch(await page.locator('#device-laptop').innerText(),/电量|耳机|%/);
+  await checkCredit(page);
+  assert.deepEqual(remote,[]);
+});

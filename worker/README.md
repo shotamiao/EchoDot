@@ -1,6 +1,8 @@
-# EchoDot v0.2 · 仅在线状态服务
+# EchoDot v0.3 · 仅在线状态服务
 
 这是独立的 Cloudflare Worker 方案。它只保存每台设备最近一次在线上报的时间，默认对外只返回 `{"online":true}` 或 `{"online":false}`。它不提供应用名、最后在线时间或历史时间轴。若需要这些信息，请改用 [完整服务](../server/README.md)。
+
+v0.3 与完整服务共用 [设备清单校验](../server/lib/devices.js)。使用源码仓库时保留这份文件和相对目录。默认脚本仍为一台电脑和一台手机生成密钥。更多设备可按[清单说明](../server/README.md)在 Worker 环境添加 ECHODOT_DEVICES 字符串及每台设备各自的密钥变量。不要将它们写入公开配置。Worker 仅存在线时间，应用名、电量和耳机分享均应关闭。
 
 ## 本机验证
 

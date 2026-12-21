@@ -178,8 +178,11 @@ test('short laptops show the full comparison row without scrolling',async t=>{
  const p=await view(t,1280,720);
  for(const [width,height] of [[1280,720],[1366,768],[1024,768],[1440,800],[768,768]]){
    await p.setViewportSize({width,height});
-   const end=await p.locator('.timeline-bottom').evaluate(el=>el.getBoundingClientRect().bottom);
-   assert(end<=height,'comparison row ends at '+end+' on '+width+' x '+height);
+   for(const opt of ['windows','both']){
+     await scene(p).selectOption(opt);
+     const end=await p.locator('.timeline-bottom').evaluate(el=>el.getBoundingClientRect().bottom);
+     assert(end<=height,'comparison row ends at '+end+' on '+width+' x '+height);
+   }
  }
 });
 test('mouse preview, drag pin, clipping and zoom keep the correct point in time',async t=>{
@@ -326,7 +329,7 @@ test('scene controls, including the unknown state, stay in the same place',async
  for(const [width,height] of [[320,812],[390,844],[768,1024],[1366,768],[1440,960]]){
   await p.setViewportSize({width,height});
   const before=await scene(p).boundingBox();
-  for(const opt of ['error','fresh','offline','windows']){
+  for(const opt of ['error','fresh','offline','both','windows']){
    await scene(p).selectOption(opt);
    const after=await scene(p).boundingBox();
    assert(Math.abs(after.y-before.y)<2,'scene moved on '+width);

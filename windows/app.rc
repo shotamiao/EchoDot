@@ -6,8 +6,8 @@ ID_ICON ICON "../.build/logo.ico"
 1 24 "app.manifest"
 
 1 VERSIONINFO
-FILEVERSION 0,2,0,0
-PRODUCTVERSION 0,2,0,0
+FILEVERSION 0,3,0,0
+PRODUCTVERSION 0,3,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -18,11 +18,11 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "FileDescription", "EchoDot v0.2\0"
-            VALUE "FileVersion", "0.2.0.0\0"
+            VALUE "FileDescription", "EchoDot v0.3\0"
+            VALUE "FileVersion", "0.3.0.0\0"
             VALUE "OriginalFilename", "EchoDot.exe\0"
             VALUE "ProductName", "EchoDot\0"
-            VALUE "ProductVersion", "0.2\0"
+            VALUE "ProductVersion", "0.3\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -31,9 +31,9 @@ BEGIN
     END
 END
 
-ID_DIALOG DIALOGEX 0,0,276,278
+ID_DIALOG DIALOGEX 0,0,276,326
 STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "EchoDot v0.2  ·  电脑在线状态"
+CAPTION "EchoDot v0.3  ·  电脑在线状态"
 FONT 10,"Microsoft YaHei UI",400,0,0x86
 BEGIN
     ICON ID_ICON,ID_SMALL,14,14,22,22,SS_REALSIZECONTROL
@@ -41,13 +41,16 @@ BEGIN
     LTEXT "填写以下两项并开始同步。",ID_INFO,44,29,207,14,SS_NOPREFIX
     LTEXT "服务地址",-1,14,51,248,12
     EDITTEXT ID_HOST,14,65,248,19,ES_AUTOHSCROLL | WS_TABSTOP
-    LTEXT "电脑密钥   ·   WINDOWS_TOKEN",-1,14,92,235,12
+    LTEXT "本机密钥   ·   每台设备单独配置",-1,14,92,235,12
     EDITTEXT ID_KEY,14,106,248,19,ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP
     AUTOCHECKBOX "在状态页公开当前应用名",ID_SHARE,14,134,248,15,WS_TABSTOP
-    LTEXT "只分享应用名称，锁屏时隐藏。不会读取窗口标题或网页内容。",-1,26,151,232,25
-    AUTOCHECKBOX "登录 Windows 时在托盘启动",ID_AUTORUN,14,178,248,15,WS_TABSTOP
-    DEFPUSHBUTTON "保存并开始同步",ID_SYNC,14,202,120,24
-    PUSHBUTTON "隐藏到托盘",ID_HIDE,143,202,119,24
-    LTEXT "每分钟上报一次。在线时间会显示在公开状态页。",-1,14,232,248,14
-    PUSHBUTTON "开发者 shotamiao  ·  GitHub 项目",ID_PROJECT,14,249,248,19,WS_TABSTOP
+    AUTOCHECKBOX "公开本机电量和供电状态",ID_POWER,14,152,248,15,WS_TABSTOP
+    AUTOCHECKBOX "公开蓝牙耳机连接状态和可用电量",ID_HEADSET,14,170,248,15,WS_TABSTOP
+    LTEXT "锁屏隐藏应用名。耳机不上传名称和地址。",-1,26,188,232,14
+    LTEXT "",ID_READING,26,204,232,14,SS_NOPREFIX
+    AUTOCHECKBOX "登录 Windows 时在托盘启动",ID_AUTORUN,14,225,248,15,WS_TABSTOP
+    DEFPUSHBUTTON "保存并开始同步",ID_SYNC,14,249,120,24
+    PUSHBUTTON "隐藏到托盘",ID_HIDE,143,249,119,24
+    LTEXT "每分钟上报一次。在线时间会显示在公开状态页。",-1,14,279,248,14
+    PUSHBUTTON "开发者 shotamiao  ·  GitHub 项目",ID_PROJECT,14,296,248,19,WS_TABSTOP
 END

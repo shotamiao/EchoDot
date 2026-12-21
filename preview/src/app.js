@@ -4,14 +4,11 @@
   const minute = 60_000;
   const hour = 60 * minute;
   const day = 24 * hour;
-  const devices = [
-    {key: 'windows', css: 'pc', icon: 'pc', name: 'Windows 电脑', short: '电脑'},
-    {key: 'android', css: 'phone', icon: 'mobile', name: 'Android 手机', short: '手机'}
-  ];
+  const page=createPageSource();
+  const live=page.live;
   const pad = n => String(n).padStart(2, '0');
   // Select a display convention only. Clip and measure sessions on the UTC
   // timeline so changing the clock cannot change the selected minute or totals.
-  const sampleTime = Date.UTC(2026, 5, 16, 12);
   const shifted = t => {
     const zone = settings.value.zone;
     if (zone === 'visitor') return t - new Date(t).getTimezoneOffset() * minute;
@@ -23,7 +20,12 @@
       (seconds ? ':' + pad(date.getUTCSeconds()) : '');
   };
   const daysAgo = (t, now) => Math.floor(shifted(now)/day) - Math.floor(shifted(t)/day);
-  const dateTime = (t, now) => (daysAgo(t, now) ? '昨天 ' : '今天 ') + clock(t);
+  const calendarDay = (t,now) => {
+    if (daysAgo(t,now)<2) return daysAgo(t,now) ? '昨天 ' : '今天 ';
+    const date=new Date(shifted(t));
+    return date.getUTCFullYear()+'-'+pad(1+date.getUTCMonth())+'-'+pad(date.getUTCDate())+' ';
+  };
+  const dateTime = (t, now) => calendarDay(t,now) + clock(t);
   const elapsed = ms => {
     if (ms > 0 && ms < minute) return '不足 1 分钟';
     const minutes = Math.floor(ms / minute);
@@ -33,35 +35,10 @@
   const agoText = ms => {
     if (ms < minute) return '刚刚在线';
     if (ms < hour) return Math.floor(ms / minute) + ' 分钟前在线';
+    if (ms >= day) return Math.floor(ms/day)+' 天前在线';
     return Math.floor(ms / hour) + ' 小时前在线';
   };
 
-  // Fictional examples in the same shape as a detailed EchoDot v0.1 snapshot.
-  // No credentials, requests, real app activity, or local storage are involved.
-  function sample(scene) {
-    if (scene === 'error') return null;
-    const now = sampleTime;
-    const ago = n => now - n * minute;
-    const fresh = scene === 'fresh';
-    const pc = ['windows', 'both', 'hidden', 'fresh'].includes(scene);
-    const phone = ['android', 'both'].includes(scene);
-    function device(online, last, ttl, label, pairs, tracked = 1440) {
-      const expiresAt = online ? last + ttl * 1000 : null;
-      const app = online && label ? label : null;
-      return {online, lastSeen: last, trackedFrom: tracked === null ? null : ago(tracked),
-        app, appUntil: app ? Math.min(last + 105_000, expiresAt) : null, expiresAt,
-        sessions: pairs.map(([a, b]) => [ago(a), ago(b)])};
-    }
-    return {online: pc || phone, asOf: now, devices: {
-      windows: device(pc, pc ? now - 18_000 : ago(58), 150, scene === 'hidden' ? null : 'Visual Studio Code',
-        fresh ? [[22, 0]] : [[1440, 1360], [1290, 1195], [722, 521], [500, 488], [430, 285], [165, pc ? 0 : 58]],
-        fresh ? 22 : 1440),
-      android: fresh ? device(false, null, 900, null, [], null) :
-        device(phone, phone ? now - 26_000 : ago(47), 900, '网易云音乐',
-          [[1440, 1383], [1280, 1240], [1150, 1130], [760, 727], [685, 617],
-           [527, 459], [374, 324], [252, 195], [138, phone ? 0 : 47]])
-    }};
-  }
 
   function isOnline(device, now) {
     return device.online && (device.expiresAt == null || device.expiresAt > now);
@@ -106,6 +83,39 @@
   let changes = [];
   const highlights = [];
 
+  function powerRow(d) {
+    const row=create('div','power-row');
+    if (d.power) {
+      const {percent,state}=d.power;
+      const item=create('span','power-value');
+      const label={charging:'充电中',plugged:'已接电源',full:'已充满',ac:'外接电源',unknown:'',battery:''}[state];
+      if (state==='ac') {
+        item.append(icon('plug'),label);
+      } else {
+        const battery=create('span','battery');
+        battery.setAttribute('aria-hidden','true');
+        battery.style.setProperty('--charge',percent+'%');
+        if (state==='charging' || state==='full') battery.classList.add('charging');
+        else if (percent<=20) battery.classList.add('low');
+        item.append(battery,create('strong','',percent+'%'));
+        if (state==='charging') item.append(icon('bolt'));
+        if (label) item.append(create('span','power-label',label));
+        item.setAttribute('aria-label','设备电量 '+percent+'% '+(label || (state==='battery'?'电池供电':'')));
+      }
+      row.append(item);
+    }
+    if (d.headset) {
+      const item=create('span','audio-value');
+      item.append(icon('headset'));
+      if (d.headset.percent==null) {
+        item.append('耳机已连接');
+        item.title='耳机未提供电量';
+      } else item.append('耳机 ',create('strong','',d.headset.percent+'%'));
+      row.append(item);
+    }
+    return row;
+  }
+
   function card(info) {
     const now = snapshot.asOf;
     const d = snapshot.devices[info.key];
@@ -113,7 +123,7 @@
     const online = state === '在线';
     const app = online && d.appUntil > now ? d.app : null;
     const article = create('article', info.css);
-    article.id = info.key;
+    article.id = live ? 'device-'+info.key : info.key;
     article.setAttribute('aria-label', info.name);
     const head = create('div', 'card-head');
     const badge = create('div', 'badge');
@@ -124,7 +134,7 @@
     if (app) {
       description.append('正在使用 ', create('strong', '', app));
     } else if (online) {
-      description.append('仅分享在线状态');
+      description.append(d.power || d.headset ? '未分享应用名' : '仅分享在线状态');
     } else {
       description.append(state === '暂无记录' ? '等待首次连接' :
         info.offline || (d.lastSeen == null ? '当前未连接' : agoText(now - d.lastSeen)));
@@ -140,11 +150,12 @@
       facts.append(group);
     };
     const latest = d.sessions.at(-1);
-    const length = latest ? elapsed(latest[1] - latest[0]) : online ? '刚刚连接' : '—';
+    const length = latest ? (latest[0]===now-day?'至少 ':'')+elapsed(latest[1] - latest[0]) : online ? '刚刚连接' : '—';
     if (info.history) addFact(online ? '本次在线时长' : '上次在线时长', length, 'time');
     if (info.seen) addFact('最后在线', d.lastSeen == null ? '—' :
-      (daysAgo(d.lastSeen, now) ? '昨天 ' : '') + clock(d.lastSeen,settings.value.seconds), 'clock');
+      (daysAgo(d.lastSeen, now) ? calendarDay(d.lastSeen,now) : '') + clock(d.lastSeen,settings.value.seconds), 'clock');
     article.append(head);
+    if (online && (d.power || d.headset)) article.append(powerRow(d));
     if (facts.childElementCount) article.append(facts);
     return article;
   }
@@ -221,21 +232,19 @@
     block.append(list);
     return block;
   }
-  // Each device already has sorted, non-overlapping ranges. Sweep both lists
-  // in one pass to calculate the amount of time covered by both.
+  // Sweep interval endpoints. A minute shared by 3+ devices counts once.
   function totals(groups, partial) {
-    const [left,right] = groups;
-    let i = 0, j = 0, both = 0;
-    while (i < left.length && j < right.length) {
-      const [a,b] = left[i], [c,d] = right[j];
-      both += Math.max(0,Math.min(b,d)-Math.max(a,c));
-      if (b < d) i++;
-      else j++;
+    const events=groups.flat().flatMap(([a,b])=>[[a,1],[b,-1]]).sort((a,b)=>a[0]-b[0]);
+    let any=0, both=0, active=0, prev=0;
+    for (const [t,delta] of events) {
+      if (active>0) any+=t-prev;
+      if (active>=2) both+=t-prev;
+      active+=delta;
+      prev=t;
     }
-    const sum = groups.flat().reduce((n,[a,b])=>n+b-a,0);
     const box = create('div');
     box.id = 'totals';
-    const completePair = lanes.every(info => snapshot.devices[info.key].trackedFrom != null);
+    const completePair = lanes.filter(info=>snapshot.devices[info.key].trackedFrom!=null).length>=2;
     function add(label,id,result) {
       const line = create('div');
       const number = create('strong','',result);
@@ -243,8 +252,8 @@
       line.append(create('span','',label),number);
       box.append(line);
     }
-    add('至少一台在线','total-any',elapsed(sum-both));
-    add('两台同时在线','total-both',completePair ? elapsed(both) : '暂无记录');
+    add('至少一台在线','total-any',elapsed(any));
+    add(groups.length>2?'至少两台同时在线':'两台同时在线','total-both',completePair ? elapsed(both) : '暂无记录');
     const note = partial ? '只统计已记录的时间，未记录时段不计为离线。' : '重叠时段只算一次。点击下方时段可定位到开始时间。';
     box.append(create('p','',note));
     return box;
@@ -261,7 +270,7 @@
     const groups = [];
     for (const info of lanes) {
       const d = snapshot.devices[info.key];
-      const track = $(info.css + '-track');
+      const track = $(info.slot + '-track');
       track.replaceChildren();
       const tracked = Math.min(now, d.trackedFrom ?? now);
       if (tracked > start) {
@@ -287,10 +296,10 @@
         track.append(bar);
         total += b - a;
       }
-      $(info.css + '-duration').textContent = tracked === now ? '暂无记录' : elapsed(total);
+      $(info.slot + '-duration').textContent = tracked === now ? '暂无记录' : elapsed(total);
       if (!$('periods').hidden) $('periods').append(periodList(info, rows, now));
     }
-    if (!$('periods').hidden && groups.length === 2) $('periods').prepend(totals(groups,missing));
+    if (!$('periods').hidden && groups.length >= 2) $('periods').prepend(totals(groups,missing));
     changes = [...times].sort((a,b)=>a-b);
     $('missing').hidden = !missing;
     drawAxis();
@@ -318,7 +327,7 @@
     const at = dateTime(t, now);
     const states = lanes.map(info => {
       const state = stateAt(snapshot.devices[info.key], t, now);
-      return {word: info.short + state, css: state === '在线' ? info.css : 'inactive'};
+      return {word: info.laneName + state, css: state === '在线' ? info.css : 'inactive'};
     });
     slider.setAttribute('aria-valuenow', position);
     slider.setAttribute('aria-valuetext', [at, ...states.map(s => s.word)].join(' · '));
@@ -439,7 +448,41 @@
   new ResizeObserver(drawAxis).observe(axis);
 
   const graph = $('chart');
-  const laneNodes = new Map(devices.map(info=>[info.key,$(info.css+'-track').closest('.lane')]));
+  function makeLane(info) {
+    const lane=create('div','lane '+info.css);
+    const label=create('div','lane-name');
+    label.title=info.laneName;
+    label.append(icon(info.icon),create('span','',info.laneName));
+    const track=create('div','track');
+    track.id=info.slot+'-track';
+    track.setAttribute('aria-hidden','true');
+    const duration=create('span','duration');
+    duration.id=info.slot+'-duration';
+    lane.append(label,track,duration);
+    return lane;
+  }
+  const filters=document.querySelector('.filters');
+  let filter='all';
+  const matches=(choice,info,source)=>choice==='all' || choice===info.css ||
+      (choice==='online' && isOnline(source.devices[info.key],source.asOf));
+  function renderFilters(visible,source) {
+    const counts={};
+    for (const [type,title] of Object.entries({all:'全部',pc:'电脑',phone:'手机',online:'在线'})) {
+      const button=filters.querySelector('[data-filter="'+type+'"]');
+      const count=counts[type]=visible.filter(d=>matches(type,d,source)).length;
+      button.hidden=!count && (type==='pc'||type==='phone');
+      button.replaceChildren(title,create('span','',count));
+    }
+    if (filter!=='online' && !counts[filter]) filter='all';
+    for (const button of filters.querySelectorAll('button'))
+      button.setAttribute('aria-pressed',String(button.dataset.filter===filter));
+  }
+  filters.addEventListener('click',event=>{
+    const button=event.target.closest('button');
+    if (!button || filter===button.dataset.filter) return;
+    filter=button.dataset.filter;
+    changeScene();
+  });
   // Drop fields before building cards and charts, so hidden devices cannot
   // affect counts, relative timestamps, navigation, totals or accessible text.
   function visibleSnapshot(source, visible) {
@@ -452,6 +495,8 @@
         online:input.online, expiresAt:input.expiresAt,
         lastSeen:info.seen ? input.lastSeen : null,
         app, appUntil:app ? input.appUntil : null,
+        power:info.power && input.powerUntil>source.asOf ? input.power : null,
+        headset:info.headset && input.powerUntil>source.asOf ? input.headset : null,
         trackedFrom:info.history ? input.trackedFrom :
           input.trackedFrom == null ? null : source.asOf,
         sessions:info.history ? input.sessions : []
@@ -467,13 +512,9 @@
     lanes = [];
     setExpanded(false);
     for (const id of ['periods','reading','axis']) $(id).replaceChildren();
-    for (const info of devices) {
-      const lane = laneNodes.get(info.key);
-      lane.querySelector('.track').replaceChildren();
-      lane.querySelector('.duration').textContent = '';
-      lane.remove();
-      $('key-'+info.css).hidden = true;
-    }
+    for (const node of graph.querySelectorAll('.lane')) node.remove();
+    $('key-pc').hidden=$('key-phone').hidden=true;
+    needle.replaceChildren();
     ticks = [];
     needle.hidden = stamp.hidden = $('reading').hidden = $('reset').hidden = $('jumps').hidden = true;
     $('change-label').textContent = '';
@@ -488,19 +529,30 @@
     const selectedMinute = preserveSelection && pinned ? maxMinutes()-position : null;
     const expanded = preserveSelection && !$('periods').hidden;
     const zone = {beijing:'北京时间',visitor:'当地时间',utc:'UTC'}[config.zone];
-    const currentTime = zone + ' ' + clock(sampleTime);
+    const {scene,roster,snapshot:sourceData}=page;
+    const currentTime=page.time ? zone+' '+clock(page.time) : '';
     document.querySelector('.asof').textContent = currentTime;
-    document.querySelector('.section-caption span').textContent = '模拟 · ' + currentTime;
-    const visible = devices.filter(d => config.devices[d.key].visible).map(d=>{
-      const prefs = config.devices[d.key];
-      return {...d,...prefs,name:prefs.name || d.name,alias:prefs.name,history:prefs.seen && prefs.history};
+    document.querySelector('.section-caption span').textContent = (live?'':'模拟 · ') + currentTime;
+    document.body.classList.toggle('fleet-scene',scene==='fleet');
+    const visible = roster.filter(d => live || config.devices[d.key].visible).map(d=>{
+      const prefs = live ? d : config.devices[d.key];
+      const name=prefs.name || d.name;
+      const laneName=live || scene==='fleet' ? name : d.short;
+      return {...d,...prefs,name,laneName,alias:prefs.name,history:prefs.seen && prefs.history};
     });
-    if (config.order === 'android') visible.reverse();
-    const privateMode = config.mode === 'private' || !visible.length;
+    if (config.order === 'android') visible.sort((a,b)=>Number(a.css==='pc')-Number(b.css==='pc'));
+    const privateMode = config.mode === 'private' || (!live && !visible.length);
     const summaryOnly = config.mode === 'online';
-    const source = privateMode ? null : sample($('scene').value);
+    const source = privateMode ? null : sourceData;
     const count = source ? visible.filter(d=>isOnline(source.devices[d.key],source.asOf)).length : 0;
     const details = source && !summaryOnly;
+    const multiple=Boolean(details && visible.length>2);
+    document.querySelector('.sheet').classList.toggle('fleet',multiple);
+    filters.hidden=!multiple;
+    if (!multiple) filter='all';
+    if (multiple) renderFilters(visible,source);
+    else for (const button of filters.querySelectorAll('button')) button.replaceChildren();
+    $('filter-empty').hidden=true;
     $('quiet').hidden = !(privateMode || (source && summaryOnly));
     $('quiet-text').textContent = privateMode ? '暂未公开设备状态' : summaryOnly ? '仅展示在线状态' : '';
     $('error').hidden = privateMode || Boolean(source);
@@ -518,30 +570,34 @@
     $('edit-profile').classList.toggle('live', count > 0);
     $('edit-profile').querySelector('i').hidden = !source || awaitingFirst;
     document.querySelector('#quiet use').setAttribute('href',privateMode?'#i-hide':'#i-eye');
-    snapshot = details ? visibleSnapshot(source,visible) : null;
+    const shown=details ? visible.filter(info=>matches(filter,info,source)) : [];
+    snapshot = details ? visibleSnapshot(source,shown) : null;
     if (!snapshot) return;
-    $('devices').append(...visible.map(card));
-    lanes = visible.filter(d=>d.history);
+    $('filter-empty').hidden=shown.length!==0;
+    $('devices').append(...shown.map(card));
+    lanes = shown.filter(d=>d.history);
     if (!lanes.length) return;
     $('timeline').hidden = false;
     graph.classList.toggle('single',lanes.length === 1);
+    graph.classList.toggle('named',Boolean(live || scene==='fleet'));
+    const seen=new Set();
     for (const info of lanes) {
-      graph.insertBefore(laneNodes.get(info.key),axis);
+      graph.insertBefore(makeLane(info),axis);
+      const mark=create('i');
+      mark.style.setProperty('--index',needle.childElementCount);
+      needle.append(mark);
+      if (seen.has(info.css)) continue;
+      seen.add(info.css);
       const legend = $('key-'+info.css);
       legend.hidden = false;
       legend.parentElement.insertBefore(legend,document.querySelector('.key .gap'));
     }
-    slider.setAttribute('aria-label',lanes.length === 1 ? '查看'+lanes[0].short+'的在线状态' : '对照两台设备的在线状态');
+    slider.setAttribute('aria-label',lanes.length===1 ? '查看'+lanes[0].laneName+'的在线状态'
+      : '对照'+(lanes.length===2 ? '两' : lanes.length)+'台设备的在线状态');
     $('hint').lastChild.textContent = lanes.length === 1 ? '，查看在线记录' : '，查看当时状态';
     if (expanded) setExpanded(true);
     drawGraph(selectedMinute);
   }
-  $('scene').addEventListener('change', () => changeScene());
-  $('retry').addEventListener('click', () => {
-    $('scene').value = 'windows';
-    changeScene();
-    ($('scene').closest('label').hidden ? $('exit-guest') : $('scene')).focus();
-  });
   function refresh(range, preserveSelection = false) {
     if (range) {
       hours = range;
@@ -549,6 +605,7 @@
     }
     changeScene(preserveSelection);
   }
-  const settings = createPreviewSettings(devices,refresh,()=>refresh(settings.value.range));
-  refresh(settings.value.range);
+  const settings=page.configure(refresh);
+  page.start(settings,()=>{filter='all';changeScene();},()=>refresh(null,true));
+  if (!live) refresh(settings.value.range);
 })();
