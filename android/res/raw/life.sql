@@ -9,8 +9,8 @@
 /*save*/INSERT OR REPLACE INTO entries VALUES(?,?,?,?,?,?,?,?,?,?)
 /*delete*/DELETE FROM entries WHERE id=?
 /*toggle*/UPDATE entries SET done=1-done WHERE id=? AND kind=3
-/*next*/SELECT min(alarm) FROM entries WHERE done=0 AND alarm<>''
-/*fire*/UPDATE entries SET alarm='' WHERE alarm<>'' AND alarm<=? AND done=0
+/*next*/SELECT min(alarm) FROM entries WHERE done=0 AND alarm<>'' AND (SELECT primaryAlarm FROM sync_state)=1
+/*fire*/UPDATE entries SET alarm='' WHERE (SELECT primaryAlarm FROM sync_state)=1 AND alarm<>'' AND alarm<=? AND done=0
 /*one*/SELECT * FROM entries WHERE id=?
 /*initSummary*/CREATE VIEW IF NOT EXISTS cards AS SELECT a.id,kind,title,substr(body,1,88) AS brief,day,start,end,parent,done,alarm,(SELECT count(*) FROM entries b WHERE b.kind=3 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS total,(SELECT count(*) FROM entries b WHERE b.kind=3 AND b.done=1 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS finished,a.rowid AS seq FROM entries a
 /*week*/SELECT DISTINCT day FROM entries WHERE day BETWEEN ?1 AND ?2
@@ -21,3 +21,53 @@
 /*parents*/SELECT a.id,CASE WHEN a.kind=5 THEN b.title||'  /  ' ELSE '' END||a.title FROM entries a LEFT JOIN entries b ON b.id=a.parent WHERE a.kind=?1 ORDER BY a.id=?2 DESC,a.rowid DESC LIMIT 200
 /*count*/SELECT count(*) FROM entries
 /*backup*/SELECT hex(id),hex(kind),hex(title),hex(body),hex(day),hex(start),hex(end),hex(parent),hex(done),hex(alarm) FROM entries ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,rowid
+-- Life v0.8. Atomic journal shared by Windows and Android. The public server never opens this database.
+/*initState*/CREATE TABLE IF NOT EXISTS sync_state(vault TEXT NOT NULL,seq INTEGER NOT NULL,applying INTEGER NOT NULL,primaryAlarm INTEGER NOT NULL)
+/*initInitial*/INSERT INTO sync_state SELECT '',0,0,1 WHERE NOT EXISTS(SELECT 1 FROM sync_state)
+/*initChanges*/CREATE TABLE IF NOT EXISTS changes(num INTEGER PRIMARY KEY,op TEXT UNIQUE DEFAULT (lower(hex(randomblob(16)))),id,kind,title,body,day,start,end,parent,done,alarm)
+/*initChangesById*/CREATE INDEX IF NOT EXISTS change_id ON changes(id)
+/*initBin*/CREATE TABLE IF NOT EXISTS recycle(ticket INTEGER PRIMARY KEY AUTOINCREMENT,reason TEXT NOT NULL,added TEXT DEFAULT CURRENT_TIMESTAMP,id,kind,title,body,day,start,end,parent,done,alarm)
+/*initOnSave*/CREATE TRIGGER IF NOT EXISTS send_save AFTER INSERT ON entries WHEN (SELECT vault<>'' AND applying=0 FROM sync_state) BEGIN INSERT INTO changes(id,kind,title,body,day,start,end,parent,done,alarm) VALUES(new.id,new.kind,new.title,new.body,new.day,new.start,new.end,new.parent,new.done,new.alarm); END
+/*initOnToggle*/CREATE TRIGGER IF NOT EXISTS send_toggle AFTER UPDATE OF done ON entries WHEN (SELECT vault<>'' AND applying=0 FROM sync_state) BEGIN INSERT INTO changes(id,kind,title,body,day,start,end,parent,done,alarm) VALUES(new.id,new.kind,new.title,new.body,new.day,new.start,new.end,new.parent,new.done,new.alarm); END
+/*initOnDelete*/CREATE TRIGGER IF NOT EXISTS send_delete AFTER DELETE ON entries WHEN (SELECT applying=0 FROM sync_state) BEGIN INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) VALUES('deleted',old.id,old.kind,old.title,old.body,old.day,old.start,old.end,old.parent,old.done,old.alarm); INSERT INTO changes(id) SELECT old.id WHERE (SELECT vault<>'' FROM sync_state); END
+/*state*/SELECT vault,seq,primaryAlarm,(SELECT count(*) FROM changes),(SELECT count(*) FROM recycle WHERE reason='conflict') FROM sync_state
+/*pair*/UPDATE sync_state SET vault=?,primaryAlarm=0 WHERE vault=''
+/*alarmRole*/UPDATE sync_state SET primaryAlarm=?
+/*includeAll*/INSERT INTO changes(id,kind,title,body,day,start,end,parent,done,alarm) SELECT * FROM entries WHERE NOT EXISTS(SELECT 1 FROM changes WHERE changes.id=entries.id) ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,rowid
+/*out*/SELECT op,CASE WHEN kind IS NULL THEN hex(id) ELSE hex(id)||char(9)||hex(kind)||char(9)||hex(title)||char(9)||hex(body)||char(9)||hex(day)||char(9)||hex(start)||char(9)||hex(end)||char(9)||hex(parent)||char(9)||hex(done)||char(9)||hex(alarm) END FROM changes ORDER BY num LIMIT 8
+-- Retain only the last accepted goals and milestones to reconnect incoming
+-- children after an offline parent deletion or type change. Drop on unpair.
+/*initBase*/CREATE TABLE IF NOT EXISTS synced_parents(id TEXT PRIMARY KEY,kind INTEGER,title,body,day,start,end,parent,done,alarm)
+/*initBaseClear*/CREATE TRIGGER IF NOT EXISTS clear_parents AFTER UPDATE OF vault ON sync_state WHEN new.vault='' BEGIN DELETE FROM synced_parents; END
+/*initAckView*/CREATE VIEW IF NOT EXISTS sync_ack AS SELECT op FROM changes
+/*initAck*/CREATE TRIGGER IF NOT EXISTS accept_op INSTEAD OF INSERT ON sync_ack BEGIN DELETE FROM synced_parents WHERE id=(SELECT id FROM changes WHERE op=new.op); INSERT INTO synced_parents SELECT id,kind,title,body,day,start,end,parent,done,alarm FROM changes WHERE op=new.op AND kind IN (4,5); DELETE FROM changes WHERE op=new.op; END
+/*ack*/INSERT INTO sync_ack VALUES(?)
+/*ours*/SELECT count(*) FROM changes WHERE op=?
+/*advance*/UPDATE sync_state SET seq=?
+/*resetQueue*/DELETE FROM changes
+/*resetVault*/UPDATE sync_state SET vault='',seq=0,primaryAlarm=1,applying=0
+/*mute*/UPDATE sync_state SET applying=1
+/*unmute*/UPDATE sync_state SET applying=0
+/*initRemoved*/CREATE VIEW IF NOT EXISTS sync_removed AS SELECT id FROM entries
+/*initDrop*/CREATE TABLE IF NOT EXISTS drop_ids(id TEXT PRIMARY KEY)
+/*initReceiveDelete*/CREATE TRIGGER IF NOT EXISTS apply_removal INSTEAD OF INSERT ON sync_removed BEGIN UPDATE sync_state SET applying=1; INSERT INTO drop_ids SELECT new.id; INSERT INTO drop_ids SELECT id FROM entries WHERE parent=new.id; INSERT OR IGNORE INTO drop_ids SELECT id FROM entries WHERE parent IN (SELECT id FROM entries WHERE parent=new.id); INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT CASE WHEN e.id<>new.id OR EXISTS(SELECT 1 FROM changes WHERE id=e.id) THEN 'conflict' ELSE 'deleted' END,e.* FROM entries e WHERE e.id IN (SELECT id FROM drop_ids); DELETE FROM synced_parents WHERE id IN (SELECT id FROM drop_ids); DELETE FROM changes WHERE id IN (SELECT id FROM drop_ids); DELETE FROM entries WHERE kind=3 AND id IN (SELECT id FROM drop_ids); DELETE FROM entries WHERE kind=5 AND id IN (SELECT id FROM drop_ids); DELETE FROM entries WHERE id=new.id; DELETE FROM drop_ids; UPDATE sync_state SET applying=0; END
+/*receiveDelete*/INSERT INTO sync_removed VALUES(?)
+/*initFixIds*/CREATE TABLE IF NOT EXISTS fix_ids(id TEXT PRIMARY KEY)
+/*initFixView*/CREATE VIEW IF NOT EXISTS sync_fix AS SELECT id FROM synced_parents
+/*initFix*/CREATE TRIGGER IF NOT EXISTS fix_ancestors INSTEAD OF INSERT ON sync_fix BEGIN INSERT INTO fix_ids SELECT p.id FROM synced_parents p WHERE p.id=new.id AND NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=p.id AND e.kind=p.kind); INSERT OR IGNORE INTO fix_ids SELECT p.parent FROM synced_parents p JOIN fix_ids f ON f.id=p.id WHERE p.kind=5 AND NOT EXISTS(SELECT 1 FROM entries WHERE id=p.parent AND kind=4); INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'conflict',e.* FROM entries e JOIN fix_ids f ON f.id=e.id; UPDATE recycle SET reason='conflict' WHERE ticket IN (SELECT max(r.ticket) FROM recycle r JOIN fix_ids f ON r.id=f.id GROUP BY r.id); INSERT INTO sync_removed SELECT e.id FROM entries e JOIN fix_ids f ON e.parent=f.id; UPDATE sync_state SET applying=1; DELETE FROM changes WHERE id IN (SELECT id FROM fix_ids); INSERT OR REPLACE INTO entries SELECT p.* FROM synced_parents p JOIN fix_ids f ON p.id=f.id ORDER BY p.kind; DELETE FROM fix_ids; END
+/*initInbox*/CREATE VIEW IF NOT EXISTS sync_input AS SELECT * FROM entries
+/*initReceive*/CREATE TRIGGER IF NOT EXISTS apply_entry INSTEAD OF INSERT ON sync_input BEGIN INSERT INTO sync_removed SELECT id FROM entries WHERE parent=new.id AND ((kind=3 AND new.kind<>5) OR (kind=5 AND new.kind<>4)); UPDATE sync_state SET applying=1; INSERT INTO sync_fix SELECT new.parent WHERE new.parent<>''; UPDATE sync_state SET applying=1; DELETE FROM synced_parents WHERE id=new.id; INSERT INTO synced_parents SELECT new.id,new.kind,new.title,new.body,new.day,new.start,new.end,new.parent,new.done,new.alarm WHERE new.kind IN (4,5); INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'conflict',e.* FROM entries e WHERE e.id=new.id AND EXISTS(SELECT 1 FROM changes WHERE id=e.id) AND NOT (e.kind=new.kind AND e.title=new.title AND e.body=new.body AND e.day=new.day AND e.start=new.start AND e.end=new.end AND e.parent=new.parent AND e.done=new.done AND e.alarm=new.alarm); UPDATE recycle SET reason='conflict' WHERE ticket=(SELECT max(ticket) FROM recycle WHERE id=new.id) AND EXISTS(SELECT 1 FROM changes WHERE id=new.id AND kind IS NULL); DELETE FROM changes WHERE id=new.id; INSERT OR REPLACE INTO entries VALUES(new.id,new.kind,new.title,new.body,new.day,new.start,new.end,new.parent,new.done,new.alarm); UPDATE sync_state SET applying=0; END
+/*receive*/INSERT INTO sync_input VALUES(?,?,?,?,?,?,?,?,?,?)
+/*bin*/SELECT ticket,reason,title,added,id FROM recycle ORDER BY ticket DESC LIMIT 60
+/*compare*/SELECT a.title,a.body,a.day,a.start,a.end,a.alarm,a.done,b.title,b.body,b.day,b.start,b.end,b.alarm,b.done FROM recycle a LEFT JOIN entries b ON b.id=a.id WHERE ticket=?
+/*initRecoverView*/CREATE VIEW IF NOT EXISTS recover_entry AS SELECT ticket FROM recycle
+/*initRecover*/CREATE TRIGGER IF NOT EXISTS recover_copy INSTEAD OF INSERT ON recover_entry BEGIN INSERT INTO entries SELECT lower(hex(randomblob(16))),CASE WHEN kind=5 AND NOT EXISTS(SELECT 1 FROM entries WHERE id=r.parent AND kind=4) THEN 4 ELSE kind END,title,body,day,start,end,CASE WHEN EXISTS(SELECT 1 FROM entries WHERE id=r.parent AND kind=CASE r.kind WHEN 3 THEN 5 ELSE 4 END) THEN parent ELSE '' END,done,alarm FROM recycle r WHERE ticket=new.ticket; DELETE FROM recycle WHERE ticket=new.ticket; END
+/*recover*/INSERT INTO recover_entry VALUES(?)
+/*purge*/DELETE FROM recycle WHERE ticket=?
+/*initCredential*/CREATE TABLE IF NOT EXISTS life_secret(slot INTEGER PRIMARY KEY CHECK(slot=1),wrapped TEXT NOT NULL)
+/*remember*/INSERT OR REPLACE INTO life_secret VALUES(1,?)
+/*forget*/DELETE FROM life_secret
+/*credential*/SELECT wrapped FROM life_secret
+/*linked*/SELECT count(*) FROM life_secret
+/*changeCount*/SELECT count(*) FROM changes
+/*lastTicket*/SELECT max(ticket) FROM recycle

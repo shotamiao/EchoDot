@@ -13,11 +13,11 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.7  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.8  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window,floating;
 static const WCHAR *alertNote=L"低电量 ≤ 20% 或充满时提醒。";
-static const WCHAR *updateNote=L"EchoDot v0.7  ·  正式版通道";
+static const WCHAR *updateNote=L"EchoDot v0.8  ·  正式版通道";
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;
@@ -427,6 +427,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return FALSE;
     case UPDATE_DONE:finishRelease((Release*)l);return TRUE;
     case PEER_RESULT:receivePeers((DWORD)w,(PeerJob*)l);repaint();return TRUE;
+    case LIFE_EVENT:syncFinish();return TRUE;
     case LOCAL_RESULT:finishAccessory();repaint();return TRUE;
     case WM_COMMAND: {
         int id=LOWORD(w);
@@ -558,7 +559,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         if(w==LIFE_TIMER){lifeTick(FALSE);return TRUE;}
         if(w==LOCAL_TICK){
             BOOL shown=IsWindowVisible(h) && !IsIconic(h);
+            int previousLink=view.connected;
             localRefresh(shown,FALSE);
+            if(lp && previousLink!=1 && view.connected==1)lifeQueue(1500);
             if(shown && view.page==0)chooseDay(view.age);
             if(shown && view.page==4)repaint();
             if(shown && view.page==1 && policy.until>0 && policy.until<=time(NULL)){policy.until=0;repaint();}

@@ -93,7 +93,8 @@ public class LifeActivity extends Activity {
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
     @Override protected void onResume(){
-        super.onResume();
+        super.onResume();visible=true;
+        if(store!=null)queue(600);
         if(store!=null && !transferring && (editor==null || !editor.isShowing()))draw();
     }
     private void search(){
@@ -218,8 +219,10 @@ public class LifeActivity extends Activity {
         LinearLayout hdr=add(hero,box(true),-1,0,0);
         add(hdr,icon("back","返回",this::goBack),-2,0,0);
         add(hdr,text("生活空间",16,ink,true),0,1,0);
+        syncBadge=add(hdr,action("",false,this::syncOptions),-2,0,0);syncBadge.setTextSize(12);pad(syncBadge,5,1);
+        syncBadge.setTag("sync");badge();
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
-        add(hdr,icon("more","备份与恢复",this::options),-2,0,0);
+        add(hdr,icon("more","同步、回收站与备份",this::syncOptions),-2,0,0);
         if(today){
             TextView date=add(hero,text(day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA)),30,ink,true),-2,0,2);
             date.setPadding(g.dp(14),0,g.dp(8),0);date.setMinHeight(g.dp(45));date.setGravity(Gravity.CENTER_VERTICAL);
@@ -320,7 +323,7 @@ public class LifeActivity extends Activity {
     }
     private void refresh(){
         try{LifeReminder.schedule(this,store);}catch(RuntimeException ignored){note("已保存，系统暂时无法安排提醒");}
-        offset=0;draw();
+        offset=0;draw();queue(1800);
     }
     private void time(String current,java.util.function.Consumer<String> assign){
         LocalTime t=LocalTime.of(9,0);
@@ -403,6 +406,7 @@ public class LifeActivity extends Activity {
         if(delete!=null)delete.setTextColor(g.warning);
         editor=new Dialog(this,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         editor.setCancelable(false);
+        editor.setOnDismissListener(d->{if(again&&!isDestroyed())queue(750);});
         Window win=editor.getWindow();
         win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -462,31 +466,187 @@ public class LifeActivity extends Activity {
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
         });
     }
+    private final Handler syncHandler=new Handler(Looper.getMainLooper());
+    private boolean syncing,again,visible,watching;
+    private String syncMessage="";
+    private TextView syncBadge;
+    private final Runnable scheduled=()->syncPage(32);
+    private final android.net.ConnectivityManager.NetworkCallback network=new android.net.ConnectivityManager.NetworkCallback(){
+        @Override public void onAvailable(android.net.Network n){syncHandler.post(()->{if(visible && !isDestroyed())queue(1400);});}
+    };
+    private boolean paired(){return store.record("credential")!=null;}
+    private void badge(){
+        if(syncBadge==null)return;
+        String[] s=store.record("state");
+        String label=s[0].isEmpty()?"仅本机":!paired()?"已暂停":syncing?"同步中":!s[4].equals("0")?"需处理":
+            !s[3].equals("0")?"待同步":syncMessage.isEmpty()?"已同步":syncMessage;
+        syncBadge.setText(label);
+    }
+    private void watch(boolean on){
+        if(watching==on)return;
+        try{
+            android.net.ConnectivityManager cm=getSystemService(android.net.ConnectivityManager.class);
+            if(on)cm.registerDefaultNetworkCallback(network);else cm.unregisterNetworkCallback(network);
+            watching=on;
+        }catch(RuntimeException ignored){}
+    }
+    private void queue(int delay){
+        syncHandler.removeCallbacks(scheduled);
+        if(visible && paired()){
+            watch(true);syncHandler.postDelayed(scheduled,delay);
+        }
+    }
+    @Override protected void onPause(){
+        visible=false;watch(false);syncHandler.removeCallbacksAndMessages(null);super.onPause();
+    }
+    private void syncPage(int left){
+        if(!visible||transferring||!paired())return;
+        if(syncing || editor!=null&&editor.isShowing()){again=true;return;}
+        if(left<1){syncMessage="待继续";badge();return;}
+        String sealed=store.record("credential")[0];
+        syncing=true;again=false;badge();
+        Context app=getApplicationContext();
+        new Thread(()->{
+            LifeSync.Batch batch=null;String message="";
+            try(LifeStore local=new LifeStore(app)){batch=LifeSync.send(local,sealed);}
+            catch(SecurityException e){message="检查授权";}
+            catch(java.security.GeneralSecurityException e){message="密钥异常";}
+            catch(Exception e){message="待重试";}
+            final String status=message;final LifeSync.Batch b=batch;
+            runOnUiThread(()->{
+                syncing=false;
+                if(isDestroyed()||isFinishing())return;
+                if(!paired()||!sealed.equals(store.record("credential")[0])){badge();return;}
+                syncMessage=status;
+                if(b==null){badge();return;}
+                if(transferring || editor!=null&&editor.isShowing()){again=true;badge();return;}
+                try{
+                    b.apply(store);
+                    if(b.pull){LifeReminder.schedule(this,store);draw();}
+                    badge();
+                    if(visible && (again||b.pull||!store.record("state")[3].equals("0")))
+                        syncHandler.postDelayed(()->syncPage(left-1),150);
+                }catch(RuntimeException e){syncMessage="需检查";badge();}
+            });
+        },"life-sync").start();
+    }
+    private void activation(){
+        LinearLayout form=box(false);pad(form,22,8);
+        add(form,text("确认后，已有及新增生活记录将加密同步至配对串中的私人服务。设备状态网站不参与。请仅使用自己的配对串。",14,muted,false),-1,0,0);
+        EditText code=field(form,"粘贴本设备配对串","",368,false);
+        code.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        AlertDialog d=show(new AlertDialog.Builder(this).setTitle("连接私人资料库").setView(form)
+            .setNegativeButton("取消",null).setPositiveButton("核对地址",null));
+        d.getButton(-1).setOnClickListener(v->{
+            String value=code.getText().toString().trim();
+            try{
+                LifeWire w=new LifeWire(value);
+                show(new AlertDialog.Builder(this).setTitle("确认开启加密同步？").setMessage(w.host+"\n\n将加入本机已有 "+store.record("count")[0]+" 条及后续记录。初次连接后，请在一台设备上开启生活提醒。")
+                    .setNegativeButton("取消",null).setPositiveButton("确认开启",(a,i)->{
+                        try{
+                            LifeSync.pair(store,value);code.setText("");d.dismiss();
+                            syncMessage="等待同步";LifeReminder.schedule(this,store);badge();queue(0);
+                        }catch(Exception e){note("无法配对。请检查恢复密钥和系统安全存储。");}
+                    }));
+            }catch(Exception e){code.setError("需要包含 HTTPS 地址的完整配对串");}
+        });
+    }
+    private void syncOptions(){
+        String[] s=store.record("state");boolean linked=paired(),bound=!s[0].isEmpty(),primary=s[2].equals("1");
+        ArrayList<String> actions=new ArrayList<>();
+        if(linked){actions.add("立即同步");actions.add("暂停并移除本机凭据");}else actions.add("配对设备");
+        if(bound)actions.add(primary?"关闭本机生活提醒":"在本机接收生活提醒");
+        actions.add("冲突与回收站");actions.add("本机备份与恢复");
+        if(bound&&!linked)actions.add("解除资料库关联");
+        String title=bound?"待传 "+s[3]+" · 冲突 "+s[4]+(syncMessage.isEmpty()?"":" · "+syncMessage):"仅本机保存";
+        show(new AlertDialog.Builder(this).setTitle(title).setItems(actions.toArray(new String[0]),(d,i)->{
+            String item=actions.get(i);
+            if(item.equals("立即同步")){queue(0);return;}
+            if(item.equals("配对设备")){activation();return;}
+            if(item.equals("冲突与回收站")){bin();return;}
+            if(item.equals("本机备份与恢复")){options();return;}
+            if(item.endsWith("生活提醒")){
+                store.execute("alarmRole",primary?"0":"1");LifeReminder.schedule(this,store);
+                if(!primary&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
+                note(primary?"已关闭本机提醒":"请关闭其他设备的提醒，避免重复");return;
+            }
+            boolean reset=item.equals("解除资料库关联");
+            show(new AlertDialog.Builder(this).setTitle(item+"？")
+                .setMessage(reset?"清除本机同步进度和待传队列，保留现有记录。重连会重新下载，可能产生冲突。":"保留记录和待传队列。已发出的请求可能完成，恢复需要重新输入配对串。要撤销访问权限请在管理端撤销设备。")
+                .setPositiveButton("确认",(x,j)->{watch(false);LifeSync.disconnect(store,reset);syncMessage="";LifeReminder.schedule(this,store);badge();})
+                .setNegativeButton("取消",null));
+        }));
+    }
+    private void bin(){
+        ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
+        try(Cursor c=store.read("bin")){
+            while(c.moveToNext()){
+                ids.add(c.getString(0));labels.add((c.getString(1).equals("conflict")?"冲突 · ":"删除 · ")+c.getString(2));
+            }
+        }
+        if(ids.isEmpty()){note("没有冲突或已删除记录");return;}
+        show(new AlertDialog.Builder(this).setTitle("冲突与回收站 · 最近 60 条").setItems(labels.toArray(new String[0]),(d,i)->{
+            String id=ids.get(i);String[] r=store.record("compare",id);if(r==null)return;
+            StringBuilder message=new StringBuilder();
+            for(int j:new int[]{0,7}){
+                message.append(j==0?"本机保留的副本\n":"\n\n当前内容\n");
+                if(r[j]==null){message.append("已删除");continue;}
+                message.append(r[j]).append("\n").append(r[j+2]).append(" ").append(r[j+3]).append(" ").append(r[j+4]);
+                if(!r[j+5].isEmpty())message.append("\n提醒 ").append(r[j+5]);
+                if("1".equals(r[j+6]))message.append(" · 已完成");
+                message.append("\n").append(r[j+1]);
+            }
+            show(new AlertDialog.Builder(this).setTitle("对比记录").setMessage(message)
+                .setPositiveButton("恢复为副本",(a,j)->{store.execute("recover",id);refresh();})
+                .setNeutralButton("清除副本",(a,j)->show(new AlertDialog.Builder(this).setTitle("永久清除本机副本？")
+                    .setNegativeButton("取消",null).setPositiveButton("清除",(x,y)->{store.execute("purge",id);badge();})))
+                .setNegativeButton("关闭",null));
+        }));
+    }
     private void options(){
-        show(new AlertDialog.Builder(this).setTitle("仅本机 · 生活资料").setItems(new String[]{"导出未加密备份","从备份恢复"},(d,i)->{
+        boolean locked=paired();
+        show(new AlertDialog.Builder(this).setTitle("本机备份 · 含私人正文").setItems(new String[]{locked?"导出加密备份":"导出未加密备份","恢复加密备份","恢复旧版明文备份"},(d,i)->{
             boolean export=i==0;
+            if(!export && !store.record("state")[0].isEmpty()){note("恢复前，请先暂停并解除资料库关联");return;}
             show(new AlertDialog.Builder(this).setTitle(export?"导出全部私人记录？":"用备份替换本机记录？")
-                .setMessage(export?"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"恢复会覆盖现有生活资料。请先另行备份，只选择自己的文件。")
+                .setMessage(export?locked?"备份用资料库恢复密钥加密，请离线保管密钥。":"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"恢复会覆盖现有生活资料。请先另行备份，只选择自己的文件。")
                 .setNegativeButton("取消",null).setPositiveButton("选文件",(dialog,w)->{
                     Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/octet-stream":"*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true);
                     if(export)intent.putExtra(Intent.EXTRA_TITLE,"EchoDot-"+LocalDate.now()+".edlife");
-                    try{startActivityForResult(intent,export?71:72);}catch(ActivityNotFoundException e){note("无法打开系统文件选择器");}
+                    try{startActivityForResult(intent,export?(locked?74:71):i==1?73:72);}catch(ActivityNotFoundException e){note("无法打开系统文件选择器");}
                 }));
         }));
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
-        if((req!=71 && req!=72)||code!=RESULT_OK||data==null||data.getData()==null||transferring)return;
+        if(req<71||req>74||code!=RESULT_OK||data==null||data.getData()==null||transferring)return;
+        if(req==73){
+            LinearLayout form=box(false);pad(form,20,8);
+            EditText recovery=field(form,"64 位恢复密钥","",64,false);
+            recovery.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            show(new AlertDialog.Builder(this).setTitle("解密本机备份").setView(form).setNegativeButton("取消",null)
+                .setPositiveButton("解密并恢复",(d,i)->{
+                    String key=recovery.getText().toString();recovery.setText("");
+                    if(!key.matches("[a-f0-9]{64}")){note("恢复密钥格式错误");return;}
+                    fileTransfer(req,data,new LifeWire(LifeWire.unhex(key)));
+                }));
+        }else fileTransfer(req,data,null);
+    }
+    private void fileTransfer(int req,Intent data,LifeWire recovery){
         transferring=true;
         AlertDialog busy=show(new AlertDialog.Builder(this).setMessage("正在处理本机资料…").setCancelable(false));
         Context app=getApplicationContext();
         new Thread(()->{
             boolean success=false;
             try(LifeStore local=new LifeStore(app)){
-                if(req==71){try(OutputStream out=app.getContentResolver().openOutputStream(data.getData(),"wt")){local.backup(out);}}
+                if(req==71||req==74){
+                    LifeWire lock=req==74?LifeSync.unlock(local.record("credential")[0]):null;
+                    try(OutputStream out=app.getContentResolver().openOutputStream(data.getData(),"wt")){local.backup(out,lock);}
+                }
                 else{
-                    try(InputStream in=app.getContentResolver().openInputStream(data.getData())){local.restore(in);}
+                    try(InputStream in=app.getContentResolver().openInputStream(data.getData())){local.restore(in,recovery);}
                     try{LifeReminder.schedule(app,local);}catch(RuntimeException ignored){}
                 }
                 success=true;
@@ -494,8 +654,8 @@ public class LifeActivity extends Activity {
             boolean ok=success;
             runOnUiThread(()->{
                 transferring=false;if(isDestroyed())return;busy.dismiss();
-                note(ok?req==71?"备份已导出":"已恢复":"操作失败，请检查文件和可用空间");
-                if(ok&&req==72)select(0);
+                note(ok?(req==71||req==74)?"备份已导出":"已恢复":"操作失败，请检查文件和可用空间");
+                if(ok&&(req==72||req==73))select(0);
             });
         },"local-backup").start();
     }

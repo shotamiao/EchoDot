@@ -1,0 +1,7 @@
+.local
+.env*
+node_modules
+admin.mjs
+README.md
+*.edlife*
+*.db*

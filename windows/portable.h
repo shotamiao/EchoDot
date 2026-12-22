@@ -48,5 +48,5 @@ static BOOL newer(const char *tag){
         while(len--)part[i]=part[i]*10+*tag++-'0';
         if(!i && *tag++!='.')return FALSE;
     }
-    return !*tag && (part[0]>0 || part[1]>7);
+    return !*tag && (part[0]>0 || part[1]>8);
 }

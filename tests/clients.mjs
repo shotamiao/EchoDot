@@ -274,6 +274,6 @@ test('Windows native tabs, settings, chart and opt-in per-field controls',()=>{
   execFileSync('gcc',['-std=c11','-Os','-municode','-DUNICODE','-D_UNICODE','-DECHODOT_PREVIEW',
     '-D_WIN32_WINNT=0x0A00','-finput-charset=UTF-8',join(base,'tests','windows-controls.c'),'controls.o',
     '-o','controls.exe','-lwinhttp','-lshell32','-lcrypt32','-ladvapi32','-lcomctl32','-lgdi32','-luser32',
-    '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm','-lcomdlg32'],opts);
+    '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm','-lcomdlg32','-lbcrypt'],opts);
   assert.equal(execFileSync(join(cwd,'controls.exe'),[],opts).trim(),'passed');
 });

@@ -1,6 +1,7 @@
 // SQLite is supplied by Windows. Load it only while editing or checking a due reminder.
 #include <shlobj.h>
 #include <stdlib.h>
+#include "life-wire.h"
 static struct {
     HMODULE module;
     void *db;
@@ -69,29 +70,43 @@ static BOOL lifeLocal(BOOL create){
     if(!create && GetFileAttributesW(path)==INVALID_FILE_ATTRIBUTES)return FALSE;
     return lifeOpen(path);
 }
-static BOOL lifeBackup(FILE *f){
-    void *q=lifeQuery("backup",0,NULL);
-    if(!q)return FALSE;
-    fputs("EchoDot-Life/1\n",f);
-    int state,count=0;
-    while((state=ls.step(q))==100){
+static BOOL lifeBackupLine(FILE *f,const Wire *wire,const char *id,int n,const char *row){
+    char *sealed=wire?wireCrypt(wire,n,id,row,TRUE):NULL;
+    BOOL ok=(!wire||sealed)&&fprintf(f,"%s\n",wire?sealed:row)>0;
+    free(sealed);return ok;
+}
+static BOOL lifeExport(FILE *f,const Wire *wire){
+    char id[40]="backup:";BYTE nonce[16];
+    if(wire){
+        if(BCryptGenRandom(NULL,nonce,16,BCRYPT_USE_SYSTEM_PREFERRED_RNG))return FALSE;
+        wireHex(id+7,nonce,16);fprintf(f,"EchoDot-Locked/1 %s\n",id+7);
+    }else fputs("EchoDot-Life/1\n",f);
+    void *q=lifeQuery("backup",0,NULL);if(!q)return FALSE;
+    char *row=malloc(65537);int state=0,count=0;
+    if(row)while((state=ls.step(q))==100){
+        int len=0;
         for(int i=0;i<10;i++){
             const char *s=ls.bytes(q,i);
-            if(!s){ls.finish(q);return FALSE;}
-            fputs(s,f);fputc(i==9?'\n':'\t',f);
+            if(!s||strlen(s)+len+1>=65536){state=0;break;}
+            if(i)row[len++]='\t';
+            strcpy(row+len,s);len+=(int)strlen(s);
         }
+        if(!state||!lifeBackupLine(f,wire,id,count,row))break;
         count++;
     }
     ls.finish(q);
-    return state==101 && fprintf(f,"END %d\n",count)>0 && !fflush(f) && !ferror(f);
+    if(row){SecureZeroMemory(row,65537);free(row);}
+    char end[32];snprintf(end,sizeof end,"END %d",count);
+    return state==101 && lifeBackupLine(f,wire,id,count,end) && !fflush(f) && !ferror(f);
 }
+static BOOL lifeBackup(FILE *f){return lifeExport(f,NULL);}
 static int lifeDigit(char c){
     if(c>='0' && c<='9')return c-'0';
     if(c>='A' && c<='F')return c-'A'+10;
     if(c>='a' && c<='f')return c-'a'+10;
     return -1;
 }
-static BOOL lifeDecode(char *p,WCHAR *out){
+static BOOL lifeDecode(char *p,WCHAR *out,const char *command){
     static const int limits[]={32,1,96,8192,10,5,5,32,1,16};
     const WCHAR *args[10];
     for(int i=0;i<10;i++){
@@ -108,18 +123,31 @@ static BOOL lifeDecode(char *p,WCHAR *out){
         if(!used)return FALSE;
         args[i]=out;out+=used;p=end+1;
     }
-    return lifeWrite("save",10,args);
+    return lifeWrite(command,10,args);
 }
-static BOOL lifeRestore(FILE *f){
+static BOOL lifeImport(FILE *f,const Wire *wire){
     char *line=malloc(65540);WCHAR *out=calloc(8500,sizeof(WCHAR));BOOL ok=FALSE;
-    if(!line || !out || !fgets(line,65540,f) || strcmp(line,"EchoDot-Life/1\n") || !lifeWrite("BEGIN IMMEDIATE",0,NULL))goto end;
+    char id[40]="backup:";char *sealed=wire?malloc(131132):NULL;
+    if(!line || !out || !fgets(line,65540,f))goto end;
+    if(wire){
+        if(!sealed||strncmp(line,"EchoDot-Locked/1 ",17)||strspn(line+17,"0123456789abcdef")!=32||strcmp(line+49,"\n"))goto end;
+        memcpy(id+7,line+17,32);
+    }else if(strcmp(line,"EchoDot-Life/1\n"))goto end;
+    if(!lifeWrite("BEGIN IMMEDIATE",0,NULL))goto end;
+    if(!lifeWrite("mute",0,NULL))goto rollback;
     const int order[]={3,5,4,0,1,2,6};
     for(int i=0;i<7;i++){
         char sql[50];snprintf(sql,sizeof sql,"DELETE FROM entries WHERE kind=%d",order[i]);
         if(!lifeWrite(sql,0,NULL))goto rollback;
     }
     int count=0;
-    while(fgets(line,65540,f)){
+    while(fgets(wire?sealed:line,wire?131132:65540,f)){
+        if(wire){
+            char *nl=strchr(sealed,'\n');if(!nl)goto rollback;
+            *nl=0;char *plain=wireCrypt(wire,count,id,sealed,FALSE);
+            if(!plain)goto rollback;
+            snprintf(line,65540,"%s\n",plain);SecureZeroMemory(plain,strlen(plain));free(plain);
+        }
         if(!strncmp(line,"END ",4)){
             char footer[40];snprintf(footer,sizeof footer,"END %d\n",count);
             if(!count || strcmp(line,footer) || fgetc(f)!=EOF || ferror(f))goto rollback;
@@ -127,18 +155,20 @@ static BOOL lifeRestore(FILE *f){
             if(!q)goto rollback;
             BOOL match=ls.step(q)==100 && _wtoi(ls.col(q,0))==count;
             ls.finish(q);
-            if(match && lifeWrite("COMMIT",0,NULL)){ok=TRUE;goto end;}
+            if(match && lifeWrite("unmute",0,NULL) && lifeWrite("COMMIT",0,NULL)){ok=TRUE;goto end;}
             goto rollback;
         }
-        if(!lifeDecode(line,out))goto rollback;
+        if(!lifeDecode(line,out,"save"))goto rollback;
         count++;
     }
 rollback:
     lifeWrite("ROLLBACK",0,NULL);
 end:
     if(out)SecureZeroMemory(out,8500*sizeof(WCHAR));
-    free(out);free(line);return ok;
+    if(line)SecureZeroMemory(line,65540);
+    free(sealed);free(out);free(line);return ok;
 }
+static BOOL lifeRestore(FILE *f){return lifeImport(f,NULL);}
 static WCHAR lifeDue[17];
 static void lifeClock(WCHAR *now,int delta){
     SYSTEMTIME t;GetLocalTime(&t);

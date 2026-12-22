@@ -47,58 +47,85 @@ final class LifeStore implements AutoCloseable {
     }
     String next(){try(Cursor c=read("next")){return c.moveToFirst()?c.getString(0):null;}}
     void change(String key,String id){db.execSQL(sql.get(key),new String[]{id});}
+    String[] record(String name,String... args){
+        try(Cursor c=read(name,args)){return c.moveToFirst()?fields(c):null;}
+    }
+    void execute(String name,String... r){db.execSQL(sql.get(name),r);}
+    void atomic(Runnable change){
+        db.beginTransaction();
+        try{change.run();db.setTransactionSuccessful();}finally{db.endTransaction();}
+    }
     void save(String[] r){
+        validate(r);execute("save",r);
+    }
+    private void validate(String[] r){
         if(r.length!=10)throw new IllegalArgumentException();
         for(String s:r)if(s.indexOf(0)>=0 || !StandardCharsets.UTF_8.newEncoder().canEncode(s))throw new IllegalArgumentException();
         if(r[2].length()>96 || r[3].length()>8192 || r[2].trim().isEmpty())throw new IllegalArgumentException();
-        db.execSQL(sql.get("save"),r);
+
     }
     // ED1 is a portable UTF-8 hex envelope. Never execute SQL from a backup.
-    void backup(OutputStream out)throws IOException{
+    void backup(OutputStream out)throws IOException{backup(out,null);}
+    private static String lockedLine(LifeWire wire,String file,int index,String text,boolean seal)throws IOException{
+        if(wire==null)return text;
+        try{return seal?wire.seal(index,"backup:"+file,text):wire.open(index,"backup:"+file,text);}
+        catch(Exception e){throw new IOException();}
+    }
+    void backup(OutputStream out,LifeWire wire)throws IOException{
         BufferedWriter w=new BufferedWriter(new OutputStreamWriter(out,StandardCharsets.US_ASCII));
-        w.write("EchoDot-Life/1\n");
+        String file=UUID.randomUUID().toString().replace("-","");
+        w.write(wire==null?"EchoDot-Life/1\n":"EchoDot-Locked/1 "+file+"\n");
         int n=0;
         try(Cursor c=read("backup")){
             while(c.moveToNext()){
-                w.write(String.join("\t",fields(c)));w.write('\n');n++;
+                w.write(lockedLine(wire,file,n,String.join("\t",fields(c)),true));w.write('\n');n++;
             }
         }
-        w.write("END "+n+"\n");w.flush();
+        w.write(lockedLine(wire,file,n,"END "+n,true)+"\n");w.flush();
     }
     private static String line(Reader r)throws IOException{
         StringBuilder b=new StringBuilder();int ch;
         while((ch=r.read())!=-1){
             if(ch=='\n')return b.toString();
-            if(ch>127 || b.length()>=65536)throw new IOException();
+            if(ch>127 || b.length()>=131128)throw new IOException();
             if(ch!='\r')b.append((char)ch);
         }
         throw new EOFException();
     }
-    void restore(InputStream stream)throws IOException{
+    void receive(String line)throws IOException{
+        if(line.length()==64){
+            String id=new String(LifeWire.unhex(line),StandardCharsets.US_ASCII);
+            if(!id.matches("[0-9a-f]{32}"))throw new IOException();
+            execute("receiveDelete",id);return;
+        }
+        String[] a=unpack(line);validate(a);execute("receive",a);
+    }
+    static String[] unpack(String s)throws IOException{
+        String[] parts=s.split("\\t",-1);
+        if(parts.length!=10)throw new IOException();
+        for(int i=0;i<parts.length;i++)parts[i]=StandardCharsets.UTF_8.newDecoder().decode(
+            ByteBuffer.wrap(LifeWire.unhex(parts[i]))).toString();
+        return parts;
+    }
+    void restore(InputStream stream)throws IOException{restore(stream,null);}
+    void restore(InputStream stream,LifeWire wire)throws IOException{
+        if(!record("state")[0].isEmpty())throw new IOException();
         BufferedReader r=new BufferedReader(new InputStreamReader(stream,StandardCharsets.US_ASCII));
-        if(!line(r).equals("EchoDot-Life/1"))throw new IOException();
+        String header=line(r);
+        if(wire==null?!header.equals("EchoDot-Life/1"):!header.matches("EchoDot-Locked/1 [a-f0-9]{32}"))throw new IOException();
+        String file=wire==null?"":header.substring(header.lastIndexOf(' ')+1);
         db.beginTransaction();
         try{
+            execute("mute");
             for(int i:new int[]{3,5,4,0,1,2,6})db.execSQL("DELETE FROM entries WHERE kind="+i);
             int n=0;
             for(;;){
-                String s=line(r);
+                String s=lockedLine(wire,file,n,line(r),false);
                 if(n>0 && s.equals("END "+n) && r.read()==-1)break;
-                String[] parts=s.split("\t",-1);
-                if(parts.length!=10)throw new IOException();
-                for(int j=0;j<10;j++){
-                    String h=parts[j];if(h.length()%2!=0)throw new IOException();
-                    byte[] b=new byte[h.length()/2];
-                    for(int i=0;i<b.length;i++){
-                        int a=Character.digit(h.charAt(i*2),16),d=Character.digit(h.charAt(i*2+1),16);
-                        if(a<0 || d<0)throw new IOException();
-                        b[i]=(byte)(a*16+d);
-                    }
-                    parts[j]=StandardCharsets.UTF_8.newDecoder().decode(ByteBuffer.wrap(b)).toString();
-                }
-                save(parts);n++;
+                save(unpack(s));n++;
             }
             try(Cursor c=read("count")){if(!c.moveToFirst() || c.getInt(0)!=n)throw new IOException();}
+            execute("unmute");
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}
     }

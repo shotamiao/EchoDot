@@ -1,12 +1,12 @@
-# 在 Windows 上构建 EchoDot v0.7
+# 在 Windows 上构建 EchoDot v0.8
 
-项目版本记录在 `VERSION`。Android 显示版本为 `0.7`，构建号为 `11`。Windows 文件版本为 `0.7.0.0`。Node.js 包版本为 `0.7.0`。接口仍使用 `/v1/`。
+项目版本记录在 `VERSION`。Android 显示版本为 `0.8`，构建号为 `12`。Windows 文件版本为 `0.8.0.0`。Node.js 包版本为 `0.8.0`。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/sync`，不放入公开站点。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
 
 ## 仅构建新版原生客户端
 
-以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/v0.7/`。普通构建也包含同一套界面。
+以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/v0.8/`。普通构建也包含同一套界面。
 
 ```powershell
 & { .\windows\build.ps1 -Glass }
@@ -15,6 +15,17 @@ node --test tests/tools-v06.mjs tests/privacy-v05.mjs tests/client-history.mjs t
 ```
 
 联机前的检查、统计口径和可选权限见 [原生客户端指南](CLIENTS.md)。使用 Windows 10 1607 及以上或 Windows 11 x64。界面使用系统 GDI+ 和原生控件，Android 使用原生 View 和 Canvas。
+
+## 生活同步离线检查
+
+在根目录运行以下命令。最后一项使用 Python 的 lupa.lua51 在内存中执行同步服务的 Lua 脚本，无需数据库凭据。
+
+```powershell
+node --test tests/life-service.test.mjs
+python -B tests/life_sql.py
+python -B tests/sync_v08.py
+python -B tests/life_exchange.py
+```
 
 ## 独立安装的版本包
 
@@ -25,7 +36,7 @@ node preview/build.mjs --live --fleet
 node preview/package.mjs
 ```
 
-生成 `release/v0.7/`、`release/EchoDot-v0.7.zip` 及独立服务包 `release/EchoDot-v0.7-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
+生成 `release/v0.8/`、`release/EchoDot-v0.8.zip` 及独立服务包 `release/EchoDot-v0.8-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
 
 下文的普通构建使用原始程序标识和配置位置。若本机已有旧版配置，普通 Windows 构建会沿用原配置。
 

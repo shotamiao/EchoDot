@@ -464,7 +464,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
         selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
         label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
-        Button project=button("project","EchoDot v0.7   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.8   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -873,7 +873,7 @@ public final class MainActivity extends Activity {
             return;
         }
         String found=Updater.prefs(this).getString("found","");
-        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.7");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.8");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);

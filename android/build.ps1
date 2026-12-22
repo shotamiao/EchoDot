@@ -35,7 +35,7 @@ Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resourc
 $manifest = 'android\AndroidManifest.xml'
 if ($Preview) {
     $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
-    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update','me.echodot.presence.preview.update').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.7"')
+    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update','me.echodot.presence.preview.update').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.8"')
     $manifest = "$out\AndroidManifest.xml"
     [IO.File]::WriteAllText($manifest, $xml)
 }

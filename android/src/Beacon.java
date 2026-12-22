@@ -128,7 +128,7 @@ public final class Beacon {
             c.setUseCaches(false);
             c.setRequestMethod("POST");
             c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("User-Agent", "EchoDot/0.7");
+            c.setRequestProperty("User-Agent", "EchoDot/0.8");
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
             c.setRequestProperty("X-EchoDot-Details",reading==null?"v4":reading.details(active));
             if (active && reading!=null) {

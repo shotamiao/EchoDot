@@ -16,7 +16,7 @@ final class PeerReader {
             c.setConnectTimeout(5500);c.setReadTimeout(5500);
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);
             c.setRequestProperty("Authorization","Bearer "+key);
-            c.setRequestProperty("User-Agent","EchoDot/0.7");
+            c.setRequestProperty("User-Agent","EchoDot/0.8");
             int code=c.getResponseCode();
             if(code==401)return "互联密钥无效";
             if(code==404)return "服务端尚未开启 v0.5 设备互联";

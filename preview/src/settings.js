@@ -265,7 +265,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   }
   function sync() {
     rules.update(value);
-    document.title = value.name + '的状态 · EchoDot v0.7 多设备预览';
+    document.title = value.name + '的状态 · EchoDot v0.8 多设备预览';
     document.querySelector('h1').textContent = value.name;
     $('bio').textContent = value.bio;
     $('bio').hidden = !value.bio;

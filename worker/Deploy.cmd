@@ -1,7 +1,7 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-echo EchoDot v0.7 - Developer shotamiao - https://github.com/shotamiao/EchoDot
+echo EchoDot v0.8 - Developer shotamiao - https://github.com/shotamiao/EchoDot
 echo Continue only to publish the Worker and its device secrets to your Cloudflare account.
 choice /C YN /M "Proceed with deployment"
 if not "%errorlevel%"=="1" exit /b 0

@@ -590,7 +590,7 @@ static void settingsPage(void){
     line(482,290,852,290,ui.rule,1);
     button(ID_CLEAR,ui.quiet,ui.warning,14,0);
     drawPortrait(482,414,30,FALSE);
-    heading(L"EchoDot v0.7",522,411,245);
+    heading(L"EchoDot v0.8",522,411,245);
     button(ID_PROJECT,0,ui.accent,14,0);
     line(482,507,852,507,ui.rule,1);
     button(ID_HIDE,ui.quiet,ui.accent,14,0);

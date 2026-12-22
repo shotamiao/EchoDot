@@ -209,8 +209,9 @@ static void lifeList(void){
     EnableWindow(GetDlgItem(lp->h,L_UP),find || lp->parent[0]);
     lifeForm(NULL,FALSE);
 }
+#include "life-sync.h"
 static void lifeSaved(const WCHAR *msg){
-    lifeNext();lp->offset=0;lifeList();lifeText(L_INFO,msg);
+    lifeNext();lp->offset=0;lifeList();lifeText(L_INFO,msg);lifeQueue(1800);lifeBadge();
 }
 static void lifeSave(void){
     WCHAR titleText[97],body[16385],date[11],start[6],end[6],alarm[17],kind[4],id[33];
@@ -250,7 +251,7 @@ static void lifeSave(void){
         lifeForm(id,FALSE);
         lifeSend(L_BODY,EM_SETSEL,first,last);
         lifeSend(L_BODY,EM_SCROLLCARET,0,0);
-        lifeText(L_INFO,L"已保存在本机");
+        lifeText(L_INFO,L"已保存在本机");lifeQueue(1800);lifeBadge();
     }
     else{
         lifeDetails(TRUE);
@@ -258,7 +259,9 @@ static void lifeSave(void){
     }
 }
 static void lifeTransfer(BOOL output){
-    if((!output && !lifeLeave()) || !lifeConfirm(output?L"备份包含全部私人正文，文件未加密。仅保存至可信的本机文件夹。继续？":
+    if(!output&&hasVault()){MessageBoxW(lp->h,L"恢复备份前，请先暂停同步并解除资料库关联。",L"本机备份",MB_ICONINFORMATION);return;}
+    BOOL encrypted=output&&hasAccess();
+    if((!output && !lifeLeave()) || !lifeConfirm(output?encrypted?L"用资料库恢复密钥加密备份。请离线保管恢复密钥。继续？":L"备份包含全部私人正文，文件未加密。仅保存至可信的本机文件夹。继续？":
         L"恢复将替换全部生活资料。请先备份当前记录，只使用可信文件。继续？"))return;
     WCHAR path[MAX_PATH]=L"";
     if(output)wcscpy(path,L"EchoDot.edlife");
@@ -267,11 +270,20 @@ static void lifeTransfer(BOOL output){
     of.Flags=OFN_NOCHANGEDIR|OFN_DONTADDTORECENT|OFN_PATHMUSTEXIST|(output?OFN_OVERWRITEPROMPT:OFN_FILEMUSTEXIST);
     if(!(output?GetSaveFileNameW(&of):GetOpenFileNameW(&of)))return;
     if(wcslen(path)<8 || _wcsicmp(path+wcslen(path)-7,L".edlife")){lifeText(L_INFO,L"请选择 .edlife 备份文件");return;}
+    Wire wire={0};
+    if(encrypted&&!lifeUnlock(&wire)){lifeText(L_INFO,L"无法读取配对密钥");return;}
     FILE *f=_wfopen(path,output?L"wb":L"rb");
-    BOOL ok=f && (output?lifeBackup(f):lifeRestore(f));
+    if(f&&!output){
+        char head[60];encrypted=fgets(head,sizeof head,f)&&!strncmp(head,"EchoDot-Locked/1 ",17);rewind(f);
+        if(encrypted&&DialogBoxParamW(instance,MAKEINTRESOURCEW(267),lp->h,recoveryDialog,(LPARAM)&wire)!=1){
+            SecureZeroMemory(&wire,sizeof wire);fclose(f);return;
+        }
+    }
+    BOOL ok=f && (output?(encrypted?lifeExport(f,&wire):lifeBackup(f)):(encrypted?lifeImport(f,&wire):lifeRestore(f)));
+    SecureZeroMemory(&wire,sizeof wire);
     if(f && fclose(f))ok=FALSE;
     if(!ok)lifeText(L_INFO,L"失败，请检查文件和空间");
-    else if(output)lifeText(L_INFO,L"已导出未加密备份");
+    else if(output)lifeText(L_INFO,encrypted?L"已导出加密备份":L"已导出未加密备份");
     else{
         lp->parent[0]=lp->query[0]=0;lifeText(L_SEARCH,L"");lifeSaved(L"已从备份恢复本机生活资料。");
     }
@@ -374,7 +386,7 @@ static BOOL lifePaint(DRAWITEMSTRUCT *d){
         }
     }else{
         WCHAR s[80];GetWindowTextW(d->hwndItem,s,80);
-        BOOL nav=id>=LIFE_NAV&&id<LIFE_FILES,rail=nav||id==L_ADD||id==LIFE_FILES;
+        BOOL nav=id>=LIFE_NAV&&id<LIFE_FILES,rail=nav||id==L_ADD||id==LIFE_FILES||id==258;
         BOOL middle=id==L_LEFT||id==L_RIGHT||id==L_UP||id==L_OPEN||id==L_PREV||id==L_NEXT;
         BOOL on=nav&&id-LIFE_NAV==lp->tab,primary=id==L_SAVE||id==L_ADD;
         BOOL hover=lp->hover==id;
@@ -452,9 +464,11 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
             lifeSend(ids[i],EM_SETLIMITTEXT,limits[i],0);
             if(i>=3)lifeSend(ids[i],EM_SETCUEBANNER,TRUE,(LPARAM)hints[i]);
         }
-        lifeList();SetFocus(GetDlgItem(h,L_BODY));return FALSE;
+        lifeList();syncNote=NULL;syncAgain=FALSE;syncRounds=0;lifeBadge();lifeQueue(650);SetFocus(GetDlgItem(h,L_BODY));return FALSE;
     }
     if(!lp)return FALSE;
+    if(msg==WM_TIMER&&w==LIFE_PUSH){KillTimer(h,LIFE_PUSH);syncStart();return TRUE;}
+    if(msg==WM_ACTIVATE && LOWORD(w)!=WA_INACTIVE && syncAgain)lifeQueue(500);
     if(msg==WM_ERASEBKGND){lifeBackground((HDC)w);return TRUE;}
     if(msg==WM_CTLCOLORDLG)return (INT_PTR)lp->paper;
     if(msg==WM_CTLCOLORSTATIC || msg==WM_CTLCOLOREDIT || msg==WM_CTLCOLORLISTBOX){
@@ -466,6 +480,8 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     }
     if(msg==WM_DRAWITEM)return lifePaint((DRAWITEMSTRUCT*)l);
     if(msg==WM_DESTROY){
+        if(flight)flight->ignore=TRUE;
+        KillTimer(h,LIFE_PUSH);
         DeleteObject(lp->rail);DeleteObject(lp->bold);DeleteObject(lp->normal);DeleteObject(lp->large);
         DeleteObject(lp->small);DeleteObject(lp->content);
         DeleteObject(lp->heading);DeleteObject(lp->paper);DeleteObject(lp->field);
@@ -477,6 +493,7 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(id>=LIFE_NAV && id<LIFE_FILES){
         lifeSend(L_TAB,CB_SETCURSEL,id-LIFE_NAV,0);id=L_TAB;action=CBN_SELCHANGE;
     }
+    if(id==258){lifeSyncMenu();return TRUE;}
     if(id==254){
         INITCOMMONCONTROLSEX init={sizeof init,ICC_DATE_CLASSES};
         InitCommonControlsEx(&init);DialogBoxParamW(instance,MAKEINTRESOURCEW(256),h,lifeCalendar,0);
@@ -554,7 +571,7 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
         return TRUE;
     default:return FALSE;
     }
-    lp->offset=0;lifeList();return TRUE;
+    lp->offset=0;lifeList();if(syncAgain)lifeQueue(600);return TRUE;
 }
 static void openLife(void){
     if(!lifeLocal(TRUE)){MessageBoxW(window,L"无法打开本机资料，请检查系统 SQLite 组件及目录权限。",L"生活空间",MB_ICONERROR);return;}
