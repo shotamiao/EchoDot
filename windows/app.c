@@ -1,6 +1,6 @@
 #define COBJMACROS
 #include "device.h"
-#include "foreground.h"
+#include "policy.h"
 #include <wtsapi32.h>
 #include <shellapi.h>
 #include <commctrl.h>
@@ -12,14 +12,14 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.4  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.5  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window;
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;
 static BOOL busy, pausing, exiting, hasIcon, background;
-static BOOL locked, sessionEvents, pending;
+static BOOL locked, sessionEvents, pending,hiddenAck;
 static int displayState=-1,lockState=-1;
 static volatile LONG privacyVersion;
 static HPOWERNOTIFY displayListener;
@@ -40,9 +40,12 @@ static int currentLock(void) {
 }
 static HINSTANCE instance;
 
-typedef struct { Device copy; BOOL online; Reading reading; int display,lock; LONG version; } Request;
+static Policy policy={.mode=1};
+typedef struct { Device copy; Policy prefs; BOOL online,hidden,alreadyHidden,skipped; Reading reading; int display,lock; LONG version; } Request;
 static Request request;
 #include "monitor.h"
+#include "peers.h"
+#include "policy-dialog.h"
 #include "layout.h"
 
 static void status(const WCHAR *state, const WCHAR *info) {
@@ -69,22 +72,35 @@ static void controls(void) {
 
 static DWORD WINAPI sendThread(void *param) {
     Request *r = param;
-    WCHAR label[49]={0};
-    r->reading=sampleReading(r->online && r->copy.sharePower,r->online && r->copy.shareHeadset,
-        r->online?r->copy.fields:0,r->display,r->lock);
-    // Hardware reads can take time. Recheck the session and invalidate
-    // the entire sample if any permission changed while it was collected.
-    if(r->online && (r->copy.shareApp || (r->copy.fields&SHOW_LOCK))) {
+    WCHAR label[49]={0},id[261]={0};
+    Policy *p=&r->prefs;
+    r->hidden=r->online && (p->mode==3 || p->until>time(NULL));
+    BOOL active=r->online && !r->hidden;
+    DWORD need=r->copy.fields | (p->peers?AUDIO_FIELDS:0) | (p->minutes?SHOW_IDLE:0);
+    r->reading=sampleReading(active && (p->peers || r->copy.sharePower),
+        active && (p->peers || r->copy.shareHeadset),active?need:0,r->display,r->lock);
+    if(active && (r->copy.shareApp || (r->copy.fields&SHOW_LOCK))){
         int latest=currentLock();
-        if(latest>=0) r->reading.locked=latest;
-        if(r->copy.shareApp && r->display!=0 && r->reading.locked==0)foregroundApp(label);
+        if(latest>=0)r->reading.locked=latest;
+        if(r->copy.shareApp && r->display!=0 && r->reading.locked==0){
+            foregroundApp(label,id);
+            r->hidden=policyDecide(label,id,p->mode,p->rules);
+        }
     }
+    if(r->hidden)r->copy.fields=0;
+    r->reading.away=active && !r->hidden && awayAfter(p->minutes,r->reading.idle);
+    r->reading.peer=active && !r->hidden && p->peers;
+    if(r->hidden || r->reading.away)label[0]=0;
+    SecureZeroMemory(id,sizeof(id));
+    SecureZeroMemory(p,sizeof(*p));
     DWORD code = 0;
-    if(!r->online || r->version==InterlockedCompareExchange(&privacyVersion,0,0))
-        code=postReading(&r->copy,r->online,label,&r->reading);
+    r->skipped=r->hidden && r->alreadyHidden;
+    if(r->skipped)code=204;
+    else if(!r->online || r->version==InterlockedCompareExchange(&privacyVersion,0,0))
+        code=postReading(&r->copy,r->online && !r->hidden,label,&r->reading);
     if (label[0] && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0))
         code=postReading(&r->copy,TRUE,NULL,&r->reading);
-    if (r->online && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0) &&
+    if (r->online && !r->hidden && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0) &&
         (r->copy.sharePower || r->copy.shareHeadset || r->copy.fields)) {
         r->reading=sampleReading(FALSE,FALSE,0,-1,-1);
         code=postLabel(&r->copy,TRUE,NULL);
@@ -98,9 +114,16 @@ static DWORD WINAPI sendThread(void *param) {
 static void sendSignal(BOOL online) {
     if (busy) { if (online) pending=TRUE; return; }
     pending=FALSE;
+    // Once offline is acknowledged, global invisibility needs no further sampling.
+    if(online && hiddenAck && (policy.mode==3 || policy.until>time(NULL))){
+        status(L"已隐身",L"保持离线，未分享应用或电量。");return;
+    }
+    request.alreadyHidden=hiddenAck;
+    request.skipped=request.hidden=FALSE;
     busy = TRUE;
     request.version=InterlockedCompareExchange(&privacyVersion,0,0);
     request.copy = device;
+    request.prefs=policy;
     request.display=displayState;
     request.lock=lockState;
     if(online && (device.fields&SHOW_LOCK || device.shareApp)) {
@@ -118,6 +141,7 @@ static void sendSignal(BOOL online) {
 }
 
 static void start(void) {
+    hiddenAck=FALSE;
     controls();
     status(L"正在连接",L"等待网站确认…");
     SetTimer(window,REFRESH,60000,NULL);
@@ -183,7 +207,8 @@ static void toggle(void) {
 
 static void handleResponse(DWORD code, BOOL online) {
     busy = FALSE;
-    if(code==204)saveSuccess(TRUE);
+    hiddenAck=online && request.hidden && code==204;
+    if(code==204 && !request.skipped)saveSuccess(TRUE);
     if (pausing) {
         if (online) { sendSignal(FALSE); return; }
         if (exiting) { DestroyWindow(window); return; }
@@ -200,7 +225,8 @@ static void handleResponse(DWORD code, BOOL online) {
         wsprintfW(line,L"上次同步  %02u:%02u:%02u  ·  %s",t.wHour,t.wMinute,t.wSecond,
             device.shareApp && !locked ? L"应用分享已开启" :
             device.sharePower || device.shareHeadset || device.fields ? L"设备状态已同步" : L"仅分享在线状态");
-        status(L"电脑在线",line);
+        if(request.hidden)status(L"已隐身",L"已发送离线通知，未分享应用或电量。");
+        else status(request.reading.away?L"暂离":L"电脑在线",line);
     } else if (code == 401) status(L"密钥有误",L"请暂停后检查本机密钥。");
     else if (code == 0) status(L"暂未连通",L"请检查网络和地址，一分钟后重试。");
     else {
@@ -232,6 +258,7 @@ static void openSettings(void) {
 }
 
 static void updateChecks(void){
+    CheckDlgButton(window,ID_ALLOW_PEER,policy.peers?BST_CHECKED:BST_UNCHECKED);
     CheckDlgButton(window,ID_SHARE,device.shareApp?BST_CHECKED:BST_UNCHECKED);
     CheckDlgButton(window,ID_POWER,device.sharePower?BST_CHECKED:BST_UNCHECKED);
     CheckDlgButton(window,ID_HEADSET,device.shareHeadset?BST_CHECKED:BST_UNCHECKED);
@@ -254,7 +281,7 @@ static void changeSharing(int id){
     BOOL on=IsDlgButtonChecked(window,id)==BST_CHECKED;
     if(id==ID_SHARE){
         if(on && !device.shareApp && MessageBoxW(window,
-            L"访客将看到解锁时的当前应用名，例如“微信”或“Google Chrome”。\n不上传标题、网址、文件名或聊天内容。",L"公开应用名",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK){
+            L"解锁时按本机规则分享应用。默认仅显示已识别的类别，可改为原名或白名单。\n不上传标题、网址、文件名或聊天内容。",L"公开应用名",MB_OKCANCEL|MB_ICONINFORMATION)!=IDOK){
             updateChecks();return;
         }
         device.shareApp=on;
@@ -290,6 +317,11 @@ static void clearHistory(void){
     chooseDay(0);
 }
 static void changePage(int page){
+    if(view.page==3 && page!=3)clearPeers();
+    if(page==3 && view.page!=3){
+        WCHAR url[310];GetDlgItemTextW(window,ID_HOST,url,310);
+        SetDlgItemTextW(window,ID_PEER_HOST,url);
+    }
     layout(page,TRUE);
     localRefresh(IsWindowVisible(window),FALSE);
 }
@@ -310,7 +342,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         HICON icon = LoadIconW(instance,MAKEINTRESOURCEW(ID_ICON));
         SendMessageW(h, WM_SETICON,ICON_SMALL,(LPARAM)icon);
         SendMessageW(h, WM_SETICON,ICON_BIG,(LPARAM)icon);
-        loadLocal();
+        loadLocal();loadPolicy();
+        SendDlgItemMessageW(h,ID_PEER_HOST,EM_SETLIMITTEXT,300,0);
+        SendDlgItemMessageW(h,ID_PEER_KEY,EM_SETLIMITTEXT,45,0);
         SendDlgItemMessageW(h,ID_HOST,EM_SETLIMITTEXT,300,0);
         SendDlgItemMessageW(h,ID_KEY,EM_SETLIMITTEXT,70,0);
         tray.cbSize = sizeof(tray);
@@ -341,8 +375,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     }
     case WM_PAINT: {
         PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);
-        if(view.page==2){
-            for(int i=ID_HOST;i<=ID_KEY;i++){
+        if(view.page==2 || view.page==3){
+            int first=view.page==2?ID_HOST:ID_PEER_HOST;
+            for(int i=first;i<=first+1;i++){
                 Box b=ui.items[i];
                 ExcludeClipRect(dc,px(b.x),px(b.y),px(b.x)+px(b.w),px(b.y)+px(b.h));
             }
@@ -354,7 +389,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     case WM_ERASEBKGND:return TRUE;
     case WM_PRINTCLIENT:renderTo((HDC)w,0,0,ui.width,ui.height);return TRUE;
     case WM_CTLCOLOREDIT:case WM_CTLCOLORSTATIC:
-        if(l && ((HWND)l==GetDlgItem(h,ID_HOST) || (HWND)l==GetDlgItem(h,ID_KEY))){
+        if(l && editField(GetDlgCtrlID((HWND)l))){
             SetTextColor((HDC)w,rgb(ui.ink));SetBkColor((HDC)w,rgb(ui.field));
             return (INT_PTR)ui.fieldBrush;
         }
@@ -363,12 +398,30 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
         if(ui.ready)appearance();
         return FALSE;
+    case PEER_RESULT:receivePeers((DWORD)w,(PeerJob*)l);repaint();return TRUE;
     case LOCAL_RESULT:finishAccessory();repaint();return TRUE;
     case WM_COMMAND: {
         int id=LOWORD(w);
         if(id>=ID_UPTIME && id<=ID_LAST_SYNC){changeSharing(id);return TRUE;}
         switch(id){
         case ID_HOME:case ID_PUBLIC:case ID_CONFIG:changePage(id-ID_HOME);break;
+        case ID_PEERS:changePage(3);break;
+        case ID_SMART:
+            if(!pausing && !exiting && DialogBoxW(instance,MAKEINTRESOURCEW(ID_POLICY_DIALOG),h,policyDialog)==IDOK){
+                applySharing();repaint();
+            }
+            break;
+        case ID_ALLOW_PEER:{
+            Policy p=policy;p.peers=IsDlgButtonChecked(h,id)==BST_CHECKED;
+            if(!pausing && !exiting && (!p.peers || MessageBoxW(h,
+                L"随网站心跳发送电量、供电、耳机电量和已开启的暂离状态。持有互联密钥的人可以读取这些数据。请仅连接自己的服务。",
+                L"启用私有互联",MB_OKCANCEL|MB_ICONINFORMATION)==IDOK) && savePolicy(&p))applySharing();
+            updateChecks();repaint();break;
+        }
+        case ID_READ_PEER:readPeers();repaint();break;
+        case ID_LOCK_PEER:clearPeers();repaint();break;
+        case ID_PREV_PEER:if(snapshot.page>0)snapshot.page--;repaint();break;
+        case ID_NEXT_PEER:if((snapshot.page+1)*5<snapshot.count)snapshot.page++;repaint();break;
         case ID_CONNECT:changePage(2);break;
         case ID_THEME:
             view.theme=(view.theme+1)%3;
@@ -383,8 +436,10 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         case ID_REREAD:localRefresh(TRUE,TRUE);repaint();break;
         case ID_SHARE:case ID_POWER:case ID_HEADSET:changeSharing(id);break;
         case ID_UNSHARE:
-            if(!pausing && !exiting && MessageBoxW(h,L"关闭本机全部可选分享？\n保留基础在线状态和最近 24 小时的在线记录。",
+            if(!pausing && !exiting && MessageBoxW(h,L"关闭本机全部可选分享及私有互联读数？\n保留基础在线状态和最近 24 小时的在线记录。",
                 L"关闭分享",MB_OKCANCEL|MB_ICONQUESTION)==IDOK){
+                Policy p=policy;p.minutes=0;p.peers=FALSE;
+                if(!savePolicy(&p))break;
                 device.fields=0;device.shareApp=device.sharePower=device.shareHeadset=FALSE;applySharing();
             }
             break;
@@ -421,6 +476,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT ||
             w==WTS_CONSOLE_CONNECT || w==WTS_REMOTE_CONNECT) {
             locked=w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT;
+            if(locked){clearPeers();repaint();}
             lockState=(w==WTS_SESSION_LOCK || w==WTS_SESSION_UNLOCK)?(w==WTS_SESSION_LOCK):currentLock();
             if (device.enabled && (device.shareApp || (device.fields&SHOW_LOCK)) && !pausing && !exiting) {
                 InterlockedIncrement(&privacyVersion);
@@ -429,15 +485,17 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         }
         return TRUE;
     case WM_TIMER:
+        if(w==PEER_TIMEOUT){clearPeers();peerNote=L"快照已过期，请重新读取。";repaint();return TRUE;}
         if(w==LOCAL_TICK){
             BOOL shown=IsWindowVisible(h) && !IsIconic(h);
             localRefresh(shown,FALSE);
             if(shown && view.page==0)chooseDay(view.age);
+            if(shown && view.page==1 && policy.until>0 && policy.until<=time(NULL)){policy.until=0;repaint();}
             return TRUE;
         }
         if (w == POWER_CHANGED) {
             KillTimer(h,POWER_CHANGED);
-            if (device.enabled && (device.sharePower || (device.fields&(POWER_FIELDS|SHOW_SCREEN))) && !pausing && !exiting) sendSignal(TRUE);
+            if (device.enabled && (policy.peers || device.sharePower || (device.fields&(POWER_FIELDS|SHOW_SCREEN))) && !pausing && !exiting) sendSignal(TRUE);
         }
         if (w == AFTER_HIDE) {
             KillTimer(h,AFTER_HIDE);
@@ -447,6 +505,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         if (w == EXIT_LIMIT) DestroyWindow(h);
         return TRUE;
     case WM_SHOWWINDOW:
+        if(!w)clearPeers();
         if(ui.ready && !exiting){
             localRefresh((BOOL)w,(BOOL)w);
             if(w)repaint();else releaseBuffer();
@@ -456,7 +515,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return FALSE;
     case WM_POWERBROADCAST:
         if(w==PBT_APMSUSPEND){
-            view.asleep=TRUE;
+            clearPeers();repaint();view.asleep=TRUE;
             KillTimer(h,LOCAL_TICK);
             if(view.record)observeLocal(-1,TRUE);
         }
@@ -480,7 +539,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             }
         }
         if (w == PBT_APMRESUMEAUTOMATIC && device.enabled && !pausing) sendSignal(TRUE);
-        if (w==PBT_APMPOWERSTATUSCHANGE && device.enabled && (device.sharePower || (device.fields&POWER_FIELDS)) && !pausing)
+        if (w==PBT_APMPOWERSTATUSCHANGE && device.enabled && (policy.peers || device.sharePower || (device.fields&POWER_FIELDS)) && !pausing)
             SetTimer(h,POWER_CHANGED,2500,NULL);
         return FALSE;
     case WM_SYSCOMMAND:

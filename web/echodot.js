@@ -1,4 +1,4 @@
-// EchoDot v0.4 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot
+// EchoDot v0.5 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot
 // <echodot-status endpoint="https://status.example.com" credit></echodot-status>
 (() => {
   if (customElements.get('echodot-status')) return;
@@ -15,7 +15,7 @@
         '[data-state=unknown] i{background:transparent;box-shadow:inset 0 0 0 1.5px currentColor;opacity:.65}' +
         'small{font-size:.85em;opacity:.75}small:empty{display:none}</style>' +
         '<span role="status" aria-live="polite"><i aria-hidden="true"></i><bdi></bdi><small></small></span>' +
-        '<a target="_blank" rel="noopener noreferrer" href="https://github.com/shotamiao/EchoDot" title="EchoDot v0.4 · 开发者 shotamiao · GitHub 项目">EchoDot ↗</a>';
+        '<a target="_blank" rel="noopener noreferrer" href="https://github.com/shotamiao/EchoDot" title="EchoDot v0.5 · 开发者 shotamiao · GitHub 项目">EchoDot ↗</a>';
       this.panel = this.shadowRoot.querySelector('span');
       this.visibility = () => this.refresh();
     }

@@ -31,16 +31,17 @@ public final class Pulse extends Service {
     private final Foreground foreground = new Foreground();
     private DevicePower power;
     private final Runnable changedPower=() -> { if (active && sharingPower()) requestUpdate(); };
+    private boolean peers(){return prefs.getBoolean("peerPower",false);}
     private boolean needsBattery() {
-        return prefs.getBoolean("power",false) || (DevicePower.fields(prefs)&Beacon.POWER)!=0;
+        return peers() || prefs.getBoolean("power",false) || (DevicePower.fields(prefs)&Beacon.POWER)!=0;
     }
     private boolean needsAudio() {
-        return (prefs.getBoolean("headset",false) || (DevicePower.fields(prefs)&Beacon.AUDIO)!=0)
+        return (peers() || prefs.getBoolean("headset",false) || (DevicePower.fields(prefs)&Beacon.AUDIO)!=0)
             && DevicePower.allowed(this);
     }
     private boolean sharingPower() { return needsBattery() || needsAudio(); }
     private boolean sharingDisplay() {
-        return (DevicePower.fields(prefs)&(Beacon.SCREEN|Beacon.LOCK))!=0;
+        return prefs.getInt("away",0)>0 || (DevicePower.fields(prefs)&(Beacon.SCREEN|Beacon.LOCK))!=0;
     }
     private void powerEvent() {
         if (!active || !sharingPower()) return;
@@ -53,6 +54,20 @@ public final class Pulse extends Service {
         if (active && (sharingDisplay() || ((prefs.getBoolean("share",false) || sharingPower()) && Foreground.unlocked(this))))requestUpdate();
     };
     private volatile int generation;
+    private long darkSince=-1;
+    private final Runnable restore=()->{if(active && !stopping)requestUpdate();};
+    private final Runnable checkAway=()->{if(active)requestUpdate();};
+    private boolean isAway(){
+        int minutes=prefs.getInt("away",0);
+        main.removeCallbacks(checkAway);
+        if(minutes==0 || Foreground.unlocked(this)){darkSince=-1;return false;}
+        long now=SystemClock.elapsedRealtime();
+        if(darkSince<0)darkSince=now;
+        if(AppPolicy.away(minutes,now-darkSince))return true;
+        // A normal handler can be deferred during sleep. No new wake-up alarm.
+        main.postDelayed(checkAway,minutes*60000L-(now-darkSince));
+        return false;
+    }
     private boolean pending, observingScreen;
     private final BroadcastReceiver screen = new BroadcastReceiver() {
         @Override public void onReceive(Context context,Intent intent) {
@@ -75,7 +90,7 @@ public final class Pulse extends Service {
         }
     };
     private PendingIntent alarm;
-    private boolean busy, watching, destroyed;
+    private boolean busy, watching, destroyed, hiddenAck;
     private long lastRun;
     private int lastResult;
     private String base, key;
@@ -170,7 +185,7 @@ public final class Pulse extends Service {
             report(status, detail);
         }
         if (CHANGE.equals(action)) generation++;
-        if (!TICK.equals(action) || lastRun == 0 || SystemClock.elapsedRealtime() - lastRun >= 55000) requestUpdate();
+        if (hiddenAck || !TICK.equals(action) || lastRun == 0 || SystemClock.elapsedRealtime() - lastRun >= 55000) requestUpdate();
         return START_STICKY;
     }
 
@@ -178,6 +193,8 @@ public final class Pulse extends Service {
         generation++;
         pending=false;
         watchScreen(false);
+        main.removeCallbacks(restore);
+        main.removeCallbacks(checkAway);
         power.watch(false,false);
         main.removeCallbacks(changedPower);
         main.removeCallbacks(timer);
@@ -189,31 +206,69 @@ public final class Pulse extends Service {
         }
     }
 
+    private void scheduleRestore(int mode,long remaining){
+        main.removeCallbacks(timer);
+        main.removeCallbacks(checkAway);
+        main.removeCallbacks(restore);
+        AlarmManager alarms=getSystemService(AlarmManager.class);
+        alarms.cancel(alarm);
+        if(mode!=3 && remaining>0){
+            main.postDelayed(restore,remaining+100);
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                SystemClock.elapsedRealtime()+remaining+100,alarm);
+        }
+    }
     private void send(boolean end) {
         if (!end && (busy || !active || destroyed)) return;
         busy = true;
         pending = false;
         main.removeCallbacks(changedPower);
         int version=generation;
+        boolean away=!end && isAway();
+        boolean include=!end && peers();
+        int mode=prefs.getInt("mode",1);
+        long until=prefs.getLong("invisibleUntil",0);
+        long remaining=until-System.currentTimeMillis();
+        boolean invisible=mode==3 || remaining>0;
+        main.removeCallbacks(restore);
+        if(!end && remaining>0)main.postDelayed(restore,remaining+100);
+        // An acknowledged offline transition needs no second heartbeat.
+        // Keep only the expiry wake-up for a timed pause.
+        if(!end && invisible && hiddenAck){
+            scheduleRestore(mode,remaining);
+            if(!"已隐身".equals(status))report("已隐身","已通知网站离线，暂停分享和互联。");
+            return;
+        }
+        boolean alreadyHidden=hiddenAck;
         PowerManager.WakeLock lock = getSystemService(PowerManager.class)
             .newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "echodot:beacon");
         lock.acquire(20000L);
         queue.execute(() -> {
-            Beacon.Reading data=power.sample(!end && version==generation && prefs.getBoolean("power",false),
-                !end && version==generation && prefs.getBoolean("headset",false),
-                !end && version==generation?DevicePower.fields(prefs):0);
-            String label=foreground.sample(this,!end && version==generation && prefs.getBoolean("share",false),version);
-            if (version!=generation || !prefs.getBoolean("share",false) ||
-                (!label.isEmpty() && (!Foreground.unlocked(this) || !Foreground.allowed(this)))) label="";
-            if (version!=generation || end) data=new Beacon.Reading();
+            boolean activeSample=!end && !invisible && version==generation;
+            boolean audio=include && DevicePower.allowed(this);
+            Beacon.Reading data=power.sample(activeSample && (include || prefs.getBoolean("power",false)),
+                activeSample && (audio || prefs.getBoolean("headset",false)),
+                activeSample?DevicePower.fields(prefs)|(audio?Beacon.AUDIO:0):0);
+            boolean share=prefs.getBoolean("share",false);
+            String raw=foreground.sample(this,activeSample && share,version);
+            String label=AppPolicy.decide(raw,foreground.localId(),mode,prefs.getString("rules",""));
+            boolean hidden=!end && (invisible || label==null);
+            if (end || hidden || away || version!=generation || !share ||
+                (!label.isEmpty() && (!Foreground.unlocked(this) || !Foreground.allowed(this))))label="";
+            if(version!=generation || end || hidden)data=new Beacon.Reading();
+            if(activeSample && !hidden && version==generation){
+                if(include && peers())data.peer=data.peerReport(away);
+                data.away=away;
+            }
             int allowed=DevicePower.fields(prefs);
             data.fields=end?(allowed&Beacon.SYNC):data.fields&allowed;
             if(!DevicePower.allowed(this))data.fields&=~Beacon.AUDIO;
             data.sendPercent=data.sendPercent && prefs.getBoolean("power",false);
             if (!DevicePower.allowed(this) || !prefs.getBoolean("headset",false)) data.headset=Beacon.ABSENT;
-            int result=Beacon.post(base,key,!end,label,data);
+            boolean skipped=hidden && alreadyHidden;
+            int result=!end && version!=generation?0:skipped?204:Beacon.post(base,key,!end && !hidden,label,data);
             if (result==400 && !label.isEmpty() && version==generation) result=Beacon.post(base,key,true,"",data);
-            if (result==400 && !end && (data.fields!=0 || !data.summary().isEmpty()) && version==generation) {
+            if (result==400 && !end && !hidden && (data.fields!=0 || !data.summary().isEmpty()) && version==generation) {
                 result=Beacon.post(base,key,true);
                 data=new Beacon.Reading();
             }
@@ -223,7 +278,8 @@ public final class Pulse extends Service {
             main.post(() -> {
                 try {
                     if (destroyed) return;
-                    if(code==204)prefs.edit().putLong("lastSuccess",System.currentTimeMillis()).apply();
+                    hiddenAck=hidden && code==204;
+                    if(code==204 && !skipped)prefs.edit().putLong("lastSuccess",System.currentTimeMillis()).apply();
                     busy = false;
                     if (end) {
                         report("已暂停", code == 204 ? "网站已收到手机离线通知。" : "离线通知未送达，网站会在心跳过期后更新。");
@@ -240,7 +296,11 @@ public final class Pulse extends Service {
                     boolean sharing=prefs.getBoolean("share",false) && Foreground.allowed(this);
                     boolean fast=(sharing || sharingPower() || sharingDetails) && Foreground.unlocked(this);
                     // When offline the network callback will wake us. Don't keep waking the phone to poll.
-                    if (code == 0 && getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
+                    if(hiddenAck && invisible){
+                        lastRun=0;
+                        scheduleRestore(mode,until-System.currentTimeMillis());
+                        if(mode!=3 && until<=System.currentTimeMillis())main.post(restore);
+                    }else if (code == 0 && getSystemService(ConnectivityManager.class).getActiveNetwork() == null) {
                         alarms.cancel(alarm);
                     } else {
                         // The shorter timer only runs while interactive. Do not
@@ -250,6 +310,8 @@ public final class Pulse extends Service {
                     }
                     if (code == 204) {
                         String time = new SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(new Date());
+                        if(hidden){report("已隐身","访客看不到当前状态，互联读数已停止。");return;}
+                        if(away){report("暂离","仍在线，应用名已隐藏。");return;}
                         String text=sharing && fast ? "  ·  分享应用名" : "";
                         if (!readings.isEmpty()) text+="  ·  "+readings;
                         else if(sharingDetails)text+="  ·  设备详情已启用";

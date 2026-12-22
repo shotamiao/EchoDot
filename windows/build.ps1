@@ -12,10 +12,6 @@ if ($Preview) {
     $binary = "..\release\v$version\EchoDot.exe"
     $options += '-DECHODOT_PREVIEW'
 }
-if ($Glass) {
-    New-Item -ItemType Directory -Force -Path '..\release\clients-glass' | Out-Null
-    $binary = '..\release\clients-glass\EchoDot.exe'
-}
 node icon.mjs
 if ($LASTEXITCODE) { throw 'Icon generation failed' }
 windres -c 65001 -i app.rc -o ..\.build\app.o

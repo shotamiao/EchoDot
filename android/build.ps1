@@ -24,7 +24,7 @@ if ($Preview) {
     $private = "$private\device-power"
     if ($Glass) {
         $out = "$PWD\.build\android-glass"
-        $release = "$PWD\release\clients-glass"
+        $release = "$PWD\release\v$version"
     }
 }
 # A fresh classes directory prevents stale inner classes after UI changes.
@@ -35,7 +35,7 @@ Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resourc
 $manifest = 'android\AndroidManifest.xml'
 if ($Preview) {
     $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
-    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.4"')
+    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.5"')
     $manifest = "$out\AndroidManifest.xml"
     [IO.File]::WriteAllText($manifest, $xml)
 }

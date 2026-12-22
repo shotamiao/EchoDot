@@ -14,7 +14,7 @@ test('native client metadata, resources and user agents match VERSION',()=>{
   assert.match(version,/^\d+\.\d+$/);
   const manifest=read('android/AndroidManifest.xml');
   assert(manifest.includes('android:versionName="'+version+'"'));
-  assert(Number(manifest.match(/android:versionCode="(\d+)"/)[1])>=8);
+  assert(Number(manifest.match(/android:versionCode="(\d+)"/)[1])>=9);
   const rc=read('windows/app.rc');
   for(const field of ['FILEVERSION','PRODUCTVERSION'])assert(rc.includes(field+' '+win.replaceAll('.',',')));
   assert(!rc.includes('VS_FF_PRERELEASE'));

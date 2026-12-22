@@ -19,12 +19,13 @@ const save = (file,text) => writeFileSync(join(cwd,file),text);
 const opts = {cwd, windowsHide:true, encoding:'utf8', timeout:25000};
 const requests = [];
 const readings = [];
-const details=[];
+const details=[],peers=[];
 const key = randomBytes(18).toString('base64url');
 const service = createServer(async (req,res) => {
   const chunks = [];
   for await (const chunk of req) chunks.push(chunk);
   requests.push([req.method,req.url,Buffer.concat(chunks).toString('utf8')]);
+  peers.push([req.headers['x-echodot-peer']??null,req.headers['x-echodot-away']??null]);
   details.push(req.headers['x-echodot-details']);
   readings.push([req.headers['x-echodot-power']??null,req.headers['x-echodot-headset']??null]);
   res.writeHead(req.headers.authorization === 'Bearer '+key ? 204 : 401).end();
@@ -102,7 +103,8 @@ int wmain(int argc, wchar_t **argv) {
             d.sharePower=FALSE;d.shareHeadset=FALSE;
             d.fields=mode==10?ALL_FIELDS:mode==11?(SHOW_RIGHT|SHOW_SCREEN):mode==12?SHOW_SYNC:0;
         }
-        printf("%lu",postReading(&d,mode!=8 && mode!=12,L"",&data));
+        if(mode>=14){d.shareApp=TRUE;data.peer=TRUE;data.away=TRUE;}
+        printf("%lu",postReading(&d,mode!=8 && mode!=12 && mode!=15,mode>=14?L"微信":L"",&data));
         return 0;
     }
     d.shareApp=mode!=2;
@@ -169,7 +171,10 @@ public class Check {
                 data.sendPercent=false;data.headset=Beacon.ABSENT;
                 data.fields=mode==10?Beacon.ALL:mode==11?(Beacon.RIGHT|Beacon.SCREEN):mode==12?Beacon.SYNC:0;
             }
-            System.out.print(Beacon.post(base,args[1],mode!=8 && mode!=12,"",data));
+            if(mode>=14){
+                data.away=true;data.headset=76;data.peer=data.peerReport(true);data.headset=Beacon.ABSENT;
+            }
+            System.out.print(Beacon.post(base,args[1],mode!=8 && mode!=12 && mode!=15,mode>=14?"微信":"",data));
             return;
         }
         String name=args[2].equals("2") ? "" : args[2].equals("3") ? "Private - Chrome" : "微信";
@@ -226,6 +231,14 @@ for (const [device,program,args] of [
     assert.deepEqual(details.slice(count).map(normalize),[all,'v4;screen=off;right=90','v4;sync=1','v4'].map(normalize));
     assert.deepEqual(readings.slice(count),Array(4).fill([null,null]));
     assert(requests.slice(count).every(r=>!r[2]));
+  });
+  test(device+' isolates private power, suppresses labels when away and clears offline',async()=>{
+    const count=peers.length;
+    for(const mode of ['13','14','15'])assert.equal(await run('status.unit.internal',mode),'204');
+    assert.deepEqual(peers.slice(count),[[null,null],['0,1,76,0,90,64,1','1'],[null,null]]);
+    assert.deepEqual(details.slice(count),['v4','v4','v4']);
+    assert.deepEqual(readings.slice(count),Array(3).fill([null,null]));
+    assert.deepEqual(requests.slice(count),[['POST','/v1/heartbeat',''],['POST','/v1/heartbeat',''],['POST','/v1/offline','']]);
   });
   test(device+' maps boundary and unsupported hardware readings without network I/O',async()=>{
     const count=requests.length;

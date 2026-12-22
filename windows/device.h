@@ -111,9 +111,9 @@ static DWORD postReading(const Device *d, BOOL online, const WCHAR *app, const R
     if (placeholderHost(d->host)) return 0;
     char body[192]={0};
     int length = 0;
-    if (online && d->shareApp && app && *app && wcslen(app) <= 48)
+    if (online && (!data || !data->away) && d->shareApp && app && *app && wcslen(app) <= 48)
         length = WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,app,(int)wcslen(app),body,sizeof(body),NULL,NULL);
-    HINTERNET session = WinHttpOpen(L"EchoDot/0.4",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET session = WinHttpOpen(L"EchoDot/0.5",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     if (!session) return 0;
     WinHttpSetTimeouts(session,4500,5000,5000,5000);
@@ -124,9 +124,11 @@ static DWORD postReading(const Device *d, BOOL online, const WCHAR *app, const R
         WINHTTP_DEFAULT_ACCEPT_TYPES,WINHTTP_FLAG_SECURE) : NULL;
     if (req) {
         DWORD policy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
-        WCHAR header[512],extra[256];
+        WCHAR header[768],extra[256];
         wsprintfW(header,L"Authorization: Bearer %s\r\n",d->key);
         if (length) lstrcatW(header,L"Content-Type: text/plain; charset=utf-8\r\n");
+        if(online && data && data->away)lstrcatW(header,L"X-EchoDot-Away: 1\r\n");
+        if(online && data && data->peer){peerHeader(extra,data);lstrcatW(header,extra);}
         detailsHeader(extra,d->fields,online,data);
         lstrcatW(header,extra);
         if (online && data && d->sharePower && wcschr(data->power,L';')) {

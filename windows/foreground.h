@@ -99,7 +99,7 @@ static BOOL normalDesktop(void) {
     return regular;
 }
 
-static void foregroundApp(WCHAR out[49]) {
+static void foregroundApp(WCHAR out[49], WCHAR id[261]) {
     out[0]=0;
     if (!normalDesktop()) return;
     HWND focus=GetForegroundWindow();
@@ -113,7 +113,11 @@ static void foregroundApp(WCHAR out[49]) {
     if (!handle) return;
     WCHAR path[1024]={0};
     DWORD count=1024;
-    if (QueryFullProcessImageNameW(handle,0,path,&count) && count>2) productName(path,out);
+    if (QueryFullProcessImageNameW(handle,0,path,&count) && count>2) {
+        const WCHAR *base=wcsrchr(path,L'\\');
+        if(base)lstrcpynW(id,base+1,261);
+        productName(path,out);
+    }
     CloseHandle(handle);
     SecureZeroMemory(path,sizeof(path));
     if (GetForegroundWindow()!=focus || !normalDesktop()) out[0]=0;

@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data:; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <title>设备清单 · EchoDot v0.4</title>
+  <title>设备清单 · EchoDot v0.5</title>
   <link rel="icon" href="data:,">
   <style>:root {
   color-scheme: light;
@@ -600,7 +600,7 @@ footer { gap:6px; }
         </ol>
       </section>
     </main>
-    <footer><span>EchoDot v0.4 · 离线工具</span>
+    <footer><span>EchoDot v0.5 · 离线工具</span>
     <a href="https://github.com/shotamiao/EchoDot" target="_blank" rel="noopener noreferrer">开发者 shotamiao · GitHub ↗</a></footer>
   </div>
   <template id="line"><article class="device-line">
@@ -629,6 +629,7 @@ const defaults = [
 ];
 const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset','hideDetails','trackStats']);
 const detailNames=['uptime','screen','locked','idle','charge','fast','low','left','right','case','sync'];
+const privacyFields=[...detailNames,'app','away','peer'];
 const keyName = /^(?:WINDOWS|ANDROID|ECHODOT_[A-Z0-9_]{1,40})_TOKEN$/;
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._+()（）·-]{0,23}$/u;
 const invalid = () => { throw new Error('Invalid device configuration'); };
@@ -643,12 +644,12 @@ function deviceList(list=defaults) {
         ids.has(id) || !['windows','android'].includes(platform) ||
         (['windows','android'].includes(id) && id!==platform) ||
         typeof name!=='string' || !namePattern.test(name) || name.trim()!==name ||
-        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || tokenEnv==='ECHODOT_STATS_TOKEN' || variables.has(tokenEnv) ||
+        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || ['ECHODOT_STATS_TOKEN','ECHODOT_PEER_TOKEN'].includes(tokenEnv) || variables.has(tokenEnv) ||
         (tokenEnv==='WINDOWS_TOKEN' && platform!=='windows') ||
         (tokenEnv==='ANDROID_TOKEN' && platform!=='android') ||
         typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean' ||
         typeof trackStats!=='boolean' || !Array.isArray(hideDetails) ||
-        hideDetails.some(k=>!detailNames.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
+        hideDetails.some(k=>!privacyFields.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
     ids.add(id);
     variables.add(tokenEnv);
     return {id,platform,name,sharePower,shareHeadset,tokenEnv,
@@ -749,7 +750,7 @@ function publicFields(source,mobile,settings) {
           el.checked=field==='trackStats'?entry.trackStats!==false:!el.disabled && !entry.hideDetails?.includes(field);
         }
       }
-      for(const [field,caption] of [...fieldsFor(mobile),['trackStats','计入个人统计（仅自己可见）']]){
+      for(const [field,caption] of [...fieldsFor(mobile),['app','应用名或分类'],['away','暂离状态'],['peer','允许私有互联读数'],['trackStats','计入个人统计（仅自己可见）']]){
         const label=document.createElement('label');
         const box=document.createElement('input');
         box.type='checkbox';box.dataset.field=field;

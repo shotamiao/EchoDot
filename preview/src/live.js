@@ -53,9 +53,9 @@ function createPageSource() {
       devices[key]={online:d.online,expiresAt,lastSeen,appUntil,powerUntil,sessions:d.sessions,
         trackedFrom:number(d.trackedFrom)?d.trackedFrom:null,
         lastSync:number(d.lastSync) && d.lastSync<=data.asOf?d.lastSync:null,
-        details:publicFields(d.details,mobile,{}),
+        away:d.details?.away===true,details:publicFields(d.details,mobile,{}),
         power:battery||ac ? d.power:null,headset:phones?d.headset:null,
-        app:typeof d.app==='string' && d.app.length<=96?d.app:null};
+        app:!d.details?.away && typeof d.app==='string' && d.app.length<=96?d.app:null};
     }
     return {roster,devices,asOf:data.asOf};
   }

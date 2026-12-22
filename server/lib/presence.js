@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
+import {peerKey,peerEnabled,privateReport,peerView} from './peers.js';
 import { registry } from './devices.js';
 import { aggregate,statsEnabled,statsRead } from './statistics.js';
 import { powerReport, reportDetails } from './power.js';
@@ -46,18 +47,25 @@ export const details = (request, env = process.env) => query(request, env, true)
 
 // A private, read-only endpoint. Never accept a query parameter, cookie or
 // device credential here. Invalid requests must not reach the backing store.
-export async function stats(request,env=process.env) {
+export const peers=(request,env=process.env)=>privateRead(request,env,true);
+export const stats=(request,env=process.env)=>privateRead(request,env,false);
+async function privateRead(request,env,peer) {
   const headers={...deviceHeaders,Vary:'Authorization'};
   if(request.method!=='GET')return empty(405,{...headers,Allow:'GET'});
-  if(!statsEnabled(env))return empty(404,headers);
+  if(!(peer?peerEnabled(env):statsEnabled(env)))return empty(404,headers);
   if(new URL(request.url).search)return empty(400,headers);
   const origin=request.headers.get('origin');
   const site=request.headers.get('sec-fetch-site');
   if((site && !['same-origin','none'].includes(site)) ||
      (origin && origin!==new URL(request.url).origin))return empty(403,headers);
   const auth=request.headers.get('authorization')?.match(/^Bearer ([A-Za-z0-9_-]{43})$/i);
-  if(!auth || !timingSafeEqual(Buffer.from(auth[1]),Buffer.from(env.ECHODOT_STATS_TOKEN)))return empty(401,headers);
+  if(!auth || !timingSafeEqual(Buffer.from(auth[1]),Buffer.from(peer?env.ECHODOT_PEER_TOKEN:env.ECHODOT_STATS_TOKEN)))return empty(401,headers);
   try {
+    if(peer){
+      const list=registry(env);
+      const data=await redis(['MGET',...list.map(d=>peerKey(d.id))],env);
+      return new Response(peerView(list,data,Date.now()),{headers:{...headers,'Content-Type':'text/plain; charset=utf-8'}});
+    }
     const roster=registry(env).filter(d=>d.trackStats!==false);
     const raw=roster.length?await redis(statsRead(roster),env):[];
     return Response.json(aggregate(raw,Date.now(),roster),{headers});
@@ -109,7 +117,7 @@ export async function update(request, action, env = process.env) {
   }
   if (!device) return empty(401);
   const online = action === 'heartbeat';
-  let app, reading, extra;
+  let app, reading, extra, peer;
   const now=Date.now();
   try {
     app = await labelFrom(request);
@@ -117,14 +125,18 @@ export async function update(request, action, env = process.env) {
     extra=reportDetails(request.headers,device,online);
     // Drop stale foreground text before constructing a storage command,
     // even if the operator chose to suppress the lock/display field.
-    if(extra.suppressApp)app='';
+    const away=request.headers.get('x-echodot-away');
+    if(away!==null && (away!=='1'||!online))throw Error('Away');
+    if(away && !device.hideDetails?.includes('away'))extra.wire=[extra.wire,'away=1'].filter(Boolean).join(';');
+    if(away || extra.suppressApp || device.hideDetails?.includes('app'))app='';
+    peer=privateReport(request.headers,device,online,env);
     reading=powerReport(request.headers,device,online,now,extra);
   } catch {
     return empty(400);
   }
   try {
     const result = await redis(writeCommand(device.id,online,app,now,device.platform,reading,{
-      sync:extra.sync,statistics:device.trackStats!==false && statsEnabled(env)
+      peer,sync:extra.sync,statistics:device.trackStats!==false && statsEnabled(env)
     }), env);
     return empty(result === 1 || result === 0 ? 204 : 503);
   } catch {

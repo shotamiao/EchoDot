@@ -37,6 +37,8 @@ final class Foreground {
             !screen.isKeyguardLocked() && !screen.isDeviceLocked();
     }
 
+    String localId(){return current==null?"":current;}
+
     private void clear() {
         current=null;
         cursor=0;

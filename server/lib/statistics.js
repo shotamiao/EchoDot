@@ -7,7 +7,7 @@ export const statsRead=roster=>['MGET',...roster.flatMap(d=>statsKeys(d.id))];
 export const statsEnabled=env=>typeof env.ECHODOT_STATS_TOKEN==='string' &&
   /^[\w-]{43}$/.test(env.ECHODOT_STATS_TOKEN) &&
   new Set(env.ECHODOT_STATS_TOKEN).size>=10 &&
-  ![env.KV_REST_API_TOKEN,env.UPSTASH_REDIS_REST_TOKEN].includes(env.ECHODOT_STATS_TOKEN);
+  ![env.KV_REST_API_TOKEN,env.UPSTASH_REDIS_REST_TOKEN,env.ECHODOT_PEER_TOKEN].includes(env.ECHODOT_STATS_TOKEN);
 
 // Share just this pure calculation with the local, synthetic demo.
 // BEGIN AGGREGATE

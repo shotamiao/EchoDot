@@ -68,7 +68,7 @@
           el.checked=field==='trackStats'?entry.trackStats!==false:!el.disabled && !entry.hideDetails?.includes(field);
         }
       }
-      for(const [field,caption] of [...fieldsFor(mobile),['trackStats','计入个人统计（仅自己可见）']]){
+      for(const [field,caption] of [...fieldsFor(mobile),['app','应用名或分类'],['away','暂离状态'],['peer','允许私有互联读数'],['trackStats','计入个人统计（仅自己可见）']]){
         const label=document.createElement('label');
         const box=document.createElement('input');
         box.type='checkbox';box.dataset.field=field;

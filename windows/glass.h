@@ -22,10 +22,11 @@ static struct Interface {
     GpFont *fonts[48][2];
     GpStringFormat *format;
     ARGB ink,sub,accent,green,warning,edge,rule,soft,quiet,solid,contrast,field;
-    Box items[160];
+    Box items[180];
 } ui;
 static WCHAR syncTitle[64]=L"尚未连接",syncMessage[136]=L"可选。留空也能查看本机数据。";
 
+static BOOL editField(int id){return id==ID_KEY || id==ID_HOST || id==ID_PEER_KEY || id==ID_PEER_HOST;}
 static int px(float x){return (int)(x*ui.scale+.5f);}
 static ARGB tone(ARGB light,ARGB dark){return ui.dark?dark:light;}
 static COLORREF rgb(ARGB a){return RGB(a>>16,(a>>8)&255,a&255);}
@@ -247,7 +248,7 @@ static void symbol(int kind,float x,float y,float size,ARGB color){
 static BOOL focused(int id){
     HWND control=GetDlgItem(window,id);
     if(!control || GetFocus()!=control)return FALSE;
-    return id==ID_KEY || id==ID_HOST || !(SendMessageW(window,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
+    return editField(id) || !(SendMessageW(window,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS);
 }
 static void backdrop(int id,ARGB bg,float radius){
     Box s=ui.items[id];
@@ -277,10 +278,10 @@ static void option(int id){
 static void banner(void){
     symbol(BRAND,28,20,37,ui.accent);
     words(L"EchoDot",73,14,154,46,25,1,ui.ink,LEFT_ALIGN);
-    rect(278,14,344,48,24,ui.soft,ui.edge,1);
-    static const int icons[]={OVERVIEW,SHIELD,SETTINGS};
-    for(int i=0;i<3;i++){
-        int id=i+ID_HOME;Box s=ui.items[id];
+    rect(227,14,446,48,24,ui.soft,ui.edge,1);
+    static const int icons[]={OVERVIEW,SHIELD,SETTINGS,CLOUD};
+    for(int i=0;i<4;i++){
+        int id=i==3?ID_PEERS:i+ID_HOME;Box s=ui.items[id];
         BOOL on=i==view.page;ARGB color=on?ui.accent:ui.sub;
         WCHAR t[24];GetDlgItemTextW(window,id,t,24);
         backdrop(id,on?ui.quiet:0,20);
@@ -455,21 +456,62 @@ static void titleRow(int x,int y,int icon,const WCHAR *s){
 static void sharePage(void){
     panel(24,78,852,98,FALSE);
     titleRow(48,93,SHIELD,L"公开范围");
-    int count=!!device.shareApp+!!device.shareHeadset+!!device.sharePower;
+    int count=!!policy.minutes+!!device.shareApp+!!device.shareHeadset+!!device.sharePower;
     for(DWORD n=device.fields;n;n>>=1)count+=n&1;
-    WCHAR s[44];swprintf(s,44,L"已选择 %d / 14 项",count);
+    WCHAR s[44];swprintf(s,44,L"已选择 %d / 15 项",count);
     words(s,183,93,224,34,14,1,ui.accent,LEFT_ALIGN);
     label(L"同步后，访客可见在线状态、最后在线和 24 小时时间轴。以下选项随下一次同步更新。",48,129,682,28,14,ui.sub);
+    button(ID_SMART,ui.solid,ui.contrast,14,0);
     button(ID_UNSHARE,ui.quiet,ui.accent,14,0);
     panel(24,192,418,412,FALSE);panel(458,192,418,412,FALSE);
     titleRow(48,209,DESKTOP,L"使用状态");
     titleRow(482,209,BATTERY,L"供电与耳机");
     for(int i=0;i<6;i++)option(leftFields[i]);
     line(48,514,418,514,ui.rule,1);
-    label(L"仅在解锁时分享应用名，不读取页面内容。",48,526,379,25,13,ui.sub);
+    const WCHAR *modes[]={L"应用原名",L"智能分类",L"仅白名单",L"始终隐身"};
+    WCHAR note[75],delay[30]=L"自动暂离关闭";
+    if(policy.minutes)swprintf(delay,30,L"%d 分钟后暂离",policy.minutes);
+    swprintf(note,75,L"%ls  ·  %ls",policy.until>time(NULL)?L"临时隐身":modes[policy.mode],delay);
+    label(note,48,526,379,25,14,ui.accent);
     label(L"本机的 7 天和 30 天统计始终保存在这台电脑上。",48,553,379,25,13,ui.sub);
     for(int i=0;i<8;i++)option(rightFields[i]);
     line(482,418,852,418,ui.rule,.8f);
+}
+static void peerPage(void){
+    panel(24,78,418,526,FALSE);panel(458,78,418,526,FALSE);
+    titleRow(48,98,SHIELD,L"私有互联");
+    option(ID_ALLOW_PEER);
+    label(L"随网站同步发送，含供电、耳机电量和已启用的暂离。",49,181,370,28,13,ui.sub);
+    line(48,218,418,218,ui.rule,1);
+    for(int i=0;i<2;i++){
+        int id=i?ID_PEER_KEY:ID_PEER_HOST;Box b=ui.items[id];
+        label(i?L"互联只读密钥":L"服务地址",49,b.y-47,350,28,14,ui.ink);
+        rect(48,b.y-12,370,48,12,ui.field,focused(id)?ui.accent:ui.rule,focused(id)?1.6f:1);
+    }
+    button(ID_READ_PEER,ui.solid,ui.contrast,15,0);
+    button(ID_LOCK_PEER,ui.quiet,ui.accent,15,0);
+    label(L"互联密钥仅本次读取使用。离开此页会清空快照。",49,516,370,26,13,ui.sub);
+    label(L"只读访问，不传应用名，不在后台轮询。",49,545,370,26,13,ui.sub);
+    titleRow(482,98,DESKTOP,L"我的设备");
+    label(peerNote,482,136,370,25,14,ui.accent);
+    if(!snapshot.count){
+        symbol(CLOUD,641,280,52,ui.accent);
+        words(L"暂无快照",482,348,370,34,19,1,ui.ink,CENTER_ALIGN);
+        words(L"可查看多台电脑和手机的最近一次同步",482,388,370,26,14,0,ui.sub,CENTER_ALIGN);
+        return;
+    }
+    for(int i=0;i<5 && i+snapshot.page*5<snapshot.count;i++){
+        PeerRow *row=&snapshot.rows[i+snapshot.page*5];int y=177+i*69;
+        words(row->name,482,y,225,27,16,1,ui.ink,LEFT_ALIGN);
+        WCHAR state[30];swprintf(state,30,L"%ls · %ls",row->android?L"Android":L"Windows",row->state);
+        words(state,710,y,142,27,13,0,ui.accent,RIGHT_ALIGN);
+        label(row->summary,482,y+28,370,23,13,ui.sub);
+        line(482,y+59,852,y+59,ui.rule,1);
+    }
+    WCHAR pos[28];swprintf(pos,28,L"%d / %d",snapshot.page+1,(snapshot.count+4)/5);
+    words(pos,590,539,154,40,14,1,ui.sub,CENTER_ALIGN);
+    button(ID_PREV_PEER,ui.quiet,snapshot.page?ui.accent:ui.sub,14,0);
+    button(ID_NEXT_PEER,ui.quiet,(snapshot.page+1)*5<snapshot.count?ui.accent:ui.sub,14,0);
 }
 static void settingsPage(void){
     panel(24,78,418,526,FALSE);panel(458,78,418,298,FALSE);panel(458,392,418,212,FALSE);
@@ -495,7 +537,7 @@ static void settingsPage(void){
     line(482,290,852,290,ui.rule,1);
     button(ID_CLEAR,ui.quiet,ui.warning,14,0);
     symbol(BRAND,482,414,30,ui.accent);
-    heading(L"EchoDot v0.4",522,411,245);
+    heading(L"EchoDot v0.5",522,411,245);
     button(ID_PROJECT,0,ui.accent,14,0);
     line(482,507,852,507,ui.rule,1);
     button(ID_HIDE,ui.quiet,ui.accent,14,0);
@@ -513,7 +555,7 @@ static void renderScene(void){
     glow(185,612,523,371,tone(0xa6d1caff,0x8059378e));
     banner();
     if(view.page==0){hero();statistics();details();}
-    else if(view.page==1)sharePage();else settingsPage();
+    else if(view.page==1)sharePage();else if(view.page==3)peerPage();else settingsPage();
     GdipDeleteGraphics(ui.g);ui.g=NULL;
     ui.dirty=FALSE;
 }

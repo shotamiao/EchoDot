@@ -179,7 +179,8 @@
     const d = snapshot.devices[info.key];
     const state = stateAt(d, now, now);
     const online = state === '在线';
-    const app = online && d.appUntil > now ? d.app : null;
+    const away=online && d.away;
+    const app = online && !away && d.appUntil > now ? d.app : null;
     const article = create('article', info.css);
     article.id = live ? 'device-'+info.key : info.key;
     article.setAttribute('aria-label', info.name);
@@ -188,16 +189,20 @@
     badge.append(icon(info.icon));
     const title = create('h3', '', info.name);
     const description = create('p', 'activity');
-    description.append(icon(app ? 'window' : online ? 'hide' : 'off'));
-    if (app) {
-      description.append('正在使用 ', create('strong', '', app));
+    const glyph=app && (/(写代码|Visual Studio|PyCharm|Cursor)/i.test(app)?'code':
+      /(音乐|Spotify)/i.test(app)?'headset':/(聊天|微信|Discord|QQ$)/i.test(app)?'chat':
+      /(游戏|Steam|原神)/i.test(app)?'game':/创作|Photoshop/i.test(app)?'edit':'window');
+    description.append(icon(away?'clock':glyph || (online?'hide':'off')));
+    if(away)description.append('设备仍在线');
+    else if (app) {
+      description.append(app.startsWith('正在')?'':'正在使用 ', create('strong', '', app));
     } else if (online) {
       description.append(d.details?.locked || d.details?.screen==='off'?'应用名已隐藏':d.power || d.headset || d.details || d.lastSync ? '未分享应用名' : '仅分享在线状态');
     } else {
       description.append(state === '暂无记录' ? '等待首次连接' :
         info.offline || (d.lastSeen == null ? '当前未连接' : agoText(now - d.lastSeen)));
     }
-    const status = create('span', 'state' + (online ? ' live' : ''), state);
+    const status = create('span', 'state' + (online ? ' live' : ''), away?'暂离':state);
     head.append(badge, title, status, description);
     const facts = create('dl', 'facts');
     const addFact = (label, value, symbol) => {
@@ -556,9 +561,9 @@
       const input = source.devices[info.key];
       const fresh=input.online && input.powerUntil>source.asOf;
       const details=fresh?publicFields(input.details,info.css==='phone',info):null;
-      const app = !input.details?.locked && input.details?.screen!=='off' && settings.permits(info.key,input.app) ? input.app : null;
+      const app = !input.away && !input.details?.locked && input.details?.screen!=='off' && settings.permits(info.key,input.app) ? input.app : null;
       output.devices[info.key] = {
-        online:input.online, expiresAt:input.expiresAt,
+        online:input.online, away:fresh && input.away, expiresAt:input.expiresAt,
         lastSeen:info.seen && !(input.lastSync && input.online) ? input.lastSeen : null,
         lastSync:info.sync===false?null:input.lastSync,details,
         app, appUntil:app ? input.appUntil : null,

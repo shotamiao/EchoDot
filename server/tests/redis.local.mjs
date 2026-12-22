@@ -117,3 +117,12 @@ test('30-day archive only counts within the active window and never widens the p
   assert.equal(periods[7].longest,60000);
   assert.equal(snapshot(pub,now,true,rs).devices.windows.sessions.length,1);
 });
+
+test('peer status is short lived and removed atomically on opt-out, logout and stale updates',()=>{
+  const key='echodot:v5:peer:windows';
+  const report='0,1,22,3,4,5,1';
+  const push=(offset,peer,active=true)=>writeCommand('windows',active,'',at+offset,'windows','',{peer});
+  const read=['MGET',key];
+  const rows=execute([push(0,report),read,['TTL',key],push(1000,''),read,push(0,report),read,push(1100,report),push(1200,'',false),read]);
+  assert.deepEqual(rows,[1,[at+'|'+report],150,1,[null],0,[null],1,1,[null]]);
+});

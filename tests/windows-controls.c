@@ -84,10 +84,20 @@ static int checkControls(void) {
     VERIFY(GetWindowTextLengthW(GetDlgItem(window,ID_KEY))==7);
     VERIFY(!device.enabled && !device.host[0]);
     SetDlgItemTextW(window,ID_HOST,L"");SetDlgItemTextW(window,ID_KEY,L"");
+    layout(3,FALSE);
+    VERIFY(ui.items[ID_PEER_KEY].w && !ui.items[ID_KEY].w);
+    VERIFY(GetWindowLongW(GetDlgItem(window,ID_PEER_KEY),GWL_STYLE)&ES_PASSWORD);
+    WCHAR valid[]=L"ED5\n电脑\twindows\t在线\t75%\t55\n手机\tandroid\t未连接\t暂无实时读数\t0";
+    WCHAR invalid[]=L"ED5\n手机\tandroid\t暂离\t32%\t61";
+    VERIFY(!decodePeers(invalid,&snapshot));
+    VERIFY(decodePeers(valid,&snapshot) && snapshot.count==2 && snapshot.seconds==55);
+    SetDlgItemTextW(window,ID_PEER_KEY,L"example");
+    clearPeers();
+    VERIFY(!snapshot.count && !GetWindowTextLengthW(GetDlgItem(window,ID_PEER_KEY)));
     HDC dc=GetDC(window);
     for(int pass=0;pass<2;pass++){
         palette(pass);view.theme=pass?2:1;
-        for(int page=0;page<3;page++){
+        for(int page=0;page<4;page++){
             layout(page,FALSE);
             renderTo(dc,0,0,ui.width,ui.height);
             VERIFY(!ui.dirty && ui.bitmap);

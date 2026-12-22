@@ -98,6 +98,26 @@ test('7/30 day charts, heat cells, shared selection, per-device filter, dark and
   assert(await p.locator('#statistics').isHidden());
 });
 
+test('v0.5 live cards suppress away names and render classified labels only once',async t=>{
+  const p=await open(t,null);
+  const now=Date.now(),url='https://unit.invalid/devices.html';
+  const html=readFileSync(new URL('../server/public/devices.html',base),'utf8');
+  const device={online:true,lastSeen:null,expiresAt:now+140000,trackedFrom:now-80000,
+    appUntil:now+60000,powerUntil:now+110000,sessions:[[now-80000,now]]};
+  const windows={...device,name:'家用电脑',platform:'windows',app:'StaleApp',details:{away:true}};
+  const android={...device,name:'随身手机',platform:'android',app:'正在写代码'};
+  await p.route('https://unit.invalid/**',r=>{
+    const path=r.request().url();
+    if(path===url)return r.fulfill({body:html,contentType:'text/html;charset=utf-8'});
+    if(path==='https://unit.invalid/v1/devices')return r.fulfill({json:{asOf:now,devices:{windows,android}}});
+    return r.abort();
+  });
+  await p.goto(url);
+  await p.locator('#device-windows').waitFor({timeout:5000});
+  const pc=await p.locator('#device-windows').innerText(),phone=await p.locator('#device-android').innerText();
+  assert.match(pc,/暂离/);assert.doesNotMatch(pc,/StaleApp/);
+  assert.match(phone,/正在写代码/);assert.doesNotMatch(phone,/正在使用/);
+});
 test('read-only owner view requires an explicit unlock, discards keys, expires and fails closed',async t=>{
   const p=await open(t,null);
   const now=Date.now(),secret=randomBytes(32).toString('base64url');

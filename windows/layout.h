@@ -21,7 +21,7 @@ static void chartHit(int coordinate){
 }
 static LRESULT CALLBACK controlEvents(HWND c,UINT msg,WPARAM w,LPARAM l,UINT_PTR subclass,DWORD_PTR data){
     int id=(int)data;
-    BOOL edit=id==ID_KEY || id==ID_HOST;
+    BOOL edit=editField(id);
     switch(msg){
     case WM_PAINT:case WM_PRINTCLIENT:
         if(ui.ready && edit && !GetWindowTextLengthW(c) && GetFocus()!=c){
@@ -33,7 +33,7 @@ static LRESULT CALLBACK controlEvents(HWND c,UINT msg,WPARAM w,LPARAM l,UINT_PTR
                 FillRect(dc,&area,ui.fieldBrush);
                 SetTextColor(dc,rgb(ui.sub));SetBkMode(dc,TRANSPARENT);
                 SelectObject(dc,ui.editFont);
-                DrawTextW(dc,id==ID_HOST?L"https://status.example.com":L"粘贴 24 位电脑密钥",
+                DrawTextW(dc,(id==ID_HOST || id==ID_PEER_HOST)?L"https://status.example.com":id==ID_PEER_KEY?L"粘贴 43 位互联密钥":L"粘贴 24 位电脑密钥",
                     -1,&area,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
                 RestoreDC(dc,saved);
             }
@@ -87,16 +87,21 @@ static LRESULT CALLBACK controlEvents(HWND c,UINT msg,WPARAM w,LPARAM l,UINT_PTR
 static void layout(int page,BOOL focus){
     ui.hover=ui.pressed=0;view.page=page;
     memset(ui.items,0,sizeof(ui.items));
-    place(ID_HOME,282,18,102,40);place(ID_PUBLIC,384,18,132,40);place(ID_CONFIG,516,18,102,40);
+    place(ID_HOME,231,18,102,40);place(ID_PUBLIC,333,18,132,40);place(ID_CONFIG,465,18,102,40);place(ID_PEERS,567,18,102,40);
     place(ID_THEME,780,18,96,40);
     if(page==0){
         place(ID_CONNECT,746,95,100,40);place(ID_WEEK,352,272,68,36);place(ID_MONTH,420,272,68,36);
         place(ID_CHART,43,372,449,164);place(ID_PREVIOUS,402,552,39,40);place(ID_NEXT,446,552,39,40);
         place(ID_REREAD,817,269,40,42);
     }else if(page==1){
-        place(ID_UNSHARE,703,107,146,40);
+        place(ID_SMART,535,90,156,37);place(ID_UNSHARE,703,90,146,37);
         for(int i=0;i<6;i++)place(leftFields[i],41,249+i*43,384,43);
         for(int i=0;i<8;i++)place(rightFields[i],475,247+i*42+(i>=4?6:0),384,42);
+    }else if(page==3){
+        place(ID_ALLOW_PEER,41,136,384,44);
+        place(ID_PEER_HOST,61,279,344,24);place(ID_PEER_KEY,61,377,344,24);
+        place(ID_READ_PEER,48,439,235,46);place(ID_LOCK_PEER,295,439,123,46);
+        place(ID_PREV_PEER,482,539,105,40);place(ID_NEXT_PEER,747,539,105,40);
     }else{
         place(ID_HOST,61,260,344,24);place(ID_KEY,61,357,344,24);place(ID_SYNC,48,423,370,48);
         place(ID_AUTORUN,41,499,384,48);
@@ -106,13 +111,13 @@ static void layout(int page,BOOL focus){
     }
     for(HWND c=GetWindow(window,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
         int id=GetDlgCtrlID(c);
-        if(id<=0 || id>=160)continue;
+        if(id<=0 || id>=180)continue;
         Box s=ui.items[id];
         if(!s.w){ShowWindow(c,SW_HIDE);continue;}
         SetWindowPos(c,NULL,px(s.x),px(s.y),px(s.w),px(s.h),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     }
-    if(focus)SetFocus(GetDlgItem(window,ID_HOME+page));
+    if(focus)SetFocus(GetDlgItem(window,page==3?ID_PEERS:ID_HOME+page));
     chooseDay(view.age);
     repaint();
 }
@@ -151,7 +156,7 @@ static void fitWindow(UINT dpi,const RECT *suggest){
     HFONT old=ui.editFont;
     ui.editFont=CreateFontW(-px(15),0,0,0,FW_NORMAL,FALSE,FALSE,FALSE,DEFAULT_CHARSET,OUT_DEFAULT_PRECIS,
         CLIP_DEFAULT_PRECIS,CLEARTYPE_QUALITY,DEFAULT_PITCH,L"Microsoft YaHei UI");
-    for(int i=ID_HOST;i<=ID_KEY;i++)SendDlgItemMessageW(window,i,WM_SETFONT,(WPARAM)ui.editFont,FALSE);
+    for(int i=ID_HOST;i<=ID_PEER_KEY;i++)if(editField(i))SendDlgItemMessageW(window,i,WM_SETFONT,(WPARAM)ui.editFont,FALSE);
     if(old)DeleteObject(old);
     layout(view.page,FALSE);
 }
@@ -163,8 +168,8 @@ static void initUI(void){
     GdipSetStringFormatTrimming(ui.format,StringTrimmingEllipsisCharacter);
     for(HWND c=GetWindow(window,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
         int id=GetDlgCtrlID(c);
-        if(id<=0 || id>=160)continue;
-        if(id==ID_HOST || id==ID_KEY){
+        if(id<=0 || id>=180)continue;
+        if(editField(id)){
             SetWindowLongW(c,GWL_EXSTYLE,GetWindowLongW(c,GWL_EXSTYLE)&~WS_EX_CLIENTEDGE);
             SetWindowLongW(c,GWL_STYLE,GetWindowLongW(c,GWL_STYLE)&~WS_BORDER);
             SetWindowPos(c,NULL,0,0,0,0,SWP_NOSIZE|SWP_NOMOVE|SWP_NOZORDER|SWP_FRAMECHANGED|SWP_NOACTIVATE);

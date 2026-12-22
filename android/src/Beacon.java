@@ -35,7 +35,13 @@ public final class Beacon {
         int fields,locked=-1;
         long uptime=-1;
         String screen;
-        boolean fast,sendPercent=true;
+        boolean fast,sendPercent=true,away;
+        String peer;
+        private String pct(int n){return n>=0 && n<=100?String.valueOf(n):"-";}
+        String peerReport(boolean idle){
+            int state="charging".equals(charge)?1:"full".equals(charge)?2:"plugged".equals(charge)?3:0;
+            return pct(batteryPercent())+","+state+","+pct(headset)+","+pct(parts[0])+","+pct(parts[1])+","+pct(parts[2])+","+(idle?1:0);
+        }
         final int[] parts={-1,-1,-1};
         boolean enabled(int field) {return (fields&field)!=0;}
         String details(boolean active) {
@@ -112,7 +118,7 @@ public final class Beacon {
     static int post(String base, String key, boolean active, String app, Reading reading) {
         base=normalize(base);
         if (base.isEmpty() || !validKey(key)) return -1;
-        byte[] body=(active ? label(app) : "").getBytes(StandardCharsets.UTF_8);
+        byte[] body=(active && (reading==null || !reading.away) ? label(app) : "").getBytes(StandardCharsets.UTF_8);
         HttpsURLConnection c = null;
         try {
             c = (HttpsURLConnection)new URL(base + (active ? "/v1/heartbeat" : "/v1/offline")).openConnection();
@@ -122,10 +128,12 @@ public final class Beacon {
             c.setUseCaches(false);
             c.setRequestMethod("POST");
             c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("User-Agent", "EchoDot/0.4");
+            c.setRequestProperty("User-Agent", "EchoDot/0.5");
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
             c.setRequestProperty("X-EchoDot-Details",reading==null?"v4":reading.details(active));
             if (active && reading!=null) {
+                if(reading.away)c.setRequestProperty("X-EchoDot-Away","1");
+                if(reading.peer!=null)c.setRequestProperty("X-EchoDot-Peer",reading.peer);
                 if (reading.sendPercent && reading.power!=null)
                     c.setRequestProperty("X-EchoDot-Power",reading.power.substring(0,reading.power.indexOf(';'))+";unknown");
                 if (reading.headset>=CONNECTED && reading.headset<=100)

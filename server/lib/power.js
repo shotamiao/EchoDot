@@ -28,7 +28,7 @@ function denied(device,field) {
     (device.shareHeadset===false && ['left','right','case'].includes(field));
 }
 
-function parseDetails(value,device,active) {
+function parseDetails(value,device,active,stored=false) {
   if(value.length>220)throw Error('Oversized details');
   const [version,...pairs]=value.split(';');
   if(version!=='v4')throw Error('Unsupported report');
@@ -36,7 +36,7 @@ function parseDetails(value,device,active) {
   let suppressApp=false;
   for(const pair of pairs) {
     const parts=pair.split('='),[key,raw]=parts;
-    if(parts.length!==2 || !detailNames.includes(key) || seen.has(key) ||
+    if(parts.length!==2 || (!detailNames.includes(key) && !(stored && key==='away')) || seen.has(key) ||
        (!active && key!=='sync'))throw Error('Invalid field');
     seen.add(key);
     let data;
@@ -101,7 +101,7 @@ export function livePower(record,device,last,expires,now) {
   try {
     let power=device.sharePower!==false ? parsePower(parts[1]||null,device.platform) : null;
     if(power && denied(device,'charge'))power=power.state==='ac'?null:{...power,state:'unknown'};
-    const fields=parts[3]?parseDetails(parts[3],device,true).fields:{};
+    const fields=parts[3]?parseDetails(parts[3],device,true,true).fields:{};
     delete fields.sync;
     const details=Object.keys(fields).length?fields:null;
     const headset=device.shareHeadset!==false ? parseHeadset(parts[2]||null) : null;

@@ -1,3 +1,4 @@
+import {peerKey} from './peers.js';
 import {recordStats,statsKeys} from './statistics.js';
 import {defaults} from './devices.js';
 import {livePower, POWER_TTL} from './power.js';
@@ -28,7 +29,7 @@ export const transition = [
   "  first, last, started, expires, revision, shared = unpack(fields)",
   "  if t < revision then return 0 end",
   "elseif lease == 0 then",
-  "  redis.call('DEL', KEYS[4], KEYS[3], KEYS[5])",
+  "  redis.call('DEL', KEYS[4], KEYS[3], KEYS[5], KEYS[8])",
   "  return 1",
   "end",
   recordStats,
@@ -71,6 +72,9 @@ export const transition = [
   "else",
   "  redis.call('DEL', KEYS[5])",
   "end",
+  "if lease > 0 and ARGV[9] and ARGV[9] ~= '' then",
+  "  redis.call('SET',KEYS[8],ARGV[2]..'|'..ARGV[9],'EX',math.min(420,lease/1000))",
+  "else redis.call('DEL',KEYS[8]) end",
   "local nextState = table.concat({math.max(first,cutoff),last,math.max(started,0),expires,t,shared,tonumber(ARGV[7]) or 0}, ',')",
   "redis.call('SET', KEYS[1], nextState)",
   "return 1"
@@ -78,8 +82,8 @@ export const transition = [
 
 export function writeCommand(device, active, app, now, platform=device, reading='', options={}) {
   const [state,ranges,label,power]=keys(device);
-  return ['EVAL', transition, 7, state,ranges,label,legacy(device),power,...statsKeys(device),active ? reading : '',
-    now, active ? ttl[platform] : 0, active ? app : '', APP_TTL, DAY,options.sync??0,options.statistics?30*DAY:0];
+  return ['EVAL', transition, 8, state,ranges,label,legacy(device),power,...statsKeys(device),peerKey(device),active ? reading : '',
+    now, active ? ttl[platform] : 0, active ? app : '', APP_TTL, DAY,options.sync??0,options.statistics?30*DAY:0,...(active&&options.peer?[options.peer]:[])];
 }
 
 export function readCommand(detailed, roster=defaults) {
@@ -142,7 +146,7 @@ function decode(values, now, detailed, device) {
     return Math.min(now+45000,bucket*5000);
   }
   const live=livePower(reading,device,last,expires,now);
-  const noApp=live.details?.locked || live.details?.screen==='off';
+  const noApp=device.hideDetails?.includes('app') || live.details?.away || live.details?.locked || live.details?.screen==='off';
   if(live.powerUntil!=null) {
     live.powerUntil=validUntil(live.powerUntil);
     if(live.powerUntil<=now)live.power=live.headset=live.details=live.powerUntil=null;

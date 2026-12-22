@@ -1,4 +1,4 @@
-# EchoDot v0.4 · 多设备服务
+# EchoDot v0.5 · 多设备服务
 
 本目录含通用接口、独立测试和一个可替换的示例页。示例地址统一使用 `https://status.example.com`。准备好自己的服务之前，直接打开 [示例页](public/index.html) 即可离线体验。
 
@@ -17,6 +17,7 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 | 服务端变量 | 内容 |
 | --- | --- |
 | `ECHODOT_DEVICES` | 可选。设备清单，包含别名和密钥变量名，不含密钥值 |
+| `ECHODOT_PEER_TOKEN` | 可选。单独生成的 43 位互联只读密钥，未配置时关闭私有互联 |
 | `ECHODOT_STATS_TOKEN` | 可选。单独的 43 位只读统计密钥，未配置时关闭长期统计 |
 | `WINDOWS_TOKEN` | 仅供 Windows 客户端上报的密钥 |
 | `ANDROID_TOKEN` | 仅供 Android 客户端上报的另一份密钥 |
@@ -32,7 +33,7 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 - 数组可含 1 到 32 台设备，按数组顺序展示。id 是稳定的公开记录标识，以小写字母开头，最多 32 个小写字母、数字、下划线或短横线。沿用 windows 和 android 可保留原来的在线记录。platform 选 windows 或 android。name 是公开别名，最多 24 个字符。
 - tokenEnv 可选原有的两个变量名，或形如 ECHODOT_PHONE_2_TOKEN 的自定义设备变量。数组中不能重复使用标识、变量名或密钥值。配置不完整时接口返回 503，避免把其他设备误认为默认设备。
 - `sharePower:false` 禁止接收和显示本机电量百分比及旧版供电字段。`shareHeadset:false` 同时禁止耳机总读数和左耳、右耳、充电盒。缺省时允许客户端自行选择，新增客户端公开项默认关闭。
-- `hideDetails` 可以单独禁止 `uptime`、`screen`、`locked`、`idle`、`charge`、`fast`、`low`、`left`、`right`、`case`、`sync`。例如 `"hideDetails":["locked","idle","sync"]`。禁止的字段在写入前移除，读取旧快照时也会过滤。v0.4 中充电、快充、低电量提示与百分比独立。希望完全不公开供电信息时，请同时禁止这三项和百分比。
+- `hideDetails` 可以单独禁止 `uptime`、`screen`、`locked`、`idle`、`charge`、`fast`、`low`、`left`、`right`、`case`、`sync`、`app`、`away`、`peer`。例如 `"hideDetails":["locked","idle","sync"]`。禁止的字段在写入前移除，读取旧快照时也会过滤。v0.4 中充电、快充、低电量提示与百分比独立。希望完全不公开供电信息时，请同时禁止这三项和百分比。
 - `trackStats:false` 把该设备从私有统计中排除，下次成功上报时清除本设备统计。保留原有公开 24 小时功能。请勿把统计专用变量 `ECHODOT_STATS_TOKEN` 当作设备变量。
 - 设备只发密钥，服务端决定标识、别名和平台。请勿把手机型号、个人域名或蓝牙地址用作公开标识。
 
@@ -43,6 +44,14 @@ node -e "console.log(require('node:crypto').randomBytes(18).toString('base64url'
 [public/index.html](public/index.html) 的 `<html>` 标签上默认是 `data-source="demo"`。要展示自己的数据，改成 `data-source="live"` 并重新部署。实时页面只从同一 HTTPS 站点请求 `/v1/devices`。双击本地 HTML 始终是模拟数据。
 
 **页面的演示开关只控制显示。** `/v1/status` 和 `/v1/devices` 两个接口始终公开，任何知道地址的人都可以直接访问。不要把演示模式当成访问控制。如果不想公开最后在线时间和时间轴，选用 [仅在线状态服务](../worker/README.md)。
+
+## 私有设备互联
+
+为 `ECHODOT_PEER_TOKEN` 单独执行一次下方统计章节的随机生成命令，切勿复用统计密钥或数据库令牌。互联读取只允许 `GET /v1/peers` 和请求头 `Authorization: Bearer <互联密钥>`，禁用查询参数、跨站浏览器访问和缓存。未配置时返回 404。返回文本首行是 ED5，之后每行用制表符分隔设备别名、平台、状态、电量摘要及快照显示秒数。无应用名和历史，也不能下发命令。
+
+客户端可在现有心跳中发送 `X-EchoDot-Peer`。逗号分隔的七个字段依次是电量百分比、供电码、耳机总电量、左、右、盒、暂离位。缺失的百分比使用短横线。供电码 0 至 3 分别表示其他、充电中、已充满、接电。服务只在启用互联且清单允许时写入短期独立键，电脑最多 150 秒、手机最多 420 秒。离线或下一次不带该头的心跳会清空。清单禁止 `peer` 同时排除查看和写入。
+
+公开暂离通过 `X-EchoDot-Away: 1` 声明，服务丢弃同次应用名。清单禁止 `away` 后不会公开暂离，私有互联由 `peer` 独立控制。公开应用名可由 `app` 禁止。服务日志中不要记录请求头和正文。
 
 ## 单独启用个人统计
 
@@ -66,6 +75,7 @@ node -e "console.log(require('node:crypto').randomBytes(32).toString('base64url'
 | --- | --- |
 | `GET /v1/status` | 只返回总体 `online`，允许跨域读取 |
 | `GET /v1/devices` | 返回服务器时间和清单内各台设备的详情，浏览器默认限同源读取 |
+| `GET /v1/peers` | 独立互联密钥，只读当前快照，默认关闭 |
 | `GET /v1/stats` | 单独的统计密钥，返回个人在线统计，默认关闭 |
 | `POST /v1/heartbeat` | 使用 `Authorization: Bearer <设备密钥>`。请求体为空时只报告在线，开启分享时可发送 UTF-8 纯文本应用名 |
 | `POST /v1/offline` | 使用同样的认证并留空请求体，通知服务器停止当前时段 |

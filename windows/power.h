@@ -11,7 +11,7 @@ enum { HEADSET_NONE=-2, HEADSET_UNKNOWN=-1 };
 typedef struct {
     WCHAR power[24];
     int headset, parts[3], screen, locked, idle, uptime;
-    BOOL fast;
+    BOOL fast,away,peer;
     const WCHAR *charge;
 } Reading;
 
@@ -128,6 +128,19 @@ static Reading sampleReading(BOOL power,BOOL headset,DWORD fields,int display,in
     }
     if (headset || (fields&AUDIO_FIELDS)) data.headset=connectedHeadset(data.parts,fields);
     return data;
+}
+
+static void peerHeader(WCHAR *out,const Reading *r){
+    int levels[]={wcschr(r->power,L';')?_wtoi(r->power):-1,
+        !r->charge || !wcscmp(r->charge,L"battery")?0:!wcscmp(r->charge,L"charging")?1:
+        !wcscmp(r->charge,L"full")?2:3,r->headset,r->parts[0],r->parts[1],r->parts[2],!!r->away};
+    wcscpy(out,L"X-EchoDot-Peer: ");
+    for(int i=0;i<7;i++){
+        if(i)wcscat(out,L",");
+        if(levels[i]<0 || levels[i]>100)wcscat(out,L"-");
+        else {WCHAR n[8];swprintf(n,8,L"%d",levels[i]);wcscat(out,n);}
+    }
+    wcscat(out,L"\r\n");
 }
 
 // All strings below are fixed tokens or bounded integers. Keep the wire

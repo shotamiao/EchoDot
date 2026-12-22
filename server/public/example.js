@@ -112,11 +112,12 @@ function card(id,d,now) {
   identity.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">'+icons[platform]+'</svg>';
   const text=node('div');
   const power=on ? powerText(d,now) : '';
-  const app=on && !d.details?.locked && d.details?.screen!=='off' && d.app && d.appUntil>now ? '正在使用 '+d.app :
+  const away=on && d.details?.away===true && d.powerUntil>now;
+  const app=away?'设备仍在线':on && !d.details?.away && !d.details?.locked && d.details?.screen!=='off' && d.app && d.appUntil>now ? (d.app.startsWith('正在')?'':'正在使用 ')+d.app :
     on ? (power?'未分享应用名':'仅显示在线状态') : d.lastSeen ? '当前未连接' : '还没有收到设备上报';
   text.append(node('h2','',name),node('p','',app));
   identity.append(text);
-  top.append(identity,node('span','stat',on?'在线':'离线'));
+  top.append(identity,node('span','stat',away?'暂离':on?'在线':'离线'));
   const bottom=node('div','bottom');
   const sync=Number.isSafeInteger(d.lastSync) && d.lastSync>0;
   bottom.append(node('span','',sync?'最后同步  '+timeLabel(d.lastSync,now):

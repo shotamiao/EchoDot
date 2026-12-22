@@ -34,10 +34,10 @@ public final class MainActivity extends Activity {
     private static final String[] labels={"开机时长","屏幕亮灭","锁屏状态","最近成功同步时间",
         "充电状态","快充估算（≥ 15 W）","低电量提示（≤ 20%）","左耳电量","右耳电量","充电盒电量"};
     private final Switch[] details=new Switch[options.length];
-    private final Button[] nav=new Button[3];
-    private final LinearLayout[] pages=new LinearLayout[3];
-    private final String[] icons={"overview","shield","settings"};
-    private final String[] tabs={"本机","公开范围","设置"};
+    private final Button[] nav=new Button[4];
+    private final LinearLayout[] pages=new LinearLayout[4];
+    private final String[] icons={"overview","shield","settings","screen"};
+    private final String[] tabs={"本机","公开范围","设置","互联"};
     private ScrollView scroller;
     private TextView status,detail,privacy,network,today,heroLabel,syncLine,summary,notice,
         dateLabel,valueLabel,charge,uptime,screen,lock,audio,synced,standbyHint,visibleCount;
@@ -163,6 +163,7 @@ public final class MainActivity extends Activity {
     }
 
     private void build(String address,String secret,int offset){
+        if(peerKey!=null)lockPeers("已锁定");
         Window win=getWindow();
         win.setStatusBarColor(Build.VERSION.SDK_INT>=30?0:g.base);
         win.setNavigationBarColor(Build.VERSION.SDK_INT>=30?0:g.base);
@@ -208,12 +209,12 @@ public final class MainActivity extends Activity {
         put(root,scroller,-1,0,1,0);
         LinearLayout stack=box(false);
         scroller.addView(stack,new ScrollView.LayoutParams(-1,-2));
-        for(int i=0;i<3;i++){
+        for(int i=0;i<4;i++){
             pages[i]=box(false);pages[i].setPadding(0,dp(4),0,dp(5));add(stack,pages[i],0);
         }
-        home(pages[0]);privacy(pages[1]);settings(pages[2],address,secret);
+        home(pages[0]);privacy(pages[1]);settings(pages[2],address,secret);interconnect(pages[3],address);
         LinearLayout dock=row(root,5);dock.setBackground(g.surface(Glass.DOCK));pad(dock,5,5);
-        for(int i=0;i<3;i++){
+        for(int i=0;i<4;i++){
             final int j=i;
             Button b=nav[i]=button("tab"+i,tabs[i],13,v->go(j,0));
             pad(b,3,7);grow(dock,b);
@@ -224,12 +225,14 @@ public final class MainActivity extends Activity {
     }
 
     private void go(int index,int offset){
+        if(page==3 && index!=3)lockPeers("已锁定");
         page=index;
+        if(index==3 && peerUrl.getText().length()==0)peerUrl.setText(url.getText());
         if(page!=2 && key!=null){
             getSystemService(InputMethodManager.class).hideSoftInputFromWindow(key.getWindowToken(),0);
             url.clearFocus();key.clearFocus();
         }
-        for(int i=0;i<3;i++){
+        for(int i=0;i<4;i++){
             boolean active=page==i;
             pages[i].setVisibility(active?View.VISIBLE:View.GONE);
             Button b=nav[i];int color=active?g.accent:g.secondary;
@@ -310,6 +313,7 @@ public final class MainActivity extends Activity {
         LinearLayout overview=panel(p,"公开范围","shield",0);
         visibleCount=label(overview,"",15,g.accent,6);visibleCount.setTypeface(Typeface.DEFAULT_BOLD);
         label(overview,"同步后，访客可见在线状态、最后在线和 24 小时时间轴。选项随下次同步更新，本机统计始终留在手机上。",13,g.secondary,8);
+        smartPanel(p);
         LinearLayout sys=panel(p,"使用状态","phone",12);
         share=option(sys,"share","当前应用名",v->changeShare());
         privacy=label(sys,"",13,g.secondary,0);
@@ -329,9 +333,9 @@ public final class MainActivity extends Activity {
         for(int i=7;i<options.length;i++)detailSwitch(phones,i);
         label(phones,"仅在硬件提供相应读数时显示。不会上传耳机名称或地址。",13,g.secondary,5);
         Button close=button("unshare","关闭所有可选分享",14,v->dialog()
-            .setTitle("关闭全部可选分享？").setMessage("保留在线状态和最近 24 小时的在线记录，不影响本机数据。")
+            .setTitle("关闭全部可选分享？").setMessage("同时停止私有互联读数。保留基础在线状态和已有的在线记录。")
             .setNegativeButton("取消",null).setPositiveButton("关闭分享",(d,k)->{
-                prefs.edit().putBoolean("power",false).putBoolean("share",false).putBoolean("headset",false).apply();
+                prefs.edit().putBoolean("power",false).putBoolean("share",false).putBoolean("headset",false).putBoolean("peerPower",false).putInt("away",0).apply();
                 saveFields(0);
             }).show());
         add(p,close,8);
@@ -406,7 +410,7 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this,"已清除本机统计",Toast.LENGTH_SHORT).show();
             }).show());
         wipe.setTextColor(g.warning);add(l,wipe,2);
-        Button project=button("project","EchoDot v0.4   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.5   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -415,6 +419,139 @@ public final class MainActivity extends Activity {
             }
         });
         add(p,project,8);
+    }
+
+    private static final String[] MODES={"原名","智能分类","仅白名单","始终隐身"};
+    private static final int[] AFTER={0,1,5,10,15,30};
+    private static final String[] AWAY={"不公开暂离","1 分钟","5 分钟","10 分钟","15 分钟","30 分钟"};
+    private Button modeButton,awayButton,hideButton;
+    private EditText peerKey,peerUrl;
+    private Switch peerSwitch;
+    private TextView peerMessage;
+    private LinearLayout peerList;
+    private Button readPeers;
+    private int peerGeneration;
+    private final Runnable expirePeers=()->lockPeers("快照已过期，请重新读取");
+    private final Runnable refreshPolicy=()->{if(visible)render();};
+    private void policyChanged(){
+        if(Pulse.active && !Pulse.stopping)startService(new Intent(this,Pulse.class).setAction(Pulse.CHANGE));
+        render();
+    }
+    private Button selector(LinearLayout p,String tag,View.OnClickListener fn){
+        Button b=button(tag,"",14,fn);
+        b.setBackground(g.touch(g.quiet,16));
+        b.setGravity(Gravity.CENTER_VERTICAL);
+        pad(b,13,8);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,g.icon("next",18,g.accent),null);
+        add(p,b,7);return b;
+    }
+    private void smartPanel(LinearLayout p){
+        LinearLayout smart=panel(p,"智能状态","shield",12);
+        modeButton=selector(smart,"mode",v->dialog().setTitle("默认应用规则")
+            .setItems(MODES,(d,i)->{
+                prefs.edit().putInt("mode",i).apply();policyChanged();
+            }).show());
+        selector(smart,"rules",v->editRules()).setText("应用规则与访客预览");
+        label(smart,"开启下方“当前应用名”后生效。分类不明、银行和密码类应用默认隐藏。始终隐身会停止公开本机和互联读数。",13,g.secondary,8);
+        awayButton=selector(smart,"away",v->dialog().setTitle("锁屏或熄屏多久后公开暂离")
+            .setItems(AWAY,(d,i)->{prefs.edit().putInt("away",AFTER[i]).apply();policyChanged();}).show());
+        hideButton=selector(smart,"invisible",v->{
+            if(prefs.getLong("invisibleUntil",0)>System.currentTimeMillis()){
+                prefs.edit().remove("invisibleUntil").apply();policyChanged();return;
+            }
+            dialog().setTitle("本机临时隐身").setItems(new String[]{"15 分钟","1 小时","3 小时"},(d,i)->{
+                long until=System.currentTimeMillis()+new int[]{15,60,180}[i]*60000L;
+                prefs.edit().putLong("invisibleUntil",until).apply();policyChanged();
+            }).show();
+        });
+    }
+    private void editRules(){
+        LinearLayout content=box(false);
+        content.setBackgroundColor(g.base);pad(content,18,14);
+        label(content,"一行一条，按应用全名匹配。支持原名、分类、隐藏、隐身或以“正在”开头的短句。",13,g.secondary,0);
+        EditText input=field(content,"本机规则","微信=隐藏\nChrome=分类\n网易云音乐=正在休息",prefs.getString("rules",""),false);
+        input.setTag("policyText");
+        input.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_MULTI_LINE|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        input.setSingleLine(false);input.setMinLines(4);input.setMaxLines(7);input.setGravity(Gravity.TOP);
+        EditText sample=field(content,"试一试（不会保存）","输入应用名，例如 Chrome","",false);
+        sample.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        sample.setTag("sample");
+        TextView result=label(content,"",14,g.accent,6);
+        Button preview=button("tryRule","预览规则",14,v->{
+            String name=sample.getText().toString().trim();
+            String rules=input.getText().toString();
+            if(AppPolicy.parse(rules)==null){result.setText("请检查重复名称或不支持的规则");return;}
+            if(name.isEmpty()){result.setText("请先填写一个应用名");return;}
+            String shown=AppPolicy.decide(name,"",prefs.getInt("mode",1),rules);
+            result.setText(shown==null?"隐身":shown.isEmpty()?"仅显示在线状态":shown);
+        });add(content,preview,0);
+        ScrollView pane=new ScrollView(this);pane.addView(content);
+        AlertDialog d=dialog().setTitle("应用规则").setView(pane).setNegativeButton("取消",null)
+            .setPositiveButton("保存",null).create();
+        d.show();
+        d.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            String rules=input.getText().toString();
+            if(AppPolicy.parse(rules)==null){input.setError("请检查格式或重名，最多 40 行，每条自定义短句最多 20 字。");return;}
+            prefs.edit().putString("rules",rules).apply();d.dismiss();policyChanged();
+        });
+    }
+    private void interconnect(LinearLayout p,String base){
+        LinearLayout l=panel(p,"我的设备","screen",0);
+        peerMessage=label(l,"使用独立的互联只读密钥查看设备，离开此页即锁定。",13,g.secondary,6);
+        peerUrl=field(l,"互联服务","https://status.example.com",base,false);
+        peerUrl.setTag("peerUrl");
+        peerKey=field(l,"互联只读密钥","粘贴 43 位密钥","",true);
+        peerKey.setTag("peerKey");
+        readPeers=button("readPeers","读取设备快照",15,v->requestPeers());
+        readPeers.setTextColor(g.buttonText);readPeers.setBackground(g.touch(g.button,15));add(l,readPeers,12);
+        Button close=button("forget","锁定并清空",14,v->lockPeers("已锁定"));add(l,close,1);
+        peerList=box(false);add(p,peerList,0);
+        l=panel(p,"这台手机","phone",12);
+        peerSwitch=option(l,"peerPower","向私有设备页提供读数",v->{
+            boolean yes=peerSwitch.isChecked();
+            if(!yes){saveChoice("peerPower",false);return;}
+            peerSwitch.setChecked(false);
+            dialog().setTitle("允许互联？").setMessage("随网站同步发送电量、供电、暂离及有权限的耳机电量。仅持有互联只读密钥的人可查看。请先确认同步服务由你管理。")
+                .setNegativeButton("取消",null).setPositiveButton("允许",(d,k)->saveChoice("peerPower",true)).show();
+        });
+        label(l,"使用“设置”中的同步服务，需先启动同步。这里的开关不改变访客权限，隐身时暂停发送。",13,g.secondary,4);
+    }
+    private void lockPeers(String message){
+        peerGeneration++;main.removeCallbacks(expirePeers);
+        if(peerKey==null)return;
+        peerKey.setText("");peerList.removeAllViews();peerMessage.setText(message);
+        readPeers.setEnabled(true);peerUrl.setEnabled(true);peerKey.setEnabled(true);
+    }
+    private void requestPeers(){
+        final String address=Beacon.normalize(peerUrl.getText().toString());
+        final String key=peerKey.getText().toString().trim();
+        if(address.isEmpty()){peerUrl.setError("请输入自己的 HTTPS 根地址");return;}
+        if(!key.matches("[A-Za-z0-9_-]{43}")){peerKey.setError("需要独立的 43 位互联只读密钥");return;}
+        lockPeers("正在读取…");readPeers.setEnabled(false);peerUrl.setEnabled(false);peerKey.setEnabled(false);
+        int seq=peerGeneration;
+        getSystemService(InputMethodManager.class).hideSoftInputFromWindow(peerKey.getWindowToken(),0);
+        audioWorker.execute(()->{
+            String response=PeerReader.fetch(address,key);
+            main.post(()->{
+                if(seq!=peerGeneration || !visible || page!=3)return;
+                showPeers(response);
+            });
+        });
+    }
+    private void showPeers(String response){
+        lockPeers("已读取");
+        if(!PeerReader.valid(response)){peerMessage.setText(response);return;}
+        String[] rows=response.split("\n");
+        int ttl=60,connected=0;
+        for(int i=1;i<rows.length;i++){
+            String[] f=rows[i].split("\t");
+            boolean on=!f[2].equals("未连接");
+            LinearLayout item=panel(peerList,f[0],"android".equals(f[1])?"phone":"screen",10);
+            label(item,f[2]+"   ·   "+f[3],14,on?g.green:g.secondary,6);
+            if(on){connected++;ttl=Math.min(ttl,Integer.parseInt(f[4]));}
+        }
+        peerMessage.setText(connected+" / "+(rows.length-1)+" 台已连接，"+ttl+" 秒后清除快照");
+        main.postDelayed(expirePeers,ttl*1000L);
     }
 
     private void askNotifications(){
@@ -521,7 +658,19 @@ public final class MainActivity extends Activity {
             if(visible)readings();
             return;
         }
+        if(page==3){
+            peerSwitch.setChecked(prefs.getBoolean("peerPower",false));
+            return;
+        }
         if(page==1){
+            int mode=prefs.getInt("mode",1);
+            long left=prefs.getLong("invisibleUntil",0)-System.currentTimeMillis();
+            modeButton.setText("默认规则   ·   "+MODES[mode]);
+            int after=prefs.getInt("away",0);
+            awayButton.setText(after>0?"锁屏暂离   ·   "+after+" 分钟":"自动暂离   ·   已关闭");
+            hideButton.setText(left>0?"结束临时隐身   ·   剩余 "+((left+59999)/60000)+" 分钟":"临时隐身");
+            main.removeCallbacks(refreshPolicy);
+            if(left>0 && visible)main.postDelayed(refreshPolicy,Math.min(left+100,60000));
             for(Switch b:new Switch[]{share,headset,power})b.setEnabled(!Pulse.stopping);
             share.setChecked(prefs.getBoolean("share",false));
             power.setChecked(prefs.getBoolean("power",false));
@@ -532,8 +681,9 @@ public final class MainActivity extends Activity {
                 details[i].setChecked((flags&options[i])!=0);
             }
             int count=Integer.bitCount(flags)+(share.isChecked()?1:0)+(power.isChecked()?1:0)+(headset.isChecked()?1:0);
-            visibleCount.setText(count==0?"仅公开基础在线状态":"已选择 "+count+" / "+(3+options.length)+" 项");
-            privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。只分享名称，不读取页面内容。");
+            if(after>0)count++;
+            visibleCount.setText(mode==3||left>0?"本机隐身中":count==0?"仅公开基础在线状态":"已选择 "+count+" / "+(4+options.length)+" 项");
+            privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。按规则分享，不读取页面内容。");
             return;
         }
         boolean running=Pulse.active || Pulse.stopping;
@@ -586,6 +736,8 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         visible=false;
+        main.removeCallbacks(refreshPolicy);
+        if(page==3)lockPeers("已锁定");
         main.removeCallbacks(timer);
         local.changed=null;
         local.detach(LocalMonitor.ACTIVITY);
@@ -645,7 +797,7 @@ public final class MainActivity extends Activity {
         boolean allowed=Foreground.allowed(this);
         dialog()
             .setTitle("公开当前应用名")
-            .setMessage("访客将看到前台应用的名称，例如“微信”或“Chrome”。不会上传聊天内容、网址或页面标题。锁屏时隐藏应用名，时间轴只记录在线时段。"+
+            .setMessage("将按本机规则分享应用名或分类。分类不能识别时隐藏名称。不会上传聊天内容、网址或页面标题。锁屏时隐藏应用名，时间轴只记录在线时段。"+
                 (allowed ? "" : "\n\n请在系统的使用情况访问设置中找到「EchoDot」并允许访问，然后返回。"))
             .setNegativeButton("取消",null)
             .setPositiveButton(allowed ? "开启分享" : "前往设置",(dialog,which)->{

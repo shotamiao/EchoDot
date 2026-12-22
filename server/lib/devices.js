@@ -7,6 +7,7 @@ export const defaults = [
 ];
 const allowed = new Set(['id','platform','name','tokenEnv','sharePower','shareHeadset','hideDetails','trackStats']);
 export const detailNames=['uptime','screen','locked','idle','charge','fast','low','left','right','case','sync'];
+const privacyFields=[...detailNames,'app','away','peer'];
 const keyName = /^(?:WINDOWS|ANDROID|ECHODOT_[A-Z0-9_]{1,40})_TOKEN$/;
 const namePattern = /^[\p{L}\p{N}][\p{L}\p{N}\p{M} ._+()（）·-]{0,23}$/u;
 const invalid = () => { throw new Error('Invalid device configuration'); };
@@ -21,12 +22,12 @@ export function deviceList(list=defaults) {
         ids.has(id) || !['windows','android'].includes(platform) ||
         (['windows','android'].includes(id) && id!==platform) ||
         typeof name!=='string' || !namePattern.test(name) || name.trim()!==name ||
-        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || tokenEnv==='ECHODOT_STATS_TOKEN' || variables.has(tokenEnv) ||
+        typeof tokenEnv!=='string' || !keyName.test(tokenEnv) || ['ECHODOT_STATS_TOKEN','ECHODOT_PEER_TOKEN'].includes(tokenEnv) || variables.has(tokenEnv) ||
         (tokenEnv==='WINDOWS_TOKEN' && platform!=='windows') ||
         (tokenEnv==='ANDROID_TOKEN' && platform!=='android') ||
         typeof sharePower!=='boolean' || typeof shareHeadset!=='boolean' ||
         typeof trackStats!=='boolean' || !Array.isArray(hideDetails) ||
-        hideDetails.some(k=>!detailNames.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
+        hideDetails.some(k=>!privacyFields.includes(k)) || new Set(hideDetails).size!==hideDetails.length) invalid();
     ids.add(id);
     variables.add(tokenEnv);
     return {id,platform,name,sharePower,shareHeadset,tokenEnv,
