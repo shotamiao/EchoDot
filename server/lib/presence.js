@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 
-import {peerKey,peerEnabled,privateReport,peerView} from './peers.js';
+import {batteryReply,peerKey,peerEnabled,privateReport,peerView} from './peers.js';
 import { registry } from './devices.js';
 import { aggregate,statsEnabled,statsRead } from './statistics.js';
 import { powerReport, reportDetails } from './power.js';
@@ -138,7 +138,17 @@ export async function update(request, action, env = process.env) {
     const result = await redis(writeCommand(device.id,online,app,now,device.platform,reading,{
       peer,sync:extra.sync,statistics:device.trackStats!==false && statsEnabled(env)
     }), env);
-    return empty(result === 1 || result === 0 ? 204 : 503);
+    if(result!==1 && result!==0)return empty(503);
+    const key=online && request.headers.get('x-echodot-alerts');
+    if(result===1 && key && /^[a-zA-Z0-9_-]{43}$/.test(key) && peerEnabled(env) &&
+       timingSafeEqual(Buffer.from(key),Buffer.from(env.ECHODOT_PEER_TOKEN))){
+      const others=devices.filter(d=>d.id!==device.id && !d.hideDetails?.includes('peer'));
+      try{
+        const data=others.length?await redis(['MGET',...others.map(d=>peerKey(d.id))],env):[];
+        return empty(204,{...noStore,'X-EchoDot-Batteries':batteryReply(others,data,Date.now())});
+      }catch{ /* A failed snapshot must not turn a successful heartbeat into a retry. */ }
+    }
+    return empty(204);
   } catch {
     return empty(503);
   }

@@ -85,9 +85,10 @@ static LRESULT CALLBACK controlEvents(HWND c,UINT msg,WPARAM w,LPARAM l,UINT_PTR
     return DefSubclassProc(c,msg,w,l);
 }
 static void layout(int page,BOOL focus){
+    if(page!=4)clearPreview();
     ui.hover=ui.pressed=0;view.page=page;
     memset(ui.items,0,sizeof(ui.items));
-    place(ID_HOME,231,18,102,40);place(ID_PUBLIC,333,18,132,40);place(ID_CONFIG,465,18,102,40);place(ID_PEERS,567,18,102,40);
+    place(ID_HOME,197,18,102,40);place(ID_PUBLIC,299,18,132,40);place(ID_CONFIG,431,18,102,40);place(ID_PEERS,533,18,102,40);place(ID_TOOLS,635,18,102,40);
     place(ID_THEME,780,18,96,40);
     if(page==0){
         place(ID_CONNECT,746,95,100,40);place(ID_WEEK,352,272,68,36);place(ID_MONTH,420,272,68,36);
@@ -97,10 +98,19 @@ static void layout(int page,BOOL focus){
         place(ID_SMART,535,90,156,37);place(ID_UNSHARE,703,90,146,37);
         for(int i=0;i<6;i++)place(leftFields[i],41,249+i*43,384,43);
         for(int i=0;i<8;i++)place(rightFields[i],475,247+i*42+(i>=4?6:0),384,42);
+    }else if(page==4){
+        for(int i=0;i<FACE_COUNT;i++)place(ID_FACE_SUZU+i,48+i*75,409,70,86);
+        place(previewPortrait?ID_APPLY_ICON:ID_PICK_ICON,48,514,177,48);
+        place(previewPortrait?ID_CANCEL_ICON:ID_DEFAULT_ICON,241,514,177,48);
+        EnableWindow(GetDlgItem(window,ID_DEFAULT_ICON),customPortrait!=NULL);
+        place(ID_FLOAT,41,135,384,45);place(ID_DAILY,475,143,384,45);
+        place(ID_IMPORT_PREF,482,514,177,48);place(ID_EXPORT_PREF,675,514,177,48);
+        place(ID_CHECK_UPDATE,482,258,370,44);
     }else if(page==3){
         place(ID_ALLOW_PEER,41,136,384,44);
         place(ID_PEER_HOST,61,279,344,24);place(ID_PEER_KEY,61,377,344,24);
         place(ID_READ_PEER,48,439,235,46);place(ID_LOCK_PEER,295,439,123,46);
+        place(ID_ALERTS,41,489,384,44);
         place(ID_PREV_PEER,482,539,105,40);place(ID_NEXT_PEER,747,539,105,40);
     }else{
         place(ID_HOST,61,260,344,24);place(ID_KEY,61,357,344,24);place(ID_SYNC,48,423,370,48);
@@ -111,13 +121,13 @@ static void layout(int page,BOOL focus){
     }
     for(HWND c=GetWindow(window,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
         int id=GetDlgCtrlID(c);
-        if(id<=0 || id>=180)continue;
+        if(id<=0 || id>=CONTROL_LIMIT)continue;
         Box s=ui.items[id];
         if(!s.w){ShowWindow(c,SW_HIDE);continue;}
         SetWindowPos(c,NULL,px(s.x),px(s.y),px(s.w),px(s.h),
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_SHOWWINDOW|SWP_NOREDRAW);
     }
-    if(focus)SetFocus(GetDlgItem(window,page==3?ID_PEERS:ID_HOME+page));
+    if(focus)SetFocus(GetDlgItem(window,page==4?ID_TOOLS:page==3?ID_PEERS:ID_HOME+page));
     chooseDay(view.age);
     repaint();
 }
@@ -161,6 +171,7 @@ static void fitWindow(UINT dpi,const RECT *suggest){
     layout(view.page,FALSE);
 }
 static void initUI(void){
+    initPortrait();
     if(GdipCreateFontFamilyFromName(L"Microsoft YaHei UI",NULL,&ui.family)!=Ok)
         GdipGetGenericFontFamilySansSerif(&ui.family);
     GdipCreateStringFormat(StringFormatFlagsNoWrap|StringFormatFlagsNoClip,0,&ui.format);
@@ -168,7 +179,7 @@ static void initUI(void){
     GdipSetStringFormatTrimming(ui.format,StringTrimmingEllipsisCharacter);
     for(HWND c=GetWindow(window,GW_CHILD);c;c=GetWindow(c,GW_HWNDNEXT)){
         int id=GetDlgCtrlID(c);
-        if(id<=0 || id>=180)continue;
+        if(id<=0 || id>=CONTROL_LIMIT)continue;
         if(editField(id)){
             SetWindowLongW(c,GWL_EXSTYLE,GetWindowLongW(c,GWL_EXSTYLE)&~WS_EX_CLIENTEDGE);
             SetWindowLongW(c,GWL_STYLE,GetWindowLongW(c,GWL_STYLE)&~WS_BORDER);

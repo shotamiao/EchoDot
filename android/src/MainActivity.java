@@ -26,6 +26,10 @@ public final class MainActivity extends Activity {
     private Glass g;
     private EditText url,key;
     private Button action,theme;
+    private TextView brandTitle,iconName;
+    private ImageView portrait;
+    private final Button[] faces=new Button[AppPortrait.NAMES.length];
+    private Button restoreIcon;
     private Switch share,power,headset,record,standby;
     private boolean waitingForAccess,visible;
     private int pendingParts,page,choice,range=7,selected;
@@ -193,7 +197,10 @@ public final class MainActivity extends Activity {
         int gutter=Math.max(dp(14),(getResources().getDisplayMetrics().widthPixels-dp(552))/2);
         root.setPadding(gutter,dp(3),gutter,dp(9));
         LinearLayout header=row(root,0);pad(header,3,5);
-        TextView logo=text("EchoDot",22,g.ink,true);symbol(logo,"brand",32,g.accent);grow(header,logo);
+        brandTitle=text("EchoDot",22,g.ink,true);
+        brandTitle.setTag("brandTitle");brandTitle.setContentDescription("EchoDot，选择本机图标");
+        brandTitle.setMinHeight(dp(48));brandTitle.setOnClickListener(v->choosePortrait());
+        grow(header,brandTitle);
         String[] modes={"自动","浅色","深色"};
         theme=button("theme",modes[choice],13,v->{
             choice=(choice+1)%3;local.prefs.edit().putInt("theme",choice).apply();
@@ -410,7 +417,51 @@ public final class MainActivity extends Activity {
                 Toast.makeText(this,"已清除本机统计",Toast.LENGTH_SHORT).show();
             }).show());
         wipe.setTextColor(g.warning);add(l,wipe,2);
-        Button project=button("project","EchoDot v0.5   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        l=card(p,12,Glass.PANEL);
+        LinearLayout face=row(l,2);
+        portrait=new ImageView(this);portrait.setContentDescription("当前图标");portrait.setTag("portrait");
+        put(face,portrait,68,68,0,0);
+        LinearLayout nameBox=box(false);pad(nameBox,14,0);grow(face,nameBox);
+        iconName=text("",17,g.ink,true);add(nameBox,iconName,0);
+        label(nameBox,"应用内与桌面组件",13,g.secondary,4);
+        LinearLayout gallery=row(l,12);
+        int tile=getResources().getConfiguration().screenWidthDp<360?40:46;
+        for(int i=0;i<faces.length;i++){
+            final int index=i;
+            Button b=button("face"+i,AppPortrait.NAMES[i],12,v->confirmFace(index));
+            android.graphics.drawable.BitmapDrawable icon=new android.graphics.drawable.BitmapDrawable(
+                getResources(),AppPortrait.rounded(AppPortrait.face(this,i),dp(tile)));
+            icon.setBounds(0,0,dp(tile),dp(tile));
+            b.setCompoundDrawablesRelative(null,icon,null,null);
+            b.setCompoundDrawablePadding(dp(5));pad(b,1,8);
+            b.setContentDescription("预览"+AppPortrait.NAMES[i]+"图标");
+            faces[i]=b;grow(gallery,b);
+        }
+        LinearLayout actions=row(l,10);
+        Button choose=button("pickIcon","选择图片",14,v->choosePortrait());
+        choose.setBackground(g.touch(g.quiet,15));grow(actions,choose);
+        restoreIcon=button("restoreIcon","恢复默认",14,v->confirmPortrait(null));
+        grow(actions,restoreIcon);
+        selector(l,"pinIcon",v->{
+            if(!AppPortrait.pin(this))message("当前桌面不支持添加快捷方式");
+        }).setText("添加到桌面");
+        label(l,"点图标预览。应用列表保留小铃，桌面快捷方式可用所选图标。",13,g.secondary,8);
+        refreshPortrait();
+        l=panel(p,"更新与迁移","settings",12);
+        Switch daily=option(l,"daily","每天检查 GitHub 正式版",v->{
+            boolean on=((Switch)v).isChecked();
+            Updater.prefs(this).edit().putBoolean("daily",on).apply();
+            if(on){askNotifications();Updater.daily(getApplicationContext());}
+        });
+        daily.setChecked(Updater.prefs(this).getBoolean("daily",true));
+        label(l,"下载和安装分别确认。配置文件只包含主题、统计范围、应用级别与规则。",13,g.secondary,6);
+        updateAction=selector(l,"checkUpdate",v->Updater.check(this,this));
+        selector(l,"exportPrefs",v->dialog().setTitle("导出通用配置？")
+            .setMessage("规则可能含有应用名称。请将文件保存在可信位置。不会导出服务地址、密钥或在线记录。")
+            .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
+        selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
+        label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
+        Button project=button("project","EchoDot v0.6   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -421,6 +472,117 @@ public final class MainActivity extends Activity {
         add(p,project,8);
     }
 
+    private void refreshPortrait(){
+        Bitmap image=AppPortrait.read(this);
+        android.graphics.drawable.BitmapDrawable mark=new android.graphics.drawable.BitmapDrawable(
+            getResources(),AppPortrait.rounded(image,dp(37)));
+        mark.setBounds(0,0,dp(37),dp(37));
+        brandTitle.setCompoundDrawablesRelative(mark,null,null,null);brandTitle.setCompoundDrawablePadding(dp(9));
+        portrait.setImageBitmap(AppPortrait.rounded(image,dp(68)));
+        int index=AppPortrait.selected(this);
+        iconName.setText(index<0?"自定义图标":AppPortrait.NAMES[index]+(index==0?"  ·  默认图标":"  ·  内置图标"));
+        for(int i=0;i<faces.length;i++){
+            Button b=faces[i];
+            b.setSelected(i==index);
+            b.setBackground(i==index?g.fill(g.quiet,16,g.accent):g.touch(0,16));
+            b.setTextColor(i==index?g.accent:g.secondary);
+        }
+        restoreIcon.setEnabled(index!=0);restoreIcon.setAlpha(index!=0?1f:.55f);
+    }
+    private static final int PICK_PORTRAIT=603;
+    private void choosePortrait(){
+        Intent open=new Intent(Intent.ACTION_GET_CONTENT).setType("image/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES,new String[]{"image/png","image/jpeg"})
+            .putExtra(Intent.EXTRA_LOCAL_ONLY,true).addCategory(Intent.CATEGORY_OPENABLE);
+        try{startActivityForResult(open,PICK_PORTRAIT);}
+        catch(RuntimeException denied){message("无法打开图片选择器");}
+    }
+    private void confirmFace(int id){confirmChoice(AppPortrait.face(this,id),id);}
+    private void confirmPortrait(Bitmap candidate){
+        if(candidate==null)confirmFace(0);
+        else confirmChoice(candidate,-1);
+    }
+    private void confirmChoice(Bitmap candidate,int id){
+        if(isFinishing() || isDestroyed())return;
+        ImageView sample=new ImageView(this);sample.setAdjustViewBounds(true);sample.setPadding(0,dp(18),0,dp(6));
+        sample.setScaleType(ImageView.ScaleType.CENTER_INSIDE);
+        sample.setImageBitmap(AppPortrait.rounded(candidate,dp(116)));
+        String note=id<0?"已居中裁方。只保存缩略图，不上传或导出。":
+            AppPortrait.custom(this)?"应用后将删除本机保存的自选缩略图。":"同步更换应用内图标与桌面组件。";
+        dialog().setTitle(id<0?"使用这张图标？":"使用「"+AppPortrait.NAMES[id]+"」？")
+            .setMessage(note)
+            .setView(sample).setNegativeButton("取消",null)
+            .setPositiveButton(id==0?"恢复默认":"应用",(d,k)->{
+                boolean ok=id<0?AppPortrait.save(this,candidate):AppPortrait.choose(this,id);
+                if(!ok){message("保存失败，原图标已保留");return;}
+                refreshPortrait();AppPortrait.refresh(this);
+            }).show();
+    }
+    private Button updateAction;
+    private Switch alertSwitch;
+    private TextView alertStatus;
+    private void chooseSettings(boolean save){
+        Intent i=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE).setType(save?"text/plain":"*/*");
+        if(save)i.putExtra(Intent.EXTRA_TITLE,"EchoDot-settings.txt");
+        try{startActivityForResult(i,save?601:602);}catch(RuntimeException e){message("无法打开系统文件选择器");}
+    }
+    private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    @Override protected void onActivityResult(int code,int result,Intent intent){
+        super.onActivityResult(code,result,intent);
+        if(code==PICK_PORTRAIT){
+            if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
+            android.net.Uri target=intent.getData();
+            audioWorker.execute(()->{
+                try{
+                    Bitmap image=AppPortrait.decode(this,target);
+                    runOnUiThread(()->confirmPortrait(image));
+                }catch(java.io.IOException|RuntimeException e){
+                    runOnUiThread(()->message("无法读取图片，请选择较小的 PNG 或 JPG"));
+                }
+            });
+            return;
+        }
+        if((code!=601 && code!=602) || result!=RESULT_OK || intent==null || intent.getData()==null)return;
+        android.net.Uri target=intent.getData();
+        if(!"content".equals(target.getScheme())){message("请选择系统文档");return;}
+        Portable p=new Portable(choice,range,prefs.getInt("mode",1),prefs.getString("rules",""));
+        audioWorker.execute(()->{
+            try{
+                if(code==601){
+                    if(Portable.decode(p.encode())==null)throw new java.io.IOException();
+                    try(java.io.OutputStream out=getContentResolver().openOutputStream(target,"wt")){
+                        out.write(p.encode().getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    }
+                    runOnUiThread(()->message("已导出通用配置"));return;
+                }
+                byte[] buf=new byte[8193];int n=0;
+                try(java.io.InputStream in=getContentResolver().openInputStream(target)){
+                    int len;
+                    while(n<buf.length && (len=in.read(buf,n,buf.length-n))>0)n+=len;
+                }
+                if(n==buf.length)throw new java.io.IOException();
+                String body=java.nio.charset.StandardCharsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(buf,0,n)).toString();
+                Portable x=Portable.decode(body);
+                if(x==null)throw new java.io.IOException();
+                runOnUiThread(()->previewSettings(x));
+            }catch(Exception e){runOnUiThread(()->message("无法读写配置或格式不正确，原设置已保留"));}
+        });
+    }
+    private void previewSettings(Portable x){
+        if(isFinishing() || isDestroyed())return;
+        if(Pulse.active || prefs.getBoolean("enabled",false)){message("请暂停网站同步后再导入");return;}
+        dialog().setTitle("确认覆盖通用配置？")
+            .setMessage(new String[]{"自动","浅色","深色"}[x.theme]+"主题  ·  "+x.range+" 天  ·  "+MODES[x.mode]+
+                "\n导入后应用分享保持关闭。服务地址、密钥、暂离设置与本机记录保留。\n\n"+(x.rules.isEmpty()?"无应用规则":x.rules))
+            .setNegativeButton("取消",null).setPositiveButton("导入",(d,k)->{
+                if(Pulse.active || prefs.getBoolean("enabled",false))return;
+                prefs.edit().putBoolean("share",false).putInt("mode",x.mode).putString("rules",x.rules).apply();
+                choice=x.theme;range=x.range;selected=0;
+                local.prefs.edit().putInt("theme",choice).putInt("range",range).apply();
+                g=new Glass(this,choice);build(url.getText().toString(),key.getText().toString(),0);message("配置已导入");
+            }).show();
+    }
     private static final String[] MODES={"原名","智能分类","仅白名单","始终隐身"};
     private static final int[] AFTER={0,1,5,10,15,30};
     private static final String[] AWAY={"不公开暂离","1 分钟","5 分钟","10 分钟","15 分钟","30 分钟"};
@@ -505,6 +667,25 @@ public final class MainActivity extends Activity {
         readPeers=button("readPeers","读取设备快照",15,v->requestPeers());
         readPeers.setTextColor(g.buttonText);readPeers.setBackground(g.touch(g.button,15));add(l,readPeers,12);
         Button close=button("forget","锁定并清空",14,v->lockPeers("已锁定"));add(l,close,1);
+        alertSwitch=option(l,"alerts","跨设备电量提醒",v->{
+            if(!alertSwitch.isChecked()){ChargeAlerts.forget(this);render();message("已关闭并清除提醒密钥");return;}
+            alertSwitch.setChecked(false);
+            String host=prefs.getString("url","");
+            String token=peerKey.getText().toString().trim();
+            if(!Pulse.active || Pulse.stopping || host.isEmpty() || !host.equals(Beacon.normalize(peerUrl.getText().toString()))){
+                message("请先开启同步，并使用与同步相同的服务地址");return;
+            }
+            if(!token.matches("[A-Za-z0-9_-]{43}")){peerKey.setError("请先填写互联只读密钥");return;}
+            lockPeers("等待确认");
+            dialog().setTitle("开启跨设备电量提醒？")
+                .setMessage("将使用系统密钥库加密保存互联密钥，随同步发送给\n"+host+
+                    "\n其他设备电量不高于 20% 或充满时提醒。关闭后删除密钥。")
+                .setNegativeButton("取消",null).setPositiveButton("允许",(d,k)->{
+                    if(!ChargeAlerts.save(this,host,token)){message("系统加密存储不可用，未开启提醒");return;}
+                    askNotifications();policyChanged();message("提醒已开启，请确认系统允许通知");
+                }).show();
+        });
+        alertStatus=label(l,"",13,g.secondary,4);
         peerList=box(false);add(p,peerList,0);
         l=panel(p,"这台手机","phone",12);
         peerSwitch=option(l,"peerPower","向私有设备页提供读数",v->{
@@ -659,6 +840,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if(page==3){
+            alertSwitch.setChecked(ChargeAlerts.enabled(this));
+            alertStatus.setText(ChargeAlerts.note(this));
             peerSwitch.setChecked(prefs.getBoolean("peerPower",false));
             return;
         }
@@ -686,6 +869,8 @@ public final class MainActivity extends Activity {
             privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。按规则分享，不读取页面内容。");
             return;
         }
+        String found=Updater.prefs(this).getString("found","");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.6");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);
@@ -712,9 +897,14 @@ public final class MainActivity extends Activity {
         state.putInt("requestedParts",pendingParts);
     }
 
+    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
     @Override protected void onResume() {
         super.onResume();
         visible=true;
+        if("me.echodot.UPDATE".equals(getIntent().getAction())){
+            getIntent().setAction(null);go(2,0);
+            scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
+        }
         local.attach(LocalMonitor.ACTIVITY);
         local.changed=this::render;
         LocalStandby.changed=this::render;
@@ -833,6 +1023,7 @@ public final class MainActivity extends Activity {
         SharedPreferences.Editor update=prefs.edit();
         if(!base.equals(prefs.getString("url","")) || !token.equals(prefs.getString("key","")))
             update.remove("lastSuccess");
+        if(!base.equals(prefs.getString("url","")) && ChargeAlerts.enabled(this))ChargeAlerts.forget(this);
         update.putString("url",base).putString("key",token).putBoolean("enabled",true).apply();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(key.getWindowToken(),0);
         action.setEnabled(false);

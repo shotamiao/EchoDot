@@ -15,6 +15,7 @@ final class LocalMonitor {
     }
     final OnlineBook book=new OnlineBook();
     final SharedPreferences prefs;
+    private final Context app;
     private final ConnectivityManager network;
     private final Handler main=new Handler(Looper.getMainLooper());
     private int owners;
@@ -33,6 +34,7 @@ final class LocalMonitor {
     };
 
     private LocalMonitor(Context context){
+        app=context;
         prefs=context.getSharedPreferences("local_monitor",0);
         network=context.getSystemService(ConnectivityManager.class);
         book.restore(prefs.getString("daily",null),System.currentTimeMillis()/1000);
@@ -101,6 +103,8 @@ final class LocalMonitor {
         }
         // No alarm or wake lock. The operating system can defer this in sleep.
         if(enabled() || (owners&ACTIVITY)!=0)main.postDelayed(timer,(owners&ACTIVITY)!=0?10000:60000);
+        DeskWidget.refresh(app,old!=state);
+        if(state==1)Updater.daily(app);
         if(changed!=null && (refresh || old!=state || !medium.equals(previous)))changed.run();
     }
 }

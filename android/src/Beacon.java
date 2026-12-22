@@ -36,7 +36,7 @@ public final class Beacon {
         long uptime=-1;
         String screen;
         boolean fast,sendPercent=true,away;
-        String peer;
+        String peer,alertKey,batteries;
         private String pct(int n){return n>=0 && n<=100?String.valueOf(n):"-";}
         String peerReport(boolean idle){
             int state="charging".equals(charge)?1:"full".equals(charge)?2:"plugged".equals(charge)?3:0;
@@ -128,10 +128,11 @@ public final class Beacon {
             c.setUseCaches(false);
             c.setRequestMethod("POST");
             c.setRequestProperty("Authorization", "Bearer " + key);
-            c.setRequestProperty("User-Agent", "EchoDot/0.5");
+            c.setRequestProperty("User-Agent", "EchoDot/0.6");
             c.setRequestProperty("Content-Type", "text/plain; charset=utf-8");
             c.setRequestProperty("X-EchoDot-Details",reading==null?"v4":reading.details(active));
             if (active && reading!=null) {
+                if(reading.alertKey!=null)c.setRequestProperty("X-EchoDot-Alerts",reading.alertKey);
                 if(reading.away)c.setRequestProperty("X-EchoDot-Away","1");
                 if(reading.peer!=null)c.setRequestProperty("X-EchoDot-Peer",reading.peer);
                 if (reading.sendPercent && reading.power!=null)
@@ -144,7 +145,10 @@ public final class Beacon {
             try (java.io.OutputStream stream=c.getOutputStream()) {
                 if (body.length>0) stream.write(body);
             }
-            return c.getResponseCode();
+            int status=c.getResponseCode();
+            if(active && status==204 && reading!=null && reading.alertKey!=null)
+                reading.batteries=c.getHeaderField("X-EchoDot-Batteries");
+            return status;
         } catch (Exception e) {
             return 0;
         } finally {

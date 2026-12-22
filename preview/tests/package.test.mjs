@@ -45,7 +45,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
       for(const match of text.matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g))domains.add(match[1]);
     }
   }
-  console.log('Verified 20 hashes and both archives. Text URL hosts:',[...domains].join(', '));
+  console.log('Verified 22 hashes and both archives. Text URL hosts:',[...domains].join(', '));
   const browser=await launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:935},serviceWorkers:'block'});

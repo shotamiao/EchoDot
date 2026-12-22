@@ -106,12 +106,18 @@ static void localReadings(BOOL force){
 static void localRefresh(BOOL visible,BOOL force){
     KillTimer(window,LOCAL_TICK);
     if(view.asleep || exiting)return;
-    if(visible || view.record){
+    if(visible || view.record || floating){
         int old=view.connected;
         view.connected=internet();
         if(view.record || view.book.day!=localDay())
             observeLocal(view.record?view.connected:-1,force || view.connected!=old);
         if(visible && view.page==0)localReadings(force);
+        else if(floating || (visible && view.page==4)){
+            SYSTEM_POWER_STATUS power;
+            if(GetSystemPowerStatus(&power))mapPower(&power,&view.reading);
+            else view.reading.power[0]=0;
+        }
+        if(floating)InvalidateRect(floating,NULL,FALSE);
         SetTimer(window,LOCAL_TICK,visible && view.page==0?5000:30000,NULL);
     }
 }

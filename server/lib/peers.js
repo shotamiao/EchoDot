@@ -32,3 +32,17 @@ export function peerView(roster,raw,now){
   });
   return rows.join('\n');
 }
+
+// Only on authenticated heartbeats. No readings enter the public response or history.
+export function batteryReply(roster,raw,now){
+  if(!Array.isArray(raw) || raw.length!==roster.length)return 'ED6';
+  const rows=['ED6'];
+  roster.forEach(({name,id,platform},i)=>{
+    const [ts,value,...rest]=typeof raw[i]==='string'?raw[i].split('|'):[];
+    const age=now-Number(ts);
+    if(rest.length || !valid(value) || !Number.isSafeInteger(age) || age<0 || age>=(platform==='android'?420000:150000))return;
+    const [level,charge]=value.split(',');
+    if(level!=='-')rows.push([id,level,charge,Buffer.from(name).toString('hex')].join(','));
+  });
+  return rows.join(';');
+}

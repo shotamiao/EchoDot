@@ -1,6 +1,7 @@
 #define COBJMACROS
 #include "device.h"
-#include "policy.h"
+#include "portable.h"
+#include <stdio.h>
 #include <wtsapi32.h>
 #include <shellapi.h>
 #include <commctrl.h>
@@ -12,9 +13,11 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.5  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.6  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
-static HWND window;
+static HWND window,floating;
+static const WCHAR *alertNote=L"低电量 ≤ 20% 或充满时提醒。";
+static const WCHAR *updateNote=L"EchoDot v0.6  ·  正式版通道";
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;
@@ -41,12 +44,16 @@ static int currentLock(void) {
 static HINSTANCE instance;
 
 static Policy policy={.mode=1};
-typedef struct { Device copy; Policy prefs; BOOL online,hidden,alreadyHidden,skipped; Reading reading; int display,lock; LONG version; } Request;
+typedef struct { BOOL query;WCHAR batteries[8192];Device copy; Policy prefs; BOOL online,hidden,alreadyHidden,skipped; Reading reading; int display,lock; LONG version; } Request;
 static Request request;
 #include "monitor.h"
 #include "peers.h"
 #include "policy-dialog.h"
 #include "layout.h"
+static void updateChecks(void);
+#include "desktop.h"
+#include "charge-alerts.h"
+#include "updates.h"
 
 static void status(const WCHAR *state, const WCHAR *info) {
     lstrcpynW(syncTitle,state,64);
@@ -93,11 +100,14 @@ static DWORD WINAPI sendThread(void *param) {
     if(r->hidden || r->reading.away)label[0]=0;
     SecureZeroMemory(id,sizeof(id));
     SecureZeroMemory(p,sizeof(*p));
+    WCHAR secret[46]={0};
+    if(r->query && !r->hidden)readAlertKey(r->copy.host,secret);
     DWORD code = 0;
     r->skipped=r->hidden && r->alreadyHidden;
     if(r->skipped)code=204;
     else if(!r->online || r->version==InterlockedCompareExchange(&privacyVersion,0,0))
-        code=postReading(&r->copy,r->online && !r->hidden,label,&r->reading);
+        code=postWithAlerts(&r->copy,r->online && !r->hidden,label,&r->reading,secret,r->batteries);
+    SecureZeroMemory(secret,sizeof(secret));
     if (label[0] && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0))
         code=postReading(&r->copy,TRUE,NULL,&r->reading);
     if (r->online && !r->hidden && code==400 && r->version==InterlockedCompareExchange(&privacyVersion,0,0) &&
@@ -118,6 +128,8 @@ static void sendSignal(BOOL online) {
     if(online && hiddenAck && (policy.mode==3 || policy.until>time(NULL))){
         status(L"已隐身",L"保持离线，未分享应用或电量。");return;
     }
+    request.query=online && alerts && GetTickCount64()>=nextAlert;
+    request.batteries[0]=0;
     request.alreadyHidden=hiddenAck;
     request.skipped=request.hidden=FALSE;
     busy = TRUE;
@@ -199,6 +211,7 @@ static void toggle(void) {
         return;
     }
     if(_wcsicmp(temp.host,device.host) || wcscmp(temp.key,device.key))saveSuccess(FALSE);
+    if(alerts && _wcsicmp(device.host,temp.host))forgetAlerts();
     device = temp;
     SecureZeroMemory(&temp,sizeof(temp));
     SecureZeroMemory(key,sizeof(key));
@@ -207,6 +220,11 @@ static void toggle(void) {
 
 static void handleResponse(DWORD code, BOOL online) {
     busy = FALSE;
+    if(code==204 && request.query && !request.hidden && alerts && request.version==privacyVersion){
+        nextAlert=GetTickCount64()+240000;
+        processLevels(request.batteries);
+    }
+    SecureZeroMemory(request.batteries,sizeof(request.batteries));
     hiddenAck=online && request.hidden && code==204;
     if(code==204 && !request.skipped)saveSuccess(TRUE);
     if (pausing) {
@@ -238,6 +256,7 @@ static void handleResponse(DWORD code, BOOL online) {
 static void showMenu(void) {
     HMENU menu = CreatePopupMenu();
     AppendMenuW(menu,MF_STRING,ID_SETTINGS,L"打开 EchoDot");
+    AppendMenuW(menu,MF_STRING|(floating?MF_CHECKED:0),ID_FLOAT,L"桌面悬浮窗");
     AppendMenuW(menu,MF_STRING,ID_PROJECT,L"开发者 shotamiao · GitHub 项目");
     if (device.host[0]) AppendMenuW(menu,MF_STRING|(pausing?MF_GRAYED:0),ID_SYNC,
         device.enabled ? L"暂停同步" : L"恢复同步");
@@ -357,6 +376,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
         if (!RegGetValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG,RRF_RT_REG_SZ,NULL,NULL,NULL))
             CheckDlgButton(h,ID_AUTORUN,BST_CHECKED);
+        alerts=!RegGetValueW(HKEY_CURRENT_USER,CONFIG,L"PrivateAlerts",RRF_RT_REG_BINARY,NULL,NULL,NULL);
+        CheckDlgButton(h,ID_ALERTS,alerts?BST_CHECKED:BST_UNCHECKED);
+        CheckDlgButton(h,ID_DAILY,preference(L"DailyUpdate",1)?BST_CHECKED:BST_UNCHECKED);
         if (load(&device)) {
             WCHAR address[270];
             wsprintfW(address,L"https://%s",device.host);
@@ -368,7 +390,10 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             SecureZeroMemory(&device,sizeof(device));
             SetDlgItemTextW(h,ID_HOST,L"");
         }
-        updateChecks();controls();initUI();
+        updateChecks();controls();initUI();loadPersonalIcon();
+        if(preference(L"DesktopWindow",0))setDesk(TRUE);
+        SetTimer(h,DAILY_CHECK,3600000,NULL);
+        checkRelease(FALSE,NULL);
         localRefresh(FALSE,FALSE);
         if (!background || !hasIcon) ShowWindow(h,SW_SHOW);
         return TRUE;
@@ -396,8 +421,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return FALSE;
     case WM_DPICHANGED:if(ui.ready)fitWindow(HIWORD(w),(RECT*)l);return TRUE;
     case WM_SETTINGCHANGE:case WM_THEMECHANGED:
-        if(ui.ready)appearance();
+        if(ui.ready){appearance();if(floating)InvalidateRect(floating,NULL,FALSE);}
         return FALSE;
+    case UPDATE_DONE:finishRelease((Release*)l);return TRUE;
     case PEER_RESULT:receivePeers((DWORD)w,(PeerJob*)l);repaint();return TRUE;
     case LOCAL_RESULT:finishAccessory();repaint();return TRUE;
     case WM_COMMAND: {
@@ -406,6 +432,41 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         switch(id){
         case ID_HOME:case ID_PUBLIC:case ID_CONFIG:changePage(id-ID_HOME);break;
         case ID_PEERS:changePage(3);break;
+        case ID_TOOLS:changePage(4);break;
+        case ID_FACE_SUZU:case ID_FACE_CAT:case ID_FACE_FOX:case ID_FACE_BUNNY:case ID_FACE_NIGHT:
+            if(view.page!=4 || locked)break;
+            if(!previewFace(id-ID_FACE_SUZU)){
+                MessageBoxW(h,L"无法读取内置图标。",L"EchoDot",MB_ICONWARNING);break;
+            }
+            layout(4,FALSE);
+            SetFocus(GetDlgItem(h,id));
+            break;
+        case ID_PICK_ICON:case ID_DEFAULT_ICON:case ID_APPLY_ICON:case ID_CANCEL_ICON:
+            if(view.page!=4 || !ui.items[id].w || locked)break;
+            if(id==ID_PICK_ICON)pickPortrait();
+            else if(id==ID_CANCEL_ICON)clearPreview();
+            else{
+                if(id==ID_DEFAULT_ICON && (!customPortrait || MessageBoxW(h,activeIndex<0?L"恢复小铃并删除本机自选缩略图？":L"恢复小铃图标？",
+                    L"恢复默认图标",MB_YESNO|MB_ICONQUESTION|MB_DEFBUTTON2)!=IDYES))break;
+                if(!applyPortrait(id==ID_DEFAULT_ICON))
+                    MessageBoxW(h,L"原图标已保留，请重试。",L"未能更改图标",MB_ICONWARNING);
+            }
+            layout(view.page,FALSE);
+            if(view.page==4)SetFocus(GetDlgItem(h,previewPortrait?ID_APPLY_ICON:ID_PICK_ICON));
+            break;
+        case ID_FLOAT:{
+            setDesk(!floating);DWORD on=floating!=NULL;
+            storeValue(L"DesktopWindow",REG_DWORD,&on,sizeof(on));break;
+        }
+        case ID_DAILY:{
+            DWORD on=IsDlgButtonChecked(h,id)==BST_CHECKED;
+            if(storeValue(L"DailyUpdate",REG_DWORD,&on,sizeof(on))){if(on)checkRelease(FALSE,NULL);}
+            else CheckDlgButton(h,id,on?BST_UNCHECKED:BST_CHECKED);
+            break;
+        }
+        case ID_ALERTS:changeAlerts();break;
+        case ID_CHECK_UPDATE:checkRelease(TRUE,NULL);break;
+        case ID_IMPORT_PREF:case ID_EXPORT_PREF:transferPrefs(id==ID_EXPORT_PREF);break;
         case ID_SMART:
             if(!pausing && !exiting && DialogBoxW(instance,MAKEINTRESOURCEW(ID_POLICY_DIALOG),h,policyDialog)==IDOK){
                 applySharing();repaint();
@@ -425,7 +486,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         case ID_CONNECT:changePage(2);break;
         case ID_THEME:
             view.theme=(view.theme+1)%3;
-            storeValue(L"Theme",REG_DWORD,&view.theme,sizeof(view.theme));appearance();break;
+            storeValue(L"Theme",REG_DWORD,&view.theme,sizeof(view.theme));appearance();
+            if(floating)InvalidateRect(floating,NULL,FALSE);
+            break;
         case ID_WEEK:case ID_MONTH:
             view.range=id==ID_WEEK?7:30;
             storeValue(L"LocalRange",REG_DWORD,&view.range,sizeof(view.range));
@@ -469,6 +532,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     case TRAY_EVENT:
         if (l == WM_RBUTTONUP) showMenu();
         if (l == WM_LBUTTONUP) openSettings();
+        if (l == NIN_BALLOONUSERCLICK){openSettings();changePage(4);}
         return TRUE;
     case RESPONSE: handleResponse((DWORD)w,(BOOL)l); return TRUE;
     case WM_WTSSESSION_CHANGE:
@@ -476,7 +540,8 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT ||
             w==WTS_CONSOLE_CONNECT || w==WTS_REMOTE_CONNECT) {
             locked=w==WTS_SESSION_LOCK || w==WTS_CONSOLE_DISCONNECT || w==WTS_REMOTE_DISCONNECT;
-            if(locked){clearPeers();repaint();}
+            if(floating)ShowWindow(floating,locked?SW_HIDE:SW_SHOWNOACTIVATE);
+            if(locked){clearPeers();if(previewPortrait){clearPreview();layout(view.page,FALSE);}repaint();}
             lockState=(w==WTS_SESSION_LOCK || w==WTS_SESSION_UNLOCK)?(w==WTS_SESSION_LOCK):currentLock();
             if (device.enabled && (device.shareApp || (device.fields&SHOW_LOCK)) && !pausing && !exiting) {
                 InterlockedIncrement(&privacyVersion);
@@ -485,11 +550,13 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         }
         return TRUE;
     case WM_TIMER:
+        if(w==DAILY_CHECK){checkRelease(FALSE,NULL);return TRUE;}
         if(w==PEER_TIMEOUT){clearPeers();peerNote=L"快照已过期，请重新读取。";repaint();return TRUE;}
         if(w==LOCAL_TICK){
             BOOL shown=IsWindowVisible(h) && !IsIconic(h);
             localRefresh(shown,FALSE);
             if(shown && view.page==0)chooseDay(view.age);
+            if(shown && view.page==4)repaint();
             if(shown && view.page==1 && policy.until>0 && policy.until<=time(NULL)){policy.until=0;repaint();}
             return TRUE;
         }
@@ -506,6 +573,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return TRUE;
     case WM_SHOWWINDOW:
         if(!w)clearPeers();
+        if(!w && previewPortrait){clearPreview();layout(view.page,FALSE);}
         if(ui.ready && !exiting){
             localRefresh((BOOL)w,(BOOL)w);
             if(w)repaint();else releaseBuffer();
@@ -550,6 +618,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         else stop(TRUE);
         return TRUE;
     case WM_DESTROY:
+        if(floating){DestroyWindow(floating);floating=NULL;}
         if(displayListener)UnregisterPowerSettingNotification(displayListener);
         if (sessionEvents) WTSUnRegisterSessionNotification(h);
         Shell_NotifyIconW(NIM_DELETE,&tray);
@@ -591,5 +660,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
     GdiplusShutdown(gdip);
     if(SUCCEEDED(com))CoUninitialize();
     if (mutex) CloseHandle(mutex);
+    if(restartPath[0] && (INT_PTR)ShellExecuteW(NULL,L"open",restartPath,NULL,NULL,SW_SHOWNORMAL)<=32)
+        MessageBoxW(NULL,L"请从原目录手动打开新版 EchoDot。",title,MB_ICONINFORMATION);
     return 0;
 }

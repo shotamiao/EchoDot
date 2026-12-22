@@ -22,7 +22,7 @@ static struct Interface {
     GpFont *fonts[48][2];
     GpStringFormat *format;
     ARGB ink,sub,accent,green,warning,edge,rule,soft,quiet,solid,contrast,field;
-    Box items[180];
+    Box items[CONTROL_LIMIT];
 } ui;
 static WCHAR syncTitle[64]=L"尚未连接",syncMessage[136]=L"可选。留空也能查看本机数据。";
 
@@ -55,7 +55,9 @@ static void releaseBuffer(void){
         ui.buffer=NULL;
     }
 }
+static void releasePortraits(void);
 static void releaseUI(void){
+    releasePortraits();
     ui.ready=FALSE;
     releaseBuffer();
     if(ui.editFont)DeleteObject(ui.editFont);
@@ -275,13 +277,14 @@ static void option(int id){
     rect(x,y-11,42,22,11,on?ui.solid:tone(0xffc4d2df,0xff465e75),0,0);
     dot(x+(on?31:11),y,8,on?ui.contrast:tone(0xffffffff,0xffd3e2ee));
 }
+#include "portrait.h"
 static void banner(void){
-    symbol(BRAND,28,20,37,ui.accent);
+    drawPortrait(28,20,37,FALSE);
     words(L"EchoDot",73,14,154,46,25,1,ui.ink,LEFT_ALIGN);
-    rect(227,14,446,48,24,ui.soft,ui.edge,1);
-    static const int icons[]={OVERVIEW,SHIELD,SETTINGS,CLOUD};
-    for(int i=0;i<4;i++){
-        int id=i==3?ID_PEERS:i+ID_HOME;Box s=ui.items[id];
+    rect(193,14,548,48,24,ui.soft,ui.edge,1);
+    static const int icons[]={OVERVIEW,SHIELD,SETTINGS,CLOUD,DESKTOP};
+    for(int i=0;i<5;i++){
+        int id=i==4?ID_TOOLS:i==3?ID_PEERS:i+ID_HOME;Box s=ui.items[id];
         BOOL on=i==view.page;ARGB color=on?ui.accent:ui.sub;
         WCHAR t[24];GetDlgItemTextW(window,id,t,24);
         backdrop(id,on?ui.quiet:0,20);
@@ -490,8 +493,9 @@ static void peerPage(void){
     }
     button(ID_READ_PEER,ui.solid,ui.contrast,15,0);
     button(ID_LOCK_PEER,ui.quiet,ui.accent,15,0);
-    label(L"互联密钥仅本次读取使用。离开此页会清空快照。",49,516,370,26,13,ui.sub);
-    label(L"只读访问，不传应用名，不在后台轮询。",49,545,370,26,13,ui.sub);
+    option(ID_ALERTS);
+    label(L"仅开启提醒后加密保存密钥。关闭后删除。",49,534,370,23,13,ui.sub);
+    label(alertNote,49,559,370,23,13,ui.accent);
     titleRow(482,98,DESKTOP,L"我的设备");
     label(peerNote,482,136,370,25,14,ui.accent);
     if(!snapshot.count){
@@ -512,6 +516,53 @@ static void peerPage(void){
     words(pos,590,539,154,40,14,1,ui.sub,CENTER_ALIGN);
     button(ID_PREV_PEER,ui.quiet,snapshot.page?ui.accent:ui.sub,14,0);
     button(ID_NEXT_PEER,ui.quiet,(snapshot.page+1)*5<snapshot.count?ui.accent:ui.sub,14,0);
+}
+static void compactStatus(int x,int y,int connected,const WCHAR *power,int seconds){
+    rect(x,y,298,88,20,tone(0xfff3fbff,0xff14283a),ui.edge,1);
+    dot(x+23,y+28,5,connected==1?ui.green:ui.sub);
+    words(connected==1?L"已联网":connected==0?L"未联网":L"网络未知",x+38,y+10,128,35,18,1,ui.ink,LEFT_ALIGN);
+    WCHAR value[48],elapsed[48],caption[88];
+    if(wcschr(power,L';'))swprintf(value,48,L"%d%%",_wtoi(power));
+    else wcscpy(value,!wcscmp(power,L"ac")?L"外接电源":L"—");
+    words(value,x+155,y+10,123,34,20,1,ui.accent,RIGHT_ALIGN);
+    duration(elapsed,seconds);
+    swprintf(caption,88,L"今日  %ls",elapsed);
+    label(seconds<0?L"本机时长未记录":caption,x+18,y+46,195,29,13,ui.sub);
+    if(wcsstr(power,L";charging"))words(L"充电中",x+196,y+46,82,29,13,0,ui.sub,RIGHT_ALIGN);
+}
+static void toolsPage(void){
+    panel(24,78,418,248,FALSE);panel(24,342,418,262,FALSE);
+    panel(458,78,418,248,FALSE);panel(458,342,418,262,FALSE);
+    titleRow(48,98,DESKTOP,L"桌面速览");
+    option(ID_FLOAT);
+    compactStatus(84,186,view.connected,view.reading.power,view.record?view.book.seconds[0]:-1);
+    label(L"拖动移位，双击打开，右键关闭。锁屏时自动隐藏。",49,282,370,26,14,ui.sub);
+    int index=previewPortrait?previewIndex:activeIndex;
+    drawPortrait(48,354,44,TRUE);
+    words(index<0?L"自定义图标":faceNames[index],104,360,116,32,18,1,ui.ink,LEFT_ALIGN);
+    const WCHAR *hint=!previewPortrait?L"窗口与系统托盘":activeIndex<0 && index>=0?
+        L"应用后删除自选缩略图":L"预览中 · 确认后生效";
+    words(hint,218,360,200,32,13,0,ui.sub,RIGHT_ALIGN);
+    for(int i=0;i<FACE_COUNT;i++){
+        int id=ID_FACE_SUZU+i;Box area=ui.items[id];
+        BOOL chosen=index==i;
+        backdrop(id,chosen?ui.quiet:0,14);
+        if(chosen)rect(area.x,area.y,area.w,area.h,14,0,ui.accent,1.5f);
+        paintFace(faceBitmap(i),area.x+(area.w-50)/2,area.y+7,50);
+        words(faceNames[i],area.x,area.y+59,area.w,23,13,chosen,chosen?ui.accent:ui.sub,CENTER_ALIGN);
+    }
+    button(previewPortrait?ID_APPLY_ICON:ID_PICK_ICON,ui.solid,ui.contrast,15,0);
+    button(previewPortrait?ID_CANCEL_ICON:ID_DEFAULT_ICON,ui.quiet,ui.accent,14,0);
+    titleRow(482,98,CLOUD,L"版本更新");
+    option(ID_DAILY);
+    label(updateNote,482,190,370,25,14,ui.accent);
+    label(L"下载前询问，校验通过后再次确认安装。",482,218,370,24,13,ui.sub);
+    button(ID_CHECK_UPDATE,ui.solid,ui.contrast,15,0);
+    titleRow(482,364,SHIELD,L"配置迁移");
+    label(L"迁移主题、统计范围、应用级别与规则。",482,411,370,26,14,ui.ink);
+    label(L"不含密钥、服务地址或在线历史。",482,440,370,26,14,ui.sub);
+    label(L"暂停同步后可导入。应用分享将关闭。",482,469,370,25,13,ui.sub);
+    button(ID_IMPORT_PREF,ui.quiet,ui.accent,14,0);button(ID_EXPORT_PREF,ui.quiet,ui.accent,14,0);
 }
 static void settingsPage(void){
     panel(24,78,418,526,FALSE);panel(458,78,418,298,FALSE);panel(458,392,418,212,FALSE);
@@ -536,8 +587,8 @@ static void settingsPage(void){
     label(L"清除仅影响这台电脑的统计，网站数据保持不变。",482,249,371,25,14,ui.sub);
     line(482,290,852,290,ui.rule,1);
     button(ID_CLEAR,ui.quiet,ui.warning,14,0);
-    symbol(BRAND,482,414,30,ui.accent);
-    heading(L"EchoDot v0.5",522,411,245);
+    drawPortrait(482,414,30,FALSE);
+    heading(L"EchoDot v0.6",522,411,245);
     button(ID_PROJECT,0,ui.accent,14,0);
     line(482,507,852,507,ui.rule,1);
     button(ID_HIDE,ui.quiet,ui.accent,14,0);
@@ -555,7 +606,7 @@ static void renderScene(void){
     glow(185,612,523,371,tone(0xa6d1caff,0x8059378e));
     banner();
     if(view.page==0){hero();statistics();details();}
-    else if(view.page==1)sharePage();else if(view.page==3)peerPage();else settingsPage();
+    else if(view.page==1)sharePage();else if(view.page==3)peerPage();else if(view.page==4)toolsPage();else settingsPage();
     GdipDeleteGraphics(ui.g);ui.g=NULL;
     ui.dirty=FALSE;
 }

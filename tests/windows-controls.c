@@ -94,10 +94,45 @@ static int checkControls(void) {
     SetDlgItemTextW(window,ID_PEER_KEY,L"example");
     clearPeers();
     VERIFY(!snapshot.count && !GetWindowTextLengthW(GetDlgItem(window,ID_PEER_KEY)));
+    layout(4,FALSE);VERIFY(ui.items[ID_FLOAT].w && ui.items[ID_CHECK_UPDATE].w);
+    VERIFY(!ui.items[ID_PEER_KEY].w && !ui.items[ID_KEY].w);
+    VERIFY(defaultPortrait && !customPortrait && ui.items[ID_PICK_ICON].w);
+    VERIFY(!ui.items[ID_APPLY_ICON].w && !IsWindowEnabled(GetDlgItem(window,ID_DEFAULT_ICON)));
+    for(int i=0;i<5;i++){
+        VERIFY(ui.items[ID_FACE_SUZU+i].w && faceBitmap(i));
+        VERIFY(previewFace(i) && previewPortrait && previewIndex==i && !customPortrait);
+    }
+    layout(0,FALSE);VERIFY(!previewPortrait && activeIndex==0);
+    layout(4,FALSE);
+    previewPortrait=cropPortrait(defaultPortrait);
+    VERIFY(previewPortrait && !customPortrait);
+    BYTE pixels[PORTRAIT_BYTES];
+    VERIFY(portraitPixels(previewPortrait,pixels,FALSE));
+    GpBitmap *copy=portraitFromPixels(pixels);
+    VERIFY(copy);
+    ARGB a=0,b=0;
+    VERIFY(GdipBitmapGetPixel(copy,25,70,&a)==Ok && GdipBitmapGetPixel(previewPortrait,25,70,&b)==Ok);
+    VERIFY(a==b && (a>>24)==255);
+    GdipDisposeImage((GpImage*)copy);
+    layout(4,FALSE);VERIFY(ui.items[ID_APPLY_ICON].w && !ui.items[ID_PICK_ICON].w);
+    layout(0,FALSE);VERIFY(!previewPortrait && !customPortrait);
+    layout(4,FALSE);
+    Release rel={0};
+    const char info[]="{\"tag_name\":\"v0.10\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"EchoDot.exe\",\"uploader\":{\"id\":1},\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\",\"browser_download_url\":\"https://github.com/shotamiao/EchoDot/releases/download/v0.10/EchoDot.exe\"}]}";
+    VERIFY(metadata(info,&rel)==1 && rel.size==3 && fileMatches((BYTE*)"abc",3,rel.sha));
+    VERIFY(!fileMatches((BYTE*)"ABC",3,rel.sha));
+    VERIFY(metadata("{}", &rel)<0);
+    WNDCLASSW wc={0};wc.lpfnWndProc=deskProc;wc.hInstance=instance;wc.lpszClassName=L"EchoDotTestDesk";
+    VERIFY(RegisterClassW(&wc));
+    HWND small=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_TOPMOST|WS_EX_NOACTIVATE,wc.lpszClassName,L"",WS_POPUP,0,0,298,88,NULL,NULL,instance,NULL);
+    VERIFY(small);resizeDesk(small);
+    VERIFY(GetWindowLongW(small,GWL_EXSTYLE)&WS_EX_TOPMOST);
+    SendMessageW(small,WM_PAINT,0,0);
+    DestroyWindow(small);
     HDC dc=GetDC(window);
     for(int pass=0;pass<2;pass++){
         palette(pass);view.theme=pass?2:1;
-        for(int page=0;page<4;page++){
+        for(int page=0;page<5;page++){
             layout(page,FALSE);
             renderTo(dc,0,0,ui.width,ui.height);
             VERIFY(!ui.dirty && ui.bitmap);

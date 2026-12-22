@@ -58,3 +58,24 @@ test('peer power stays out of public records, away clears names, private snapsho
   const values=cmds.at(-1).slice(3+cmds.at(-1)[2]);
   assert(!values.join('').match(/Chrome|86,1|away/));
 });
+
+test('v0.6 private battery readings ride authenticated heartbeats, excluding self and stale reports',async t=>{
+  const rows=[at+'|0,0,55,20,30,70,0'];
+  const cmds=mock(t,rows);
+  const reqFor=k=>req(env.WINDOWS_TOKEN,{method:'POST',headers:{'X-EchoDot-Alerts':k}});
+  const key=env.ECHODOT_PEER_TOKEN;
+  assert.equal((await update(reqFor('bad'),'heartbeat',env)).headers.get('x-echodot-batteries'),null);
+  assert.equal((await update(reqFor(key),'offline',env)).headers.get('x-echodot-batteries'),null);
+  assert.equal(cmds.length,2);
+  const response=await update(reqFor(key),'heartbeat',env);
+  assert.equal(response.status,204);
+  assert.equal(response.headers.get('x-echodot-batteries'),'ED6;android,0,0,'+Buffer.from('Android 手机').toString('hex'));
+  assert.deepEqual(cmds.at(-1),['MGET','echodot:v5:peer:android']);
+  assert(!JSON.stringify(cmds).includes(key));
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  for(const value of [(at-420000)+'|0,0,55,20,30,70,0',at+'|-,1,50,50,50,50,1',null]){
+    rows[0]=value;
+    assert.equal((await update(reqFor(key),'heartbeat',env)).headers.get('x-echodot-batteries'),'ED6');
+  }
+  assert.equal((await update(reqFor(key),'heartbeat',{...env,ECHODOT_PEER_TOKEN:undefined})).headers.get('x-echodot-batteries'),null);
+});

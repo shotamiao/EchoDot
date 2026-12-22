@@ -259,6 +259,7 @@ public final class Pulse extends Service {
             if(activeSample && !hidden && version==generation){
                 if(include && peers())data.peer=data.peerReport(away);
                 data.away=away;
+                data.alertKey=ChargeAlerts.forHeartbeat(this,base);
             }
             int allowed=DevicePower.fields(prefs);
             data.fields=end?(allowed&Beacon.SYNC):data.fields&allowed;
@@ -272,6 +273,9 @@ public final class Pulse extends Service {
                 result=Beacon.post(base,key,true);
                 data=new Beacon.Reading();
             }
+            if(result==204 && !hidden && !end && version==generation && data.alertKey!=null)
+                ChargeAlerts.receive(this,data.batteries);
+            data.alertKey=null;
             String readings=data.summary();
             boolean sharingDetails=data.fields!=0;
             int code=result;
@@ -279,6 +283,7 @@ public final class Pulse extends Service {
                 try {
                     if (destroyed) return;
                     hiddenAck=hidden && code==204;
+                    if(code==204 && !skipped && !end)Updater.daily(getApplicationContext());
                     if(code==204 && !skipped)prefs.edit().putLong("lastSuccess",System.currentTimeMillis()).apply();
                     busy = false;
                     if (end) {

@@ -19,7 +19,7 @@ const save = (file,text) => writeFileSync(join(cwd,file),text);
 const opts = {cwd, windowsHide:true, encoding:'utf8', timeout:25000};
 const requests = [];
 const readings = [];
-const details=[],peers=[];
+const details=[],peers=[],alerts=[];
 const key = randomBytes(18).toString('base64url');
 const service = createServer(async (req,res) => {
   const chunks = [];
@@ -28,6 +28,8 @@ const service = createServer(async (req,res) => {
   peers.push([req.headers['x-echodot-peer']??null,req.headers['x-echodot-away']??null]);
   details.push(req.headers['x-echodot-details']);
   readings.push([req.headers['x-echodot-power']??null,req.headers['x-echodot-headset']??null]);
+  alerts.push(req.headers['x-echodot-alerts']??null);
+  if(req.headers['x-echodot-alerts'])res.setHeader('X-EchoDot-Batteries','ED6;phone,0,0,616263');
   res.writeHead(req.headers.authorization === 'Bearer '+key ? 204 : 401).end();
 });
 
@@ -88,6 +90,12 @@ int wmain(int argc, wchar_t **argv) {
     testPort=_wtoi(argv[4]);
     wcscpy(d.key,argv[2]);
     int mode=_wtoi(argv[3]);
+    if(mode==16 || mode==17){
+        WCHAR reply[8192]={0};
+        DWORD status=postWithAlerts(&d,mode==16,L"",NULL,L"test-alert",reply);
+        if(wcscmp(reply,mode==16?L"ED6;phone,0,0,616263":L""))return 66;
+        printf("%lu",status);return 0;
+    }
     if(mode>=4) {
         SYSTEM_POWER_STATUS status={0};
         status.ACLineStatus=1; status.BatteryFlag=8; status.BatteryLifePercent=0;
@@ -160,6 +168,12 @@ public class Check {
         if (!Beacon.validKey(args[1]) || Beacon.validKey("short")) throw new AssertionError();
         port=args[3];
         int mode=Integer.parseInt(args[2]);
+        if(mode==16 || mode==17){
+            Beacon.Reading r=new Beacon.Reading();r.alertKey="test-alert";
+            int status=Beacon.post(base,args[1],mode==16,"",r);
+            if(mode==16?!"ED6;phone,0,0,616263".equals(r.batteries):r.batteries!=null)throw new AssertionError();
+            System.out.print(status);return;
+        }
         if(mode>=4) {
             Beacon.Reading data=new Beacon.Reading();
             if(mode!=6) data.power(mode==5 ? -1 : 0,100,"charging");
@@ -240,6 +254,12 @@ for (const [device,program,args] of [
     assert.deepEqual(readings.slice(count),Array(3).fill([null,null]));
     assert.deepEqual(requests.slice(count),[['POST','/v1/heartbeat',''],['POST','/v1/heartbeat',''],['POST','/v1/offline','']]);
   });
+  test(device+' only sends the alert credential with an opted-in heartbeat and reads the private reply',async()=>{
+    const n=requests.length;
+    for(const mode of ['1','16','17'])assert.equal(await run('status.unit.internal',mode),'204');
+    assert.deepEqual(alerts.slice(n),[null,'test-alert',null]);
+    assert.deepEqual(requests.slice(n+1),[['POST','/v1/heartbeat',''],['POST','/v1/offline','']]);
+  });
   test(device+' maps boundary and unsupported hardware readings without network I/O',async()=>{
     const count=requests.length;
     assert.equal(await run('status.unit.internal','mapping'),'passed');
@@ -254,6 +274,6 @@ test('Windows native tabs, settings, chart and opt-in per-field controls',()=>{
   execFileSync('gcc',['-std=c11','-Os','-municode','-DUNICODE','-D_UNICODE','-DECHODOT_PREVIEW',
     '-D_WIN32_WINNT=0x0A00','-finput-charset=UTF-8',join(base,'tests','windows-controls.c'),'controls.o',
     '-o','controls.exe','-lwinhttp','-lshell32','-lcrypt32','-ladvapi32','-lcomctl32','-lgdi32','-luser32',
-    '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm'],opts);
+    '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm','-lcomdlg32'],opts);
   assert.equal(execFileSync(join(cwd,'controls.exe'),[],opts).trim(),'passed');
 });
