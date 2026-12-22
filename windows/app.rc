@@ -8,10 +8,12 @@ ID_FACE_FOX RCDATA "../android/res/drawable-nodpi/echo_fox.png"
 ID_FACE_BUNNY RCDATA "../android/res/drawable-nodpi/echo_bunny.png"
 ID_FACE_NIGHT RCDATA "../android/res/drawable-nodpi/echo_night.png"
 1 24 "app.manifest"
+LIFE_SQL RCDATA "../android/res/raw/life.sql"
+#include "life.rc"
 
 1 VERSIONINFO
-FILEVERSION 0,6,0,0
-PRODUCTVERSION 0,6,0,0
+FILEVERSION 0,7,0,0
+PRODUCTVERSION 0,7,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -22,11 +24,11 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "FileDescription", "EchoDot v0.6\0"
-            VALUE "FileVersion", "0.6.0.0\0"
+            VALUE "FileDescription", "EchoDot v0.7\0"
+            VALUE "FileVersion", "0.7.0.0\0"
             VALUE "OriginalFilename", "EchoDot.exe\0"
             VALUE "ProductName", "EchoDot\0"
-            VALUE "ProductVersion", "0.6\0"
+            VALUE "ProductVersion", "0.7\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -37,7 +39,7 @@ END
 
 ID_DIALOG DIALOGEX 0,0,420,280
 STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "EchoDot v0.6  ·  电脑在线状态"
+CAPTION "EchoDot v0.7  ·  电脑在线状态"
 FONT 10,"Microsoft YaHei UI",400,0,0x86
 BEGIN
     PUSHBUTTON "本机",ID_HOME,0,0,10,10,WS_TABSTOP
@@ -45,6 +47,7 @@ BEGIN
     PUSHBUTTON "设置",ID_CONFIG,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "互联",ID_PEERS,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "工具",ID_TOOLS,0,0,10,10,WS_TABSTOP
+    PUSHBUTTON "生活",ID_LIFE,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "自动",ID_THEME,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "连接网站",ID_CONNECT,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "7 天",ID_WEEK,0,0,10,10,WS_TABSTOP

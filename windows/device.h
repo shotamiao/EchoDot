@@ -113,7 +113,7 @@ static DWORD postWithAlerts(const Device *d, BOOL online, const WCHAR *app, cons
     int length = 0;
     if (online && (!data || !data->away) && d->shareApp && app && *app && wcslen(app) <= 48)
         length = WideCharToMultiByte(CP_UTF8,WC_ERR_INVALID_CHARS,app,(int)wcslen(app),body,sizeof(body),NULL,NULL);
-    HINTERNET session = WinHttpOpen(L"EchoDot/0.6",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    HINTERNET session = WinHttpOpen(L"EchoDot/0.7",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,WINHTTP_NO_PROXY_BYPASS,0);
     if (!session) return 0;
     WinHttpSetTimeouts(session,4500,5000,5000,5000);

@@ -281,17 +281,19 @@ static void option(int id){
 static void banner(void){
     drawPortrait(28,20,37,FALSE);
     words(L"EchoDot",73,14,154,46,25,1,ui.ink,LEFT_ALIGN);
-    rect(193,14,548,48,24,ui.soft,ui.edge,1);
+    rect(193,14,496,48,24,ui.soft,ui.edge,1);
     static const int icons[]={OVERVIEW,SHIELD,SETTINGS,CLOUD,DESKTOP};
     for(int i=0;i<5;i++){
         int id=i==4?ID_TOOLS:i==3?ID_PEERS:i+ID_HOME;Box s=ui.items[id];
         BOOL on=i==view.page;ARGB color=on?ui.accent:ui.sub;
         WCHAR t[24];GetDlgItemTextW(window,id,t,24);
         backdrop(id,on?ui.quiet:0,20);
-        int offset=i==1?15:21;
+        int offset=i==1?12:15;
         symbol(icons[i],s.x+offset,s.y+10,19,color);
         words(t,s.x+offset+26,s.y,s.w-offset-26,40,15,on,color,LEFT_ALIGN);
     }
+    backdrop(ID_LIFE,ui.soft,20);
+    words(L"生活",718,18,46,40,15,1,ui.accent,LEFT_ALIGN);
     backdrop(ID_THEME,ui.soft,20);
     symbol(view.theme==1?SUN:view.theme==2?MOON:AUTO,797,28,20,ui.accent);
     words(view.theme==1?L"浅色":view.theme==2?L"深色":L"自动",824,18,49,40,14,1,ui.accent,LEFT_ALIGN);
@@ -588,7 +590,7 @@ static void settingsPage(void){
     line(482,290,852,290,ui.rule,1);
     button(ID_CLEAR,ui.quiet,ui.warning,14,0);
     drawPortrait(482,414,30,FALSE);
-    heading(L"EchoDot v0.6",522,411,245);
+    heading(L"EchoDot v0.7",522,411,245);
     button(ID_PROJECT,0,ui.accent,14,0);
     line(482,507,852,507,ui.rule,1);
     button(ID_HIDE,ui.quiet,ui.accent,14,0);

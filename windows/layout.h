@@ -88,7 +88,8 @@ static void layout(int page,BOOL focus){
     if(page!=4)clearPreview();
     ui.hover=ui.pressed=0;view.page=page;
     memset(ui.items,0,sizeof(ui.items));
-    place(ID_HOME,197,18,102,40);place(ID_PUBLIC,299,18,132,40);place(ID_CONFIG,431,18,102,40);place(ID_PEERS,533,18,102,40);place(ID_TOOLS,635,18,102,40);
+    place(ID_HOME,197,18,92,40);place(ID_PUBLIC,289,18,120,40);place(ID_CONFIG,409,18,92,40);place(ID_PEERS,501,18,92,40);place(ID_TOOLS,593,18,92,40);
+    place(ID_LIFE,699,18,71,40);
     place(ID_THEME,780,18,96,40);
     if(page==0){
         place(ID_CONNECT,746,95,100,40);place(ID_WEEK,352,272,68,36);place(ID_MONTH,420,272,68,36);

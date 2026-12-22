@@ -1,4 +1,4 @@
-# EchoDot v0.6 · 仅在线状态服务
+# EchoDot v0.7 · 仅在线状态服务
 
 这是独立的 Cloudflare Worker 方案。它只保存每台设备最近一次在线上报的时间，默认对外只返回 `{"online":true}` 或 `{"online":false}`。它不提供应用名、电量、设备详情、最后在线时间、历史时间轴或个人统计。若需要这些信息，请改用 [完整服务](../server/README.md)。
 

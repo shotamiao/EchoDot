@@ -13,11 +13,11 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.6  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.7  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window,floating;
 static const WCHAR *alertNote=L"低电量 ≤ 20% 或充满时提醒。";
-static const WCHAR *updateNote=L"EchoDot v0.6  ·  正式版通道";
+static const WCHAR *updateNote=L"EchoDot v0.7  ·  正式版通道";
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;
@@ -54,6 +54,7 @@ static void updateChecks(void);
 #include "desktop.h"
 #include "charge-alerts.h"
 #include "updates.h"
+#include "life.h"
 
 static void status(const WCHAR *state, const WCHAR *info) {
     lstrcpynW(syncTitle,state,64);
@@ -374,6 +375,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         tray.hIcon = icon;
         lstrcpyW(tray.szTip,L"EchoDot");
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
+        lifeTick(TRUE);
         if (!RegGetValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG,RRF_RT_REG_SZ,NULL,NULL,NULL))
             CheckDlgButton(h,ID_AUTORUN,BST_CHECKED);
         alerts=!RegGetValueW(HKEY_CURRENT_USER,CONFIG,L"PrivateAlerts",RRF_RT_REG_BINARY,NULL,NULL,NULL);
@@ -484,6 +486,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         case ID_PREV_PEER:if(snapshot.page>0)snapshot.page--;repaint();break;
         case ID_NEXT_PEER:if((snapshot.page+1)*5<snapshot.count)snapshot.page++;repaint();break;
         case ID_CONNECT:changePage(2);break;
+        case ID_LIFE:openLife();break;
         case ID_THEME:
             view.theme=(view.theme+1)%3;
             storeValue(L"Theme",REG_DWORD,&view.theme,sizeof(view.theme));appearance();
@@ -552,6 +555,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     case WM_TIMER:
         if(w==DAILY_CHECK){checkRelease(FALSE,NULL);return TRUE;}
         if(w==PEER_TIMEOUT){clearPeers();peerNote=L"快照已过期，请重新读取。";repaint();return TRUE;}
+        if(w==LIFE_TIMER){lifeTick(FALSE);return TRUE;}
         if(w==LOCAL_TICK){
             BOOL shown=IsWindowVisible(h) && !IsIconic(h);
             localRefresh(shown,FALSE);
@@ -581,6 +585,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         if (!w && device.enabled && device.shareApp && !pausing && !exiting)
             SetTimer(h,AFTER_HIDE,5500,NULL);
         return FALSE;
+    case WM_TIMECHANGE:lifeTick(FALSE);return FALSE;
     case WM_POWERBROADCAST:
         if(w==PBT_APMSUSPEND){
             clearPeers();repaint();view.asleep=TRUE;
@@ -589,6 +594,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         }
         if(w==PBT_APMRESUMEAUTOMATIC || w==PBT_APMRESUMESUSPEND){
             view.asleep=FALSE;
+            lifeTick(FALSE);
             localRefresh(IsWindowVisible(h),TRUE);repaint();
         }
         if (w==PBT_POWERSETTINGCHANGE && l) {

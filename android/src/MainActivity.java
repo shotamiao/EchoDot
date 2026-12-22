@@ -201,6 +201,9 @@ public final class MainActivity extends Activity {
         brandTitle.setTag("brandTitle");brandTitle.setContentDescription("EchoDot，选择本机图标");
         brandTitle.setMinHeight(dp(48));brandTitle.setOnClickListener(v->choosePortrait());
         grow(header,brandTitle);
+        Button life=button("life","生活",14,v->startActivity(new Intent(this,LifeActivity.class)));
+        pad(life,13,5);life.setBackground(g.touch(g.soft,24));put(header,life,-2,-2,0,0);
+        put(header,new View(this),dp(6),1,0,0);
         String[] modes={"自动","浅色","深色"};
         theme=button("theme",modes[choice],13,v->{
             choice=(choice+1)%3;local.prefs.edit().putInt("theme",choice).apply();
@@ -461,7 +464,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
         selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
         label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
-        Button project=button("project","EchoDot v0.6   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.7   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -870,7 +873,7 @@ public final class MainActivity extends Activity {
             return;
         }
         String found=Updater.prefs(this).getString("found","");
-        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.6");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.7");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);

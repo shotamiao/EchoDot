@@ -1,12 +1,12 @@
-# 在 Windows 上构建 EchoDot v0.6
+# 在 Windows 上构建 EchoDot v0.7
 
-项目版本记录在 `VERSION`。Android 显示版本为 `0.6`，构建号为 `10`。Windows 文件版本为 `0.6.0.0`。Node.js 包版本为 `0.6.0`。接口仍使用 `/v1/`。
+项目版本记录在 `VERSION`。Android 显示版本为 `0.7`，构建号为 `11`。Windows 文件版本为 `0.7.0.0`。Node.js 包版本为 `0.7.0`。接口仍使用 `/v1/`。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
 
 ## 仅构建新版原生客户端
 
-以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/v0.6/`。普通构建也包含同一套界面。
+以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/v0.7/`。普通构建也包含同一套界面。
 
 ```powershell
 & { .\windows\build.ps1 -Glass }
@@ -25,7 +25,7 @@ node preview/build.mjs --live --fleet
 node preview/package.mjs
 ```
 
-生成 `release/v0.6/`、`release/EchoDot-v0.6.zip` 及独立服务包 `release/EchoDot-v0.6-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
+生成 `release/v0.7/`、`release/EchoDot-v0.7.zip` 及独立服务包 `release/EchoDot-v0.7-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
 
 下文的普通构建使用原始程序标识和配置位置。若本机已有旧版配置，普通 Windows 构建会沿用原配置。
 

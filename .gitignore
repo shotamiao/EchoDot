@@ -25,6 +25,16 @@ EchoDot-devices*.json
 *.cer
 *.mobileprovision
 
+# Private life records, SQLite journals and user exports
+*.edlife
+*.edlife.*
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+
 # Dependencies, native and packaged output
 node_modules/
 .build/

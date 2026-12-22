@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="me.echodot.presence" android:versionCode="10" android:versionName="0.6">
+    package="me.echodot.presence" android:versionCode="11" android:versionName="0.7">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -24,6 +24,8 @@
         android:usesCleartextTraffic="false" android:allowBackup="false">
         <provider android:name=".UpdateProvider" android:authorities="me.echodot.presence.update"
             android:grantUriPermissions="true" android:exported="false"/>
+        <activity android:name=".LifeActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"/>
+        <receiver android:name=".LifeReminder" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
@@ -49,6 +51,8 @@
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
             </intent-filter>
         </receiver>
     </application>

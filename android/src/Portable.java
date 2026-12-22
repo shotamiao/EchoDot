@@ -30,6 +30,6 @@ final class Portable {
     static boolean newer(String tag){
         if(tag==null || !tag.matches("v(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})"))return false;
         String[] parts=tag.substring(1).split("\\.");
-        return Integer.parseInt(parts[0])>0 || Integer.parseInt(parts[1])>6;
+        return Integer.parseInt(parts[0])>0 || Integer.parseInt(parts[1])>7;
     }
 }
