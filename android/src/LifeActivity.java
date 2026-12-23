@@ -94,7 +94,10 @@ public class LifeActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();visible=true;
-        if(store!=null)queue(600);
+        if(store!=null){
+            queue(600);PrivateDevice.tick(this);
+            if(getIntent().getBooleanExtra("space9",false)){getIntent().removeExtra("space9");account();}
+        }
         if(store!=null && !transferring && (editor==null || !editor.isShowing()))draw();
     }
     private void search(){
@@ -530,6 +533,119 @@ public class LifeActivity extends Activity {
             });
         },"life-sync").start();
     }
+    private void passwordTool(){
+        LinearLayout form=box(false);pad(form,22,6);
+        add(form,text("仅供设置或更换密码。请保存到密码管理器，另一台设备登录沿用已有密码。生成不会修改账户。",14,muted,false),-1,0,0);
+        Spinner size=new Spinner(this);
+        size.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"24 位","32 位","48 位"}));
+        size.setSelection(1);add(form,size,-1,0,5);
+        EditText value=field(form,"随机密码","",48,false);
+        value.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        value.setKeyListener(null);value.setTextIsSelectable(true);
+        add(form,text("显示 15 秒后隐藏，2 分钟后清空。手动复制可能留下剪贴板历史。",13,muted,false),-1,0,8);
+        Handler h=new Handler(Looper.getMainLooper());
+        Runnable mask=()->value.setTransformationMethod(android.text.method.PasswordTransformationMethod.getInstance());
+        Runnable generate=()->{
+            h.removeCallbacksAndMessages(null);mask.run();value.setText(Space.generate(new int[]{24,32,48}[size.getSelectedItemPosition()]));
+            h.postDelayed(()->value.setText(""),120000);
+        };
+        AlertDialog d=show(new AlertDialog.Builder(this).setTitle("本机密码工具").setView(form)
+            .setNeutralButton("重新生成",null).setPositiveButton("显示 / 隐藏",null).setNegativeButton("关闭",null));
+        d.getButton(-3).setOnClickListener(v->generate.run());
+        d.getButton(-1).setOnClickListener(v->{
+            h.removeCallbacks(mask);
+            if(value.getTransformationMethod()==null)mask.run();
+            else{value.setTransformationMethod(null);h.postDelayed(mask,15000);}
+        });
+        d.setOnDismissListener(v->{h.removeCallbacksAndMessages(null);value.setText("");});
+        generate.run();
+    }
+    private void account(){
+        if(store.record("spaceGet")!=null){deviceList();return;}
+        if(paired()){note("请先暂停旧版同步，再登录私人空间");return;}
+        LinearLayout form=box(false);pad(form,22,4);
+        add(form,text("在各台设备上使用同一个密码。登录后记住本机并向私人服务报告在线时间。",14,muted,false),-1,0,0);
+        EditText host=field(form,"私人服务网址","",238,false);
+        host.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);
+        EditText password=field(form,"已有个人密码","",256,false);
+        password.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        password.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_YES);
+        password.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+        Spinner kind=new Spinner(this);kind.setAdapter(new ArrayAdapter<String>(this,android.R.layout.simple_spinner_dropdown_item,new String[]{"Android 手机","Android 平板"}));
+        kind.setSelection(getResources().getConfiguration().smallestScreenWidthDp>=600?1:0);
+        add(form,kind,-1,0,6);
+        CheckBox life=new CheckBox(this),power=new CheckBox(this);
+        life.setText("同步本机已有 "+store.record("count")[0]+" 条及后续生活记录");
+        power.setText("允许我的其他设备查看电量和充电状态");
+        add(form,life,-1,0,3);add(form,power,-1,0,0);
+        add(form,text("生活同步默认关闭。开启后请仅在一台设备上打开提醒。",13,muted,false),-1,0,3);
+        ScrollView page=new ScrollView(this);page.addView(form);
+        AlertDialog d=show(new AlertDialog.Builder(this).setTitle("登录私人空间").setView(page)
+            .setNeutralButton("密码工具",null).setNegativeButton("取消",null).setPositiveButton("登录并记住",null));
+        d.getButton(-3).setOnClickListener(v->passwordTool());
+        d.setOnDismissListener(v->password.setText(""));
+        d.getButton(-1).setOnClickListener(v->{
+            String origin=Beacon.normalize(host.getText().toString()).toLowerCase(Locale.ROOT);
+            if(origin.isEmpty()){host.setError("请填写自己的 HTTPS 私人服务根地址");return;}
+            int count=Character.codePointCount(password.getText(),0,password.length());
+            if(count<20||count>128){password.setError("请输入 20 至 128 字符的个人密码");return;}
+            boolean sync=life.isChecked(),battery=power.isChecked();
+            String type=Space.TYPES[kind.getSelectedItemPosition()];
+            char[] pass=new char[password.length()];password.getText().getChars(0,pass.length,pass,0);
+            password.setText("");d.dismiss();
+            AlertDialog busy=show(new AlertDialog.Builder(this).setMessage("正在验证设备…").setCancelable(false));
+            new Thread(()->{
+                String code=null,error="请检查私人服务地址、网络和设备时间";
+                try{
+                    code=Space.login(origin,pass,type,sync,battery,PrivateDevice::request);
+                }catch(SecurityException e){error="请检查密码、设备授权或已登录设备数量";}
+                catch(Exception e){if("rate".equals(e.getMessage()))error="尝试次数过多，请稍后再试";}
+                final String result=code,notice=error;
+                runOnUiThread(()->{
+                    if(isDestroyed()||isFinishing()){discard(result);return;}
+                    busy.dismiss();
+                    if(result==null){note(notice);return;}
+                    try{
+                        LifeSync.pair(store,result,sync);
+                    }catch(Exception e){discard(result);note("未保存，请检查系统安全存储和原资料库关联");return;}
+                    PrivateDevice.mark(this,true);
+                    syncMessage="";badge();
+                    if(sync){LifeReminder.schedule(this,store);queue(0);}
+                    deviceList();
+                });
+            },"space-login").start();
+        });
+    }
+    private void discard(String code){
+        if(code!=null)new Thread(()->{try{new LifeWire(code).signed("logout");}catch(Exception ignored){}},"space-cancel").start();
+    }
+    private void deviceList(){
+        String[] row=store.record("spaceGet");if(row==null)return;
+        AlertDialog d=show(new AlertDialog.Builder(this).setTitle("我的设备").setMessage("正在读取私人快照…")
+            .setNeutralButton("退出登录",(v,i)->exitSpace()).setNegativeButton("关闭",null).setPositiveButton("刷新",(v,i)->deviceList()));
+        new Thread(()->{
+            String list;
+            try{
+                LifeWire w=LifeSync.unlock(row[0]);
+                list=PrivateDevice.list(this,w);
+            }catch(SecurityException e){list="授权已过期或被撤销，请检查系统时间或重新登录。";}
+            catch(Exception e){list="暂时无法连接，未更改本地数据。";}
+            final String msg=list;
+            runOnUiThread(()->{if(!isDestroyed()&&d.isShowing())d.setMessage(msg);});
+        },"space-list").start();
+    }
+    private void exitSpace(){
+        show(new AlertDialog.Builder(this).setTitle("退出私人空间？").setMessage("保留本地资料和待传记录，移除本机登录。已发送的请求可能完成。离线退出后可在管理端撤销旧设备。")
+            .setNegativeButton("取消",null).setPositiveButton("退出登录",(v,i)->{
+                String[] saved=store.record("spaceGet");
+                LifeWire old=null;
+                try{if(saved!=null)old=LifeSync.unlock(saved[0]);}catch(Exception ignored){}
+                PrivateDevice.mark(this,false);
+                watch(false);LifeSync.disconnect(store,false);syncMessage="";badge();
+                final LifeWire w=old;
+                if(w!=null)new Thread(()->{try{w.signed("logout");}catch(Exception ignored){}},"space-logout").start();
+            }));
+    }
     private void activation(){
         LinearLayout form=box(false);pad(form,22,8);
         add(form,text("确认后，已有及新增生活记录将加密同步至配对串中的私人服务。设备状态网站不参与。请仅使用自己的配对串。",14,muted,false),-1,0,0);
@@ -540,7 +656,7 @@ public class LifeActivity extends Activity {
         d.getButton(-1).setOnClickListener(v->{
             String value=code.getText().toString().trim();
             try{
-                LifeWire w=new LifeWire(value);
+                LifeWire w=new LifeWire(value);if(w.deviceKey!=null)throw new IllegalArgumentException();
                 show(new AlertDialog.Builder(this).setTitle("确认开启加密同步？").setMessage(w.host+"\n\n将加入本机已有 "+store.record("count")[0]+" 条及后续记录。初次连接后，请在一台设备上开启生活提醒。")
                     .setNegativeButton("取消",null).setPositiveButton("确认开启",(a,i)->{
                         try{
@@ -554,15 +670,21 @@ public class LifeActivity extends Activity {
     private void syncOptions(){
         String[] s=store.record("state");boolean linked=paired(),bound=!s[0].isEmpty(),primary=s[2].equals("1");
         ArrayList<String> actions=new ArrayList<>();
-        if(linked){actions.add("立即同步");actions.add("暂停并移除本机凭据");}else actions.add("配对设备");
+        boolean logged=store.record("spaceGet")!=null;
+        if(logged)actions.add("我的设备");
+        if(linked){actions.add("立即同步");if(!logged)actions.add("暂停并移除本机凭据");}
+        else if(!logged){actions.add("登录私人空间");actions.add("旧版配对设备");}
+        actions.add("密码工具");
         if(bound)actions.add(primary?"关闭本机生活提醒":"在本机接收生活提醒");
         actions.add("冲突与回收站");actions.add("本机备份与恢复");
-        if(bound&&!linked)actions.add("解除资料库关联");
+        if(bound&&!linked&&!logged)actions.add("解除资料库关联");
         String title=bound?"待传 "+s[3]+" · 冲突 "+s[4]+(syncMessage.isEmpty()?"":" · "+syncMessage):"仅本机保存";
         show(new AlertDialog.Builder(this).setTitle(title).setItems(actions.toArray(new String[0]),(d,i)->{
             String item=actions.get(i);
             if(item.equals("立即同步")){queue(0);return;}
-            if(item.equals("配对设备")){activation();return;}
+            if(item.equals("我的设备")||item.equals("登录私人空间")){account();return;}
+            if(item.equals("密码工具")){passwordTool();return;}
+            if(item.equals("旧版配对设备")){activation();return;}
             if(item.equals("冲突与回收站")){bin();return;}
             if(item.equals("本机备份与恢复")){options();return;}
             if(item.endsWith("生活提醒")){

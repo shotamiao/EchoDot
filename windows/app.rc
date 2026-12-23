@@ -12,8 +12,8 @@ LIFE_SQL RCDATA "../android/res/raw/life.sql"
 #include "life.rc"
 
 1 VERSIONINFO
-FILEVERSION 0,8,0,0
-PRODUCTVERSION 0,8,0,0
+FILEVERSION 0,9,0,0
+PRODUCTVERSION 0,9,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -24,11 +24,11 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "FileDescription", "EchoDot v0.8\0"
-            VALUE "FileVersion", "0.8.0.0\0"
+            VALUE "FileDescription", "EchoDot v0.9\0"
+            VALUE "FileVersion", "0.9.0.0\0"
             VALUE "OriginalFilename", "EchoDot.exe\0"
             VALUE "ProductName", "EchoDot\0"
-            VALUE "ProductVersion", "0.8\0"
+            VALUE "ProductVersion", "0.9\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -39,7 +39,7 @@ END
 
 ID_DIALOG DIALOGEX 0,0,420,280
 STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "EchoDot v0.8  ·  电脑在线状态"
+CAPTION "EchoDot v0.9  ·  电脑在线状态"
 FONT 10,"Microsoft YaHei UI",400,0,0x86
 BEGIN
     PUSHBUTTON "本机",ID_HOME,0,0,10,10,WS_TABSTOP
@@ -101,6 +101,7 @@ BEGIN
     AUTOCHECKBOX "向自己的设备共享实时电量",ID_ALLOW_PEER,0,0,10,10,WS_TABSTOP
     EDITTEXT ID_PEER_HOST,0,0,10,10,ES_AUTOHSCROLL | WS_TABSTOP
     EDITTEXT ID_PEER_KEY,0,0,10,10,ES_AUTOHSCROLL | ES_PASSWORD | WS_TABSTOP
+    PUSHBUTTON "私人空间",ID_SPACE,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "读取快照",ID_READ_PEER,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "清空",ID_LOCK_PEER,0,0,10,10,WS_TABSTOP
     PUSHBUTTON "上一页",ID_PREV_PEER,0,0,10,10,WS_TABSTOP

@@ -148,6 +148,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         prefs=getSharedPreferences("device",0);
+        if(prefs.contains("key"))PrivateDevice.load(prefs);
         local=LocalMonitor.get(this);
         choice=local.prefs.getInt("theme",0);
         if(choice<0 || choice>2)choice=0;
@@ -163,7 +164,7 @@ public final class MainActivity extends Activity {
         }
         range=local.prefs.getInt("range",7)==30?30:7;
         build(state!=null?state.getString("draft",""):prefs.getString("url",""),
-            prefs.getString("key",""),state!=null?state.getInt("scroll",0):0);
+            "",state!=null?state.getInt("scroll",0):0);
     }
 
     private void build(String address,String secret,int offset){
@@ -386,7 +387,7 @@ public final class MainActivity extends Activity {
         status=label(l,"",15,g.accent,6);status.setTypeface(Typeface.DEFAULT_BOLD);
         detail=label(l,"",13,g.secondary,4);
         url=field(l,"服务地址","https://status.example.com",address,false);
-        key=field(l,"本机密钥","粘贴 24 位手机密钥",secret,true);
+        key=field(l,"本机密钥",prefs.contains("statusCipher")?"已加密保存 · 留空沿用":"粘贴 24 位手机密钥",secret,true);
         action=button("toggle","",15,v->toggle());add(l,action,13);
         Switch boot=option(l,"boot","开机解锁后恢复同步",
             v->prefs.edit().putBoolean("boot",((Switch)v).isChecked()).apply());
@@ -464,7 +465,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
         selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
         label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
-        Button project=button("project","EchoDot v0.8   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.9   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -522,7 +523,7 @@ public final class MainActivity extends Activity {
             }).show();
     }
     private Button updateAction;
-    private Switch alertSwitch;
+    private Switch alertSwitch,spaceBackground;
     private TextView alertStatus;
     private void chooseSettings(boolean save){
         Intent i=new Intent(save?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
@@ -662,7 +663,20 @@ public final class MainActivity extends Activity {
     }
     private void interconnect(LinearLayout p,String base){
         LinearLayout l=panel(p,"我的设备","screen",0);
-        peerMessage=label(l,"使用独立的互联只读密钥查看设备，离开此页即锁定。",13,g.secondary,6);
+        Button privateSpace=button("space9","私人空间  ·  登录与设备列表",15,v->startActivity(new Intent(this,LifeActivity.class).putExtra("space9",true)));
+        privateSpace.setBackground(g.touch(g.soft,18));add(l,privateSpace,8);
+        spaceBackground=option(l,"space-background","仅在私人空间保持后台在线",v->{
+            if(Pulse.active&&!Pulse.privateOnly){render();return;}
+            boolean on=spaceBackground.isChecked();
+            prefs.edit().putBoolean("only9",on).apply();
+            try{
+                Intent i=new Intent(this,Pulse.class);
+                if(on){startForegroundService(i);askNotifications();}
+                else if(Pulse.privateOnly)startService(i.setAction(Pulse.PAUSE));
+            }catch(RuntimeException e){prefs.edit().remove("only9").apply();message("系统未允许后台运行");render();}
+        });
+        label(l,"登录后可开启。公开同步运行时会复用定时更新，隐身期间暂停。",13,g.secondary,5);
+        peerMessage=label(l,"旧版互联  ·  可选，读取后离开此页即锁定。",13,g.secondary,12);
         peerUrl=field(l,"互联服务","https://status.example.com",base,false);
         peerUrl.setTag("peerUrl");
         peerKey=field(l,"互联只读密钥","粘贴 43 位密钥","",true);
@@ -675,7 +689,7 @@ public final class MainActivity extends Activity {
             alertSwitch.setChecked(false);
             String host=prefs.getString("url","");
             String token=peerKey.getText().toString().trim();
-            if(!Pulse.active || Pulse.stopping || host.isEmpty() || !host.equals(Beacon.normalize(peerUrl.getText().toString()))){
+            if(!Pulse.active || Pulse.privateOnly || Pulse.stopping || host.isEmpty() || !host.equals(Beacon.normalize(peerUrl.getText().toString()))){
                 message("请先开启同步，并使用与同步相同的服务地址");return;
             }
             if(!token.matches("[A-Za-z0-9_-]{43}")){peerKey.setError("请先填写互联只读密钥");return;}
@@ -843,6 +857,8 @@ public final class MainActivity extends Activity {
             return;
         }
         if(page==3){
+            spaceBackground.setChecked(prefs.getBoolean("only9",false));
+            spaceBackground.setEnabled(prefs.getBoolean("space9",false)&&!Pulse.stopping&&(Pulse.privateOnly||(!Pulse.active&&!prefs.getBoolean("enabled",false))));
             alertSwitch.setChecked(ChargeAlerts.enabled(this));
             alertStatus.setText(ChargeAlerts.note(this));
             peerSwitch.setChecked(prefs.getBoolean("peerPower",false));
@@ -873,13 +889,13 @@ public final class MainActivity extends Activity {
             return;
         }
         String found=Updater.prefs(this).getString("found","");
-        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.8");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.9");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);
         url.setEnabled(!running);key.setEnabled(!running);
         action.setEnabled(!Pulse.stopping);
-        action.setText(Pulse.stopping?"正在暂停…":running?"暂停同步":"保存并开始同步");
+        action.setText(Pulse.stopping?"正在暂停…":Pulse.privateOnly?"暂停私人后台":running?"暂停同步":"保存并开始同步");
         action.setTextColor(running?g.accent:g.buttonText);
         action.setBackground(g.touch(running?g.quiet:g.button,16));
         record.setChecked(local.enabled());
@@ -908,6 +924,7 @@ public final class MainActivity extends Activity {
             getIntent().setAction(null);go(2,0);
             scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
         }
+        PrivateDevice.tick(this);
         local.attach(LocalMonitor.ACTIVITY);
         local.changed=this::render;
         LocalStandby.changed=this::render;
@@ -1020,14 +1037,18 @@ public final class MainActivity extends Activity {
         String base = Beacon.normalize(url.getText().toString());
         String token = key.getText().toString().trim();
         if (base.isEmpty()) { url.setError("请填写自己部署的 HTTPS 根地址，不能使用示例域名、端口或路径"); url.requestFocus(); return; }
+        String old=PrivateDevice.load(prefs),previous=prefs.getString("url","");
+        if(token.isEmpty()&&base.equals(previous))token=old;
         if (!Beacon.validKey(token)) { key.setError("请仅粘贴等号后的 24 位手机密钥"); key.requestFocus(); return; }
         url.setText(base);
-        key.setText(token);
+        key.setText("");
         SharedPreferences.Editor update=prefs.edit();
-        if(!base.equals(prefs.getString("url","")) || !token.equals(prefs.getString("key","")))
+        if(!base.equals(prefs.getString("url","")) || !token.equals(old))
             update.remove("lastSuccess");
         if(!base.equals(prefs.getString("url","")) && ChargeAlerts.enabled(this))ChargeAlerts.forget(this);
-        update.putString("url",base).putString("key",token).putBoolean("enabled",true).apply();
+        if(!PrivateDevice.save(prefs,base,token)){message("无法使用系统安全存储，请检查锁屏设置");return;}
+        key.setHint("已加密保存 · 留空沿用");
+        update.putBoolean("enabled",true).apply();
         getSystemService(InputMethodManager.class).hideSoftInputFromWindow(key.getWindowToken(),0);
         action.setEnabled(false);
         try{

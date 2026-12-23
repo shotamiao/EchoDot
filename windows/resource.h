@@ -72,7 +72,8 @@
 #define ID_FACE_NIGHT 187
 #define ID_FACE_CAT 188
 #define ID_LIFE 189
-#define CONTROL_LIMIT 190
+#define ID_SPACE 190
+#define CONTROL_LIMIT 191
 #define LIFE_SQL 201
 #define LIFE_DIALOG 202
 #define L_TAB 203

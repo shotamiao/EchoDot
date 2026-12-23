@@ -269,6 +269,6 @@ test('an embedded public page can show status but cannot present an owner key pr
   const frame=p.frameLocator('iframe');
   await frame.locator('article').waitFor();
   assert(await frame.locator('#statistics').isHidden());
-  assert.equal(await frame.locator('input[type=password]').count(),0);
+  assert.equal(await frame.locator('input[type=password],#site-dialog,#site-open').count(),0);
   assert.equal(requests,0);
 });

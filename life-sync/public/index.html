@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<title>我的设备 · EchoDot</title>
+<link rel="stylesheet" href="/space.css">
+<script src="/space.js" defer></script>
+</head>
+<body>
+<header><b><i></i>EchoDot</b><span>私人空间</span></header>
+<main>
+<h1>我的设备</h1>
+<p id="message" role="status">正在检查登录状态…</p>
+<form hidden id="login" method="post" action="/api/space">
+<label for="password">个人密码</label>
+<input id="password" required autocomplete="current-password" type="password" maxlength="256" placeholder="输入已有的个人密码">
+<label class="check"><input id="remember" type="checkbox"> 在这台私人设备上保持登录 30 天</label>
+<button id="submit">登录查看</button>
+</form>
+<section hidden id="dashboard">
+<div id="actions"><button id="refresh">刷新状态</button><button class="quiet" id="exit">退出登录</button></div>
+<div id="devices"></div>
+</section>
+</main>
+<footer>仅显示已授权的设备快照。生活记录保留在客户端。<br>
+<a href="https://github.com/shotamiao/EchoDot" rel="noreferrer">EchoDot v0.9 · shotamiao</a></footer>
+</body></html>

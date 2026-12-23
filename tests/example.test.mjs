@@ -38,7 +38,7 @@ async function capture(page,name){
 for(const width of [1080,375]) {
   test('offline example works without any service at width '+width,async t=>{
     const {page,remote}=await tab(t,width);
-    await page.goto(new URL('server/public/index.html',root).href);
+    await page.goto(new URL('server/public/example.html',root).href);
     await checkCredit(page);
     assert.match(await page.locator('body').innerText(),/模拟数据/);
     const cards=page.getByRole('article');
@@ -95,7 +95,7 @@ test('opt-in deployment reads only same-origin status and clears stale data', as
       return route.fulfill({json:{asOf,online:true,devices:{windows,android}}});
     }
     if(!['/','/example.js','/example.css'].includes(path))return route.abort();
-    const name=path==='/'?'index.html':path.slice(1);
+    const name=path==='/'?'example.html':path.slice(1);
     const contentType=path==='/'?'text/html; charset=utf-8':path.endsWith('.js')?'text/javascript; charset=utf-8':'text/css';
     const bytes=readFileSync(new URL('server/public/'+name,root),'utf8');
     return route.fulfill({contentType,body:bytes.replace('data-source="demo"','data-source="live"')});
@@ -115,7 +115,7 @@ test('opt-in deployment reads only same-origin status and clears stale data', as
 
 test('lightweight example switches to multiple devices with independent battery fields',async t=>{
   const {page,remote}=await tab(t,350);
-  await page.goto(new URL('server/public/index.html',root).href);
+  await page.goto(new URL('server/public/example.html',root).href);
   for(let i=0;i<4;i++)await page.locator('#action').click();
   assert.equal(await page.locator('article').count(),4);
   assert.match(await page.locator('#summary').innerText(),/3 \/ 4/);
@@ -138,7 +138,7 @@ test('lightweight view respects lock, per-field publication, zero battery, expir
       return r.fulfill({json:{asOf,online:true,devices:{windows}}});
     }
     if(!['/','/example.js','/example.css'].includes(path))return r.abort();
-    const file=path==='/'?'index.html':path.slice(1);
+    const file=path==='/'?'example.html':path.slice(1);
     const type=path==='/'?'text/html':path.endsWith('.js')?'text/javascript':'text/css';
     return r.fulfill({body:readFileSync(new URL('server/public/'+file,root),'utf8').replace('data-source="demo"','data-source="live"'),contentType:type+';charset=utf-8'});
   });

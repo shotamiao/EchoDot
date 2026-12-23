@@ -177,7 +177,7 @@
   function card(info) {
     const now = snapshot.asOf;
     const d = snapshot.devices[info.key];
-    const state = stateAt(d, now, now);
+    const state = live && !info.history && !isOnline(d,now) ? '离线' : stateAt(d, now, now);
     const online = state === '在线';
     const away=online && d.away;
     const app = online && !away && d.appUntil > now ? d.app : null;
@@ -617,7 +617,7 @@
     const privateMode = config.mode === 'private' || (!live && !visible.length);
     const summaryOnly = config.mode === 'online';
     const source = privateMode ? null : sourceData;
-    const count = source ? visible.filter(d=>isOnline(source.devices[d.key],source.asOf)).length : 0;
+    const count = live && source && summaryOnly ? Number(source.online) : source ? visible.filter(d=>isOnline(source.devices[d.key],source.asOf)).length : 0;
     const details = source && !summaryOnly;
     const multiple=Boolean(details && visible.length>2);
     document.querySelector('.sheet').classList.toggle('fleet',multiple);
@@ -632,7 +632,7 @@
     $('device-section').hidden = !details;
     $('devices').replaceChildren();
     clearGraph();
-    const awaitingFirst = source && !count && visible.every(d=>source.devices[d.key].trackedFrom == null);
+    const awaitingFirst = source && !count && visible.length>0 && visible.every(d=>(!live || d.history) && source.devices[d.key].trackedFrom == null);
     let summary;
     if (privateMode) summary = '状态未公开';
     else if (!source) summary = '状态未知';
@@ -645,7 +645,7 @@
     document.querySelector('#quiet use').setAttribute('href',privateMode?'#i-hide':'#i-eye');
     const shown=details ? visible.filter(info=>matches(filter,info,source)) : [];
     snapshot = details ? visibleSnapshot(source,shown) : null;
-    statistics.show(Boolean(details && !document.getElementById('enter-guest')?.hidden),visible,source);
+    statistics.show(live ? Boolean(sourceData) : Boolean(details && !document.getElementById('enter-guest')?.hidden),visible,source);
     if (!snapshot) return;
     $('filter-empty').hidden=shown.length!==0;
     $('devices').append(...shown.map(card));

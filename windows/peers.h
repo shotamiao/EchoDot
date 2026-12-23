@@ -40,7 +40,7 @@ typedef struct {unsigned version;WCHAR host[256],key[46];Snapshot data;} PeerJob
 static void freePeer(PeerJob *job){SecureZeroMemory(job,sizeof(*job));LocalFree(job);}
 static DWORD WINAPI fetchPeers(void *arg){
     PeerJob *job=arg;
-    HINTERNET session=WinHttpOpen(L"EchoDot/0.8",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
+    HINTERNET session=WinHttpOpen(L"EchoDot/0.9",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0);
     if(session)WinHttpSetTimeouts(session,4500,5000,5000,5000);
     HINTERNET conn=session?WinHttpConnect(session,job->host,INTERNET_DEFAULT_HTTPS_PORT,0):NULL;
     HINTERNET req=conn?WinHttpOpenRequest(conn,L"GET",L"/v1/peers",NULL,NULL,NULL,

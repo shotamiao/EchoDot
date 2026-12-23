@@ -265,7 +265,7 @@ function createPreviewSettings(types, onChange, onGuest) {
   }
   function sync() {
     rules.update(value);
-    document.title = value.name + '的状态 · EchoDot v0.8 多设备预览';
+    document.title = value.name + '的状态 · EchoDot v0.9 多设备预览';
     document.querySelector('h1').textContent = value.name;
     $('bio').textContent = value.bio;
     $('bio').hidden = !value.bio;
@@ -571,7 +571,12 @@ function createPreviewSettings(types, onChange, onGuest) {
   }
   $('guest-preview').addEventListener('click',()=>guest(true));
   $('enter-guest').addEventListener('click',()=>guest(true));
-  $('exit-guest').addEventListener('click',()=>guest(false));
+  if(location.protocol==='file:')$('exit-guest').addEventListener('click',()=>guest(false));
+  else queueMicrotask(()=>{
+    guest(true);
+    $('exit-guest').hidden=true;
+    dialog.remove();
+  });
   fillForm();
   sync();
   return {

@@ -14,7 +14,7 @@ test('native client metadata, resources and user agents match VERSION',()=>{
   assert.match(version,/^\d+\.\d+$/);
   const manifest=read('android/AndroidManifest.xml');
   assert(manifest.includes('android:versionName="'+version+'"'));
-  assert(Number(manifest.match(/android:versionCode="(\d+)"/)[1])>=10);
+  assert(Number(manifest.match(/android:versionCode="(\d+)"/)[1])>=13);
   const rc=read('windows/app.rc');
   for(const field of ['FILEVERSION','PRODUCTVERSION'])assert(rc.includes(field+' '+win.replaceAll('.',',')));
   assert(!rc.includes('VS_FF_PRERELEASE'));
@@ -27,7 +27,7 @@ test('native client metadata, resources and user agents match VERSION',()=>{
 });
 
 test('web pages, CLI, documentation and npm package versions agree',()=>{
-  for(const file of ['server/package.json','worker/package.json','worker/package-lock.json','preview/tests/package.json']) {
+  for(const file of ['life-sync/package.json','server/package.json','worker/package.json','worker/package-lock.json','preview/tests/package.json']) {
     const pkg=JSON.parse(read(file));
     assert.equal(pkg.version,semver,file);
     if(pkg.packages)assert.equal(pkg.packages[''].version,semver);

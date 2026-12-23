@@ -23,11 +23,14 @@ final class LifeSync {
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return gen.generateKey();
     }
-    static void pair(LifeStore db,String code)throws Exception{
+    static void pair(LifeStore db,String code)throws Exception{pair(db,code,true);}
+    static void pair(LifeStore db,String code,boolean sync)throws Exception{
         LifeWire wire=new LifeWire(code);
         Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,wrapper(true));
         String sealed=LifeWire.hex(c.getIV())+LifeWire.hex(c.doFinal(code.getBytes(US_ASCII)));
         db.atomic(()->{
+            if(wire.deviceKey!=null)db.execute("spacePut",sealed);
+            if(!sync)return;
             String prior=db.record("state")[0];
             if(prior.isEmpty()){db.execute("pair",wire.vault);db.execute("includeAll");}
             else if(!prior.equals(wire.vault))throw new SecurityException();
@@ -43,7 +46,7 @@ final class LifeSync {
     }
     static void disconnect(LifeStore db,boolean reset){
         db.atomic(()->{
-            db.execute("forget");
+            db.execute("forget");db.execute("spaceOut");
             if(reset){db.execute("resetQueue");db.execute("resetVault");}
         });
         try{KeyStore k=KeyStore.getInstance("AndroidKeyStore");k.load(null);k.deleteEntry(ALIAS);}catch(Exception ignored){}

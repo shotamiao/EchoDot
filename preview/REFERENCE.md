@@ -1,4 +1,6 @@
-# EchoDot v0.8 多设备状态页与管理设置 · 本地预览
+# EchoDot v0.9 多设备状态页与管理设置 · 本地预览
+
+这一页用于本地模拟。实际公网设置请见[网站管理与权限](../server/README.md#网站管理与权限)。
 
 选择“多台设备”可以查看两台电脑和两台手机的在线状态、电量与耳机。按电脑、手机或在线筛选时，设备卡片和时间轴一起更新。页首仍显示全部可见设备的在线数量。选择“查看时段”可以统计任意设备在线、至少两台同时在线的时间，重叠时段不会重复相加。应用名、设备及耳机电量都不会写入时间轴。
 
@@ -85,7 +87,7 @@
 
 ## 本地修改
 
-源文件放在 [src](./src/)。主页由 `template.html`、`theme.css`、`fleet.css` 和 `app.js` 组成。`statistics.html`、`statistics.js` 和 `statistics.css` 负责图表，`stats-demo.js` 与 `stats-access.js` 分别用于离线与实时页面。`demo.js` 提供虚构数据，`live.js` 在独立的实时构建中读取同源接口。管理设置在 `settings.html`、`settings.css` 和 `settings.js`。应用名过滤、取色、图片取景分别在 `rules.js`、`wallpaper.js`、`framing.js`。修改源码或内置壁纸后，在预览目录运行 `node build.mjs --live` 重新生成单文件页面。构建只使用 Node.js 内置模块。内置图片会嵌入页面，本机选择的图片和设置不会被写入 HTML。直接复制 HTML 给别人时，对方会看到默认示例。
+源文件放在 [src](./src/)。主页由 `template.html`、`theme.css`、`fleet.css` 和 `app.js` 组成。`statistics.html`、`statistics.js` 和 `statistics.css` 负责图表，`stats-demo.js` 与 `stats-access.js` 分别用于离线与实时页面。`demo.js` 提供虚构数据，`live.js` 在独立的实时构建中读取同源接口。公网管理在 `site.html`、`site.css` 和 `site.js`，由 `server/api/admin.js` 验证身份。模拟设置在 `settings.html`、`settings.css` 和 `settings.js`。应用名过滤、取色、图片取景分别在 `rules.js`、`wallpaper.js`、`framing.js`。修改源码或内置壁纸后，在预览目录运行 `node build.mjs --live` 重新生成单文件页面。构建只使用 Node.js 内置模块。内置图片会嵌入页面，本机选择的图片和设置不会被写入 HTML。直接复制 HTML 给别人时，对方会看到默认示例。
 
 ### 开发时验证
 

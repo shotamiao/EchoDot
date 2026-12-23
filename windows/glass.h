@@ -493,7 +493,8 @@ static void peerPage(void){
         label(i?L"互联只读密钥":L"服务地址",49,b.y-47,350,28,14,ui.ink);
         rect(48,b.y-12,370,48,12,ui.field,focused(id)?ui.accent:ui.rule,focused(id)?1.6f:1);
     }
-    button(ID_READ_PEER,ui.solid,ui.contrast,15,0);
+    button(ID_SPACE,ui.solid,ui.contrast,15,0);
+    button(ID_READ_PEER,ui.quiet,ui.accent,15,0);
     button(ID_LOCK_PEER,ui.quiet,ui.accent,15,0);
     option(ID_ALERTS);
     label(L"仅开启提醒后加密保存密钥。关闭后删除。",49,534,370,23,13,ui.sub);
@@ -590,7 +591,7 @@ static void settingsPage(void){
     line(482,290,852,290,ui.rule,1);
     button(ID_CLEAR,ui.quiet,ui.warning,14,0);
     drawPortrait(482,414,30,FALSE);
-    heading(L"EchoDot v0.8",522,411,245);
+    heading(L"EchoDot v0.9",522,411,245);
     button(ID_PROJECT,0,ui.accent,14,0);
     line(482,507,852,507,ui.rule,1);
     button(ID_HIDE,ui.quiet,ui.accent,14,0);

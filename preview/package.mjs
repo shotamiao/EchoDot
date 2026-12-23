@@ -41,7 +41,7 @@ if(!live.includes("fetch('/v1/devices'") || live.includes('localStorage') ||
    !read('DeviceList.html').equals(source('preview/device-list.html')))
   throw Error('Rebuild the pages with --live --fleet first.');
 const files=[
-  'package.json','vercel.json','.vercelignore',
+  'package.json','vercel.json','.vercelignore','admin-password.mjs','api/admin.js','lib/site.js','README.md',
   'api/peers.js','api/devices.js','api/stats.js','api/heartbeat.js','api/offline.js','api/status.js',
   'lib/peers.js','lib/devices.js','lib/history.js','lib/statistics.js','lib/power.js','lib/presence.js'
 ];

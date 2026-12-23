@@ -36,7 +36,7 @@ static void lifeBadge(void){
 static void lifeQueue(UINT ms){
     if(lp&&hasAccess()){SetTimer(lp->h,LIFE_PUSH,ms,NULL);lifeBadge();}
 }
-static BOOL lifePair(const char *code,const Wire *wire){
+static BOOL save9(const char *code,const Wire *wire,BOOL sync){
     DATA_BLOB input={(DWORD)strlen(code)+1,(BYTE*)code},wrapped={0};
     if(!CryptProtectData(&input,L"EchoDot Life 8",NULL,NULL,NULL,CRYPTPROTECT_UI_FORBIDDEN,&wrapped))return FALSE;
     DWORD len=0;BOOL ok=FALSE;
@@ -46,15 +46,16 @@ static BOOL lifePair(const char *code,const Wire *wire){
     const WCHAR *v[]={vault},*secret[]={encoded};
     if(!lifeWrite("BEGIN IMMEDIATE",0,NULL))goto done;
     BOOL existing=hasVault();
-    if((existing?lifeNumber("SELECT count(*) FROM sync_state WHERE vault=?",0,vault)==1:
+    if((!wire->signedIn||lifeWrite("spacePut",1,secret))&&(!sync||((existing?lifeNumber("SELECT count(*) FROM sync_state WHERE vault=?",0,vault)==1:
         lifeWrite("pair",1,v)&&lifeWrite("includeAll",0,NULL))&&
-        lifeWrite("remember",1,secret)&&lifeWrite("COMMIT",0,NULL))ok=TRUE;
+        lifeWrite("remember",1,secret)))&&lifeWrite("COMMIT",0,NULL))ok=TRUE;
     else lifeWrite("ROLLBACK",0,NULL);
 done:
     LocalFree(wrapped.pbData);SecureZeroMemory(encoded,sizeof encoded);return ok;
 }
-static BOOL lifeUnlock(Wire *wire){
-    void *q=lifeQuery("credential",0,NULL);if(!q)return FALSE;
+static BOOL lifePair(const char *code,const Wire *wire){return save9(code,wire,TRUE);}
+static BOOL unlock9(Wire *wire,const char *name){
+    void *q=lifeQuery(name,0,NULL);if(!q)return FALSE;
     BYTE encrypted[1600];DATA_BLOB src={sizeof encrypted,encrypted},dst={0};
     BOOL ok=ls.step(q)==100 && CryptStringToBinaryW(ls.col(q,0),0,CRYPT_STRING_BASE64,encrypted,&src.cbData,NULL,NULL);
     ls.finish(q);
@@ -62,6 +63,7 @@ static BOOL lifeUnlock(Wire *wire){
     ok=dst.cbData && !dst.pbData[dst.cbData-1] && wireParse(wire,(char*)dst.pbData);
     SecureZeroMemory(dst.pbData,dst.cbData);LocalFree(dst.pbData);return ok;
 }
+static BOOL lifeUnlock(Wire *w){return unlock9(w,"credential");}
 static void freeBatch(LifeBatch *b){
     if(!b)return;
     free(b->body);free(b->reply);SecureZeroMemory(b,sizeof *b);free(b);
@@ -270,20 +272,27 @@ static INT_PTR CALLBACK binDialog(HWND h,UINT m,WPARAM w,LPARAM l){
     }
     return FALSE;
 }
+#include "space.h"
 static void lifeSyncMenu(void){
     HMENU menu=CreatePopupMenu();if(!menu)return;
     BOOL paired=hasAccess(),bound=hasVault(),primary=lifeNumber("state",2,NULL)==1;
     WCHAR prompt[100];swprintf(prompt,100,L"待传 %d 条  ·  冲突 %d 条",lifeNumber("state",3,NULL),lifeNumber("state",4,NULL));
     AppendMenuW(menu,MF_DISABLED,9,prompt);
+    BOOL account=spaceActive();
+    if(account||!paired)AppendMenuW(menu,MF_STRING,7,account?L"我的设备…":L"登录私人空间…");
     if(paired){
-        AppendMenuW(menu,MF_STRING,1,L"立即同步");AppendMenuW(menu,MF_STRING,2,L"暂停并移除本机凭据");
-    }else AppendMenuW(menu,MF_STRING,3,L"配对设备…");
+        AppendMenuW(menu,MF_STRING,1,L"立即同步");
+        if(!account)AppendMenuW(menu,MF_STRING,2,L"暂停并移除本机凭据");
+    }else if(!account)AppendMenuW(menu,MF_STRING,3,L"旧版配对设备…");
+    AppendMenuW(menu,MF_STRING,8,L"密码工具…");
     if(bound)AppendMenuW(menu,MF_STRING,4,primary?L"关闭本机生活提醒":L"在本机接收生活提醒");
     AppendMenuW(menu,MF_STRING,5,L"冲突与回收站…");
-    if(bound&&!paired)AppendMenuW(menu,MF_STRING,6,L"解除资料库关联…");
+    if(bound&&!paired&&!account)AppendMenuW(menu,MF_STRING,6,L"解除资料库关联…");
     RECT r;GetWindowRect(GetDlgItem(lp->h,258),&r);
     int action=TrackPopupMenu(menu,TPM_RETURNCMD|TPM_NONOTIFY,r.left,r.top,0,lp->h,NULL);DestroyMenu(menu);
     if(!action)return;
+    if(action==7){openSpace();return;}
+    if(action==8){DialogBoxW(instance,MAKEINTRESOURCEW(278),lp->h,generator9);return;}
     if(action==1){
         if(lp->dirty){lifeText(L_INFO,L"请先保存当前记录");return;}
         syncRounds=0;lifeQueue(10);return;

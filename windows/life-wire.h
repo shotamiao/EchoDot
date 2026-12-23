@@ -2,7 +2,7 @@
 #include <stdlib.h>
 #include <string.h>
 #define WIRE_LIMIT 1060000
-typedef struct {WCHAR host[240]; char token[65],vault[65]; BYTE key[32];} Wire;
+typedef struct {WCHAR host[240]; char token[65],vault[65]; BYTE key[32],signing[104];BOOL signedIn,power;} Wire;
 static void wireHex(char *s,BYTE *p,size_t n){
     const char digits[]="0123456789abcdef";
     for(size_t i=0;i<n;i++){*s++=digits[p[i]>>4];*s++=digits[p[i]&15];}
@@ -19,7 +19,12 @@ static BOOL wireBytes(BYTE *p,const char *s,size_t n){
 }
 static BOOL wireParse(Wire *w,const char *code){
     const char *end=strchr(code,'|');
-    if(!end||end-code<12||end-code>238||strncmp(code,"https://",8)||strlen(end)!=130||end[65]!='|')return FALSE;
+    if(!end||end-code<12||end-code>238||strncmp(code,"https://",8)||(strlen(end)!=130&&strlen(end)!=341)||end[65]!='|')return FALSE;
+    w->signedIn=strlen(end)==341;
+    if(w->signedIn){
+        if(end[130]!='|'||end[339]!='|'||(end[340]!='0'&&end[340]!='1')||!wireBytes(w->signing,end+131,104))return FALSE;
+        w->power=end[340]=='1';
+    }
     size_t n=(size_t)(end-code-8);
     if(strspn(code+8,"abcdefghijklmnopqrstuvwxyz0123456789-.")!=n||code[8]=='-'||code[8]=='.')return FALSE;
     const char *dot=strrchr(code+8,'.');
@@ -64,18 +69,20 @@ done:
     if(plain){SecureZeroMemory(plain,n);free(plain);}
     free(raw);return result;
 }
-static DWORD wireExchange(const Wire *w,char *body,char **reply){
+static DWORD wirePost(const Wire *w,const char *body,char **reply,const char *auth){
     DWORD status=0,limit=WINHTTP_OPTION_REDIRECT_POLICY_NEVER,bytes=0,n=sizeof status;
-    HINTERNET session=WinHttpOpen(L"EchoDot-Life/0.8",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
-    WCHAR headers[256];char *buf=NULL;
+    HINTERNET session=WinHttpOpen(L"EchoDot-Life/0.9",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
+    WCHAR headers[512];char *buf=NULL;
     if(!session)return 0;
     WinHttpSetTimeouts(session,6000,7000,10000,13000);
     conn=WinHttpConnect(session,w->host,443,0);if(!conn)goto done;
-    req=WinHttpOpenRequest(conn,L"POST",L"/api/sync",NULL,NULL,NULL,WINHTTP_FLAG_SECURE);
+    req=WinHttpOpenRequest(conn,L"POST",auth?L"/api/space":L"/api/sync",NULL,NULL,NULL,WINHTTP_FLAG_SECURE);
     if(!req||!WinHttpSetOption(req,WINHTTP_OPTION_REDIRECT_POLICY,&limit,sizeof limit))goto done;
-    swprintf(headers,256,L"Content-Type: text/plain\r\nAuthorization: Bearer %hs\r\nX-Echo-Vault: %hs\r\n",w->token,w->vault);
+    if(auth&&*auth)swprintf(headers,512,L"Content-Type: text/plain\r\nAuthorization: %hs\r\n",auth);
+    else if(auth)wcscpy(headers,L"Content-Type: text/plain\r\n");
+    else swprintf(headers,512,L"Content-Type: text/plain\r\nAuthorization: Bearer %hs\r\nX-Echo-Vault: %hs\r\n",w->token,w->vault);
     DWORD len=(DWORD)strlen(body);
-    if(!WinHttpSendRequest(req,headers,-1L,body,len,len,0)||!WinHttpReceiveResponse(req,NULL)||
+    if(!WinHttpSendRequest(req,headers,-1L,(void*)body,len,len,0)||!WinHttpReceiveResponse(req,NULL)||
         !WinHttpQueryHeaders(req,WINHTTP_QUERY_STATUS_CODE|WINHTTP_QUERY_FLAG_NUMBER,NULL,&status,&n,NULL)||status!=200)goto done;
     status=0;buf=malloc(WIRE_LIMIT+2);if(!buf)goto done;
     do{
@@ -90,3 +97,5 @@ done:
     if(conn)WinHttpCloseHandle(conn);
     WinHttpCloseHandle(session);return status;
 }
+
+#include "space-wire.h"

@@ -6,6 +6,7 @@ node_modules
 tests
 README.md
 devices.example.json
+admin-password.mjs
 **/*.p12
 **/*-devices.txt
 .local

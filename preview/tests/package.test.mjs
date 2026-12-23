@@ -19,8 +19,8 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
   const folder=mkdtempSync(join(root,'.build','unpack-'));
   const extract=(name,target,count)=>py(['-c',"import sys,zipfile,pathlib\nwith zipfile.ZipFile(sys.argv[1]) as archive:\n    assert len(archive.namelist()) == int(sys.argv[3])\n    assert archive.testzip() is None\n    for path in archive.namelist():\n        assert not pathlib.Path(path).is_absolute() and '..' not in pathlib.Path(path).parts and ':' not in path\n    archive.extractall(sys.argv[2])",
     join(root,'release',name+'.zip'),join(folder,target),String(count)]);
-  extract('EchoDot-'+tag,'full',23);
-  extract('EchoDot-'+tag+'-server','live',16);
+  extract('EchoDot-'+tag,'full',27);
+  extract('EchoDot-'+tag+'-server','live',20);
   const from=(part,file)=>read(join(folder,part,file));
   assert(from('full','EchoDot.exe').includes(Buffer.from('EchoDot '+tag,'utf16le')));
   const manifest=py(['-c',"import zipfile,sys\nwith zipfile.ZipFile(sys.argv[1]) as apk:\n    assert apk.testzip() is None\n    print(apk.read('AndroidManifest.xml').hex())",
@@ -30,7 +30,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
     assert(from('full',name).includes('EchoDot '+tag),name+' must match VERSION');
   assert.equal(JSON.parse(from('live','package.json')).version,tag.slice(1)+'.0');
   const files=from('full','SHA256SUMS.txt').toString().trim().split(/\r?\n/);
-  assert.equal(files.length,22);
+  assert.equal(files.length,26);
   const domains=new Set();
   for(const row of files){
     const [digest,file]=row.split('  ');
@@ -45,7 +45,7 @@ test('local archives pass inventory, byte comparison, actual API and glass page 
       for(const match of text.matchAll(/https?:\/\/([A-Za-z0-9.-]+)/g))domains.add(match[1]);
     }
   }
-  console.log('Verified 22 hashes and both archives. Text URL hosts:',[...domains].join(', '));
+  console.log('Verified 26 hashes and both archives. Text URL hosts:',[...domains].join(', '));
   const browser=await launch();
   t.after(()=>browser.close());
   const page=await browser.newPage({viewport:{width:1280,height:935},serviceWorkers:'block'});

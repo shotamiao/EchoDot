@@ -33,7 +33,7 @@ static LRESULT CALLBACK controlEvents(HWND c,UINT msg,WPARAM w,LPARAM l,UINT_PTR
                 FillRect(dc,&area,ui.fieldBrush);
                 SetTextColor(dc,rgb(ui.sub));SetBkMode(dc,TRANSPARENT);
                 SelectObject(dc,ui.editFont);
-                DrawTextW(dc,(id==ID_HOST || id==ID_PEER_HOST)?L"https://status.example.com":id==ID_PEER_KEY?L"粘贴 43 位互联密钥":L"粘贴 24 位电脑密钥",
+                DrawTextW(dc,(id==ID_HOST || id==ID_PEER_HOST)?L"https://status.example.com":id==ID_PEER_KEY?L"粘贴 43 位互联密钥":device.key[0]?L"已加密保存 · 同地址留空沿用":L"粘贴 24 位电脑密钥",
                     -1,&area,DT_LEFT|DT_SINGLELINE|DT_VCENTER|DT_NOPREFIX);
                 RestoreDC(dc,saved);
             }
@@ -110,7 +110,7 @@ static void layout(int page,BOOL focus){
     }else if(page==3){
         place(ID_ALLOW_PEER,41,136,384,44);
         place(ID_PEER_HOST,61,279,344,24);place(ID_PEER_KEY,61,377,344,24);
-        place(ID_READ_PEER,48,439,235,46);place(ID_LOCK_PEER,295,439,123,46);
+        place(ID_SPACE,48,439,136,46);place(ID_READ_PEER,192,439,135,46);place(ID_LOCK_PEER,335,439,83,46);
         place(ID_ALERTS,41,489,384,44);
         place(ID_PREV_PEER,482,539,105,40);place(ID_NEXT_PEER,747,539,105,40);
     }else{

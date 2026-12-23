@@ -1,35 +1,24 @@
-// Read-only companion to the offline editor. No credentials, client names,
-// stored preferences or cross-origin endpoints belong in this build.
+// Public rendering always uses the server-filtered visitor view.
 function createPageSource() {
   'use strict';
   const $=id=>document.getElementById(id);
   const button=$('reload');
+  const prefs={zone:'beijing',seconds:true,mode:'details'};
+  const updateTheme=siteControls(refresh);
   const ui={
     live:true,scene:'live',roster:[],snapshot:null,start,
     get time(){return this.snapshot?.asOf;},
-    configure(){return {value:{zone:'beijing',seconds:true,mode:'details'},permits:()=>true};}
+    configure(){return {value:prefs,permits:()=>true};}
   };
-  const scheme=matchMedia('(prefers-color-scheme: dark)');
-  let chosen=null;
-  function theme() {
-    const dark=chosen??scheme.matches;
-    document.documentElement.dataset.theme=dark?'dark':'light';
-    const label=dark?'切换到浅色模式':'切换到深色模式';
-    $('theme').title=label;
-    $('theme').setAttribute('aria-label',label);
-    $('theme').querySelector('use').setAttribute('href',dark?'#i-day':'#i-night');
-  }
-  scheme.addEventListener('change',theme);
-  $('theme').addEventListener('click',()=>{chosen=!(chosen??scheme.matches);theme();});
-  theme();
-
   let request,timer,expiry,draw;
   const number=n=>Number.isSafeInteger(n) && n>0;
   const valid=n=>Number.isInteger(n) && n>=0 && n<=100;
   function decode(data) {
     if (!number(data?.asOf) || !data.devices || Array.isArray(data.devices)) throw Error('Invalid response');
     const entries=Object.entries(data.devices);
-    if (!entries.length || entries.length>32) throw Error('Invalid roster');
+    const mode=data.mode??'details';
+    if(!['details','online','private'].includes(mode)||(mode==='details'?!entries.length:
+      entries.length!==0||typeof data.online!=='boolean')||entries.length>32) throw Error('Invalid roster');
     const roster=[];
     const devices=Object.create(null);
     for (const [key,d] of entries) {
@@ -42,7 +31,7 @@ function createPageSource() {
       const name=typeof d.name==='string' && d.name.length<=48 && d.name ? d.name :
         mobile?'Android 手机':'Windows 电脑';
       roster.push({key,slot:'row-'+roster.length,css:mobile?'phone':'pc',icon:mobile?'mobile':'pc',
-        name,short:name,seen:true,history:true,power:true,headset:true});
+        name,short:name,seen:d.seen!==false,history:d.history!==false,power:true,headset:true});
       const ac=!mobile && d.power?.state==='ac' && d.power.percent===null;
       const battery=valid(d.power?.percent) && ['battery','charging','plugged','full','unknown'].includes(d.power.state);
       const phones=d.headset && (valid(d.headset.percent) || d.headset.percent===null);
@@ -57,7 +46,7 @@ function createPageSource() {
         power:battery||ac ? d.power:null,headset:phones?d.headset:null,
         app:!d.details?.away && typeof d.app==='string' && d.app.length<=96?d.app:null};
     }
-    return {roster,devices,asOf:data.asOf};
+    return {roster,devices,asOf:data.asOf,mode,online:data.online,site:data.site||{}};
   }
   function present(data,since) {
     clearTimeout(expiry);
@@ -78,12 +67,21 @@ function createPageSource() {
         if(boundary>now)next=Math.min(next,boundary);
     }
     ui.roster=data.roster;
-    ui.snapshot={devices,asOf:now};
+    ui.snapshot={devices,asOf:now,online:data.online};
+    const {site}=data;
+    prefs.mode=data.mode;
+    prefs.order=site.order;
+    prefs.zone=site.zone||'beijing';
+    document.querySelector('h1').textContent=site.title||'设备状态';
+    $('bio').textContent=site.bio||'';
+    $('bio').hidden=!site.bio;
+    updateTheme(site);
     draw();
     if(Number.isFinite(next)) expiry=setTimeout(()=>present(data,since),Math.min(next-now,30000));
   }
   function unknown() {
     clearTimeout(expiry);
+    prefs.mode='details';
     ui.snapshot=null;
     ui.roster=[];
     draw();

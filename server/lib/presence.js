@@ -1,10 +1,11 @@
 import { timingSafeEqual } from 'node:crypto';
 
 import {batteryReply,peerKey,peerEnabled,privateReport,peerView} from './peers.js';
+import {publicSnapshot,siteKey} from './site.js';
 import { registry } from './devices.js';
 import { aggregate,statsEnabled,statsRead } from './statistics.js';
 import { powerReport, reportDetails } from './power.js';
-import { readCommand, safeLabel, snapshot, writeCommand } from './history.js';
+import { readCommand, safeLabel, writeCommand } from './history.js';
 
 const noStore = { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' };
 const publicRead = { ...noStore, 'Access-Control-Allow-Origin': '*' };
@@ -35,8 +36,8 @@ async function query(request, env, detailed) {
   if (request.method !== 'GET') return empty(405, { ...headers, Allow: 'GET' });
   try {
     const devices = registry(env);
-    const raw = await redis(readCommand(detailed,devices), env);
-    return Response.json(snapshot(raw,Date.now(),detailed,devices), {headers});
+    const raw = await redis([...readCommand(detailed,devices),siteKey], env);
+    return Response.json(publicSnapshot(raw,Date.now(),detailed,devices,env.ECHODOT_ADMIN_HASH!==undefined), {headers});
   } catch {
     return empty(503, headers);
   }

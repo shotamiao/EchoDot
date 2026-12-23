@@ -15,7 +15,7 @@ public final class Pulse extends Service {
     static final String TICK = "me.echodot.presence.TICK";
     static final String CHANGE = "me.echodot.presence.CHANGE";
     static final String LEAVE = "me.echodot.presence.LEAVE";
-    static boolean active, stopping;
+    static boolean active, stopping, privateOnly;
     static String status = "尚未连接";
     static String detail = "填入服务地址和手机密钥即可开始。";
     static Runnable listener;
@@ -157,11 +157,27 @@ public final class Pulse extends Service {
             return START_STICKY;
         }
         if (!active) {
+            privateOnly=!prefs.getBoolean("enabled",false)&&prefs.getBoolean("space9",false)&&prefs.getBoolean("only9",false);
             base = prefs.getString("url", "");
-            key = prefs.getString("key", "");
+            key = privateOnly?"":PrivateDevice.load(prefs);
             status = "正在连接";
             detail = "正在确认网站能否收到心跳…";
             startForeground(1, notification());
+        }
+        if(privateOnly){
+            if(PAUSE.equals(action)||!prefs.getBoolean("space9",false)||!prefs.getBoolean("only9",false)){
+                prefs.edit().remove("only9").apply();active=false;stopping=true;cancel();
+                stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY;
+            }
+            if(!active){
+                LocalMonitor.get(this).attach(LocalMonitor.SYNC);
+                if(LocalStandby.running)stopService(new Intent(this,LocalStandby.class));
+                active=true;
+                getSystemService(ConnectivityManager.class).registerDefaultNetworkCallback(networks);
+                watching=true;
+            }
+            requestUpdate();
+            return START_STICKY;
         }
         if (PAUSE.equals(action) || !prefs.getBoolean("enabled", false)) {
             prefs.edit().putBoolean("enabled", false).apply();
@@ -218,8 +234,28 @@ public final class Pulse extends Service {
                 SystemClock.elapsedRealtime()+remaining+100,alarm);
         }
     }
+    // Reuse the existing service and five-minute cadence without touching the
+    // public host, application sensor, Bluetooth monitor or public device key.
+    private void privateTick(){
+        main.removeCallbacks(timer);
+        AlarmManager alarms=getSystemService(AlarmManager.class);
+        alarms.cancel(alarm);
+        long remaining=prefs.getLong("invisibleUntil",0)-System.currentTimeMillis();
+        if(prefs.getInt("mode",1)==3||remaining>0){
+            report("已隐身","已暂停私人状态上报。");
+            if(prefs.getInt("mode",1)!=3)scheduleRestore(1,remaining);
+            return;
+        }
+        if(getSystemService(ConnectivityManager.class).getActiveNetwork()!=null){
+            lastRun=SystemClock.elapsedRealtime();PrivateDevice.tick(this);
+            report("私人空间","只向私人空间更新设备状态，未开启公开上报。");
+            main.postDelayed(timer,PERIOD);
+            alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,lastRun+PERIOD,alarm);
+        }else report("等待联网","联网后自动更新私人设备状态。");
+    }
     private void send(boolean end) {
         if (!end && (busy || !active || destroyed)) return;
+        if(privateOnly){if(!end)privateTick();return;}
         busy = true;
         pending = false;
         main.removeCallbacks(changedPower);
@@ -257,6 +293,7 @@ public final class Pulse extends Service {
                 (!label.isEmpty() && (!Foreground.unlocked(this) || !Foreground.allowed(this))))label="";
             if(version!=generation || end || hidden)data=new Beacon.Reading();
             if(activeSample && !hidden && version==generation){
+                PrivateDevice.tick(this);
                 if(include && peers())data.peer=data.peerReport(away);
                 data.away=away;
                 data.alertKey=ChargeAlerts.forHeartbeat(this,base);
@@ -339,7 +376,7 @@ public final class Pulse extends Service {
         destroyed = true;
         LocalMonitor.get(this).detach(LocalMonitor.SYNC);
         cancel();
-        active = stopping = false;
+        active = stopping = privateOnly = false;
         queue.shutdown();
         if (listener != null) listener.run();
         super.onDestroy();

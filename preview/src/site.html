@@ -1,0 +1,21 @@
+<dialog class="site-box" id="guest-theme" aria-labelledby="theme-heading">
+  <div class="site-head"><h2 id="theme-heading">我的主题</h2><button data-close aria-label="关闭主题">×</button></div>
+  <div class="site-content">
+    <p>仅在当前标签页生效，不会更改网站设置。</p>
+    <fieldset><legend>明暗</legend><div class="swatches" id="guest-scheme"></div></fieldset>
+    <fieldset><legend>配色</legend><div class="swatches" id="guest-palette"></div></fieldset>
+  </div>
+  <div class="site-foot"><button id="guest-reset">跟随网站</button><button class="primary" data-close>完成</button></div>
+</dialog>
+<dialog class="site-box" id="site-dialog" aria-labelledby="site-heading">
+  <div class="site-head"><h2 id="site-heading">网站管理</h2><span id="site-access">需验证身份</span><button data-close aria-label="关闭管理">×</button></div>
+  <form id="site-login" class="site-content" hidden>
+    <label>网站管理员密码<input id="site-password" type="password" autocomplete="current-password" maxlength="256" required></label>
+    <p>仅用于管理公开页面。请勿输入生活空间密码或设备密钥。</p>
+    <button type="submit" class="primary">登录管理</button>
+  </form>
+  <div id="site-tabs" hidden></div>
+  <div class="site-content" id="site-edit" hidden></div>
+  <p id="site-message" role="status" aria-live="polite"></p>
+  <div class="site-foot" id="site-actions" hidden><button id="site-logout">退出登录</button><button id="site-save" class="primary">保存到网站</button></div>
+</dialog>

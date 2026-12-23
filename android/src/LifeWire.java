@@ -9,6 +9,8 @@ import static java.nio.charset.StandardCharsets.US_ASCII;
 
 final class LifeWire {
     final String host,vault;
+    String deviceKey;
+    boolean power;
     private final String token;
     private final SecretKeySpec key;
     static final int LIMIT=1060000;
@@ -18,8 +20,12 @@ final class LifeWire {
     }
     LifeWire(String code)throws GeneralSecurityException{
         String[] p=code.split("\\|",-1);
-        if(p.length!=3||p[0].length()>238||!p[0].matches("https://[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}")||
+        if((p.length!=3&&p.length!=5)||p[0].length()>238||!p[0].matches("https://[a-z0-9][a-z0-9.-]*\\.[a-z]{2,}")||
             !p[1].matches("[a-f0-9]{64}")||!p[2].matches("[a-f0-9]{64}")||p[1].equals(p[2]))throw new IllegalArgumentException();
+        if(p.length==5){
+            if(!p[3].matches("[a-f0-9]{64,1024}")||!p[4].matches("[01]"))throw new IllegalArgumentException();
+            deviceKey=p[3];power=p[4].equals("1");
+        }
         host=p[0];token=p[1];key=new SecretKeySpec(unhex(p[2]),"AES");
         vault=hex(MessageDigest.getInstance("SHA-256").digest(p[2].getBytes(US_ASCII)));
     }
@@ -52,15 +58,25 @@ final class LifeWire {
         c.init(Cipher.DECRYPT_MODE,key,new GCMParameterSpec(128,raw,0,12));c.updateAAD(aad(seq,op));
         return new String(c.doFinal(raw,12,raw.length-12),US_ASCII);
     }
-    String exchange(String body)throws IOException{
-        HttpsURLConnection conn=(HttpsURLConnection)new URL(host+"/api/sync").openConnection();
+    String exchange(String body)throws Exception{
+        if(deviceKey!=null)return signed("sync\n"+body);
+        return post(host,body,"Bearer "+token,vault);
+    }
+    String signed(String body)throws Exception{
+        if(deviceKey==null)throw new SecurityException();
+        return post(host,body,Space.sign(token,deviceKey,body),null);
+    }
+    static String post(String host,String body,String authorization,String vault)throws IOException{
+        HttpsURLConnection conn=(HttpsURLConnection)new URL(host+(vault==null?"/api/space":"/api/sync")).openConnection();
         try{
             conn.setInstanceFollowRedirects(false);conn.setUseCaches(false);conn.setConnectTimeout(7000);conn.setReadTimeout(13000);
             conn.setRequestMethod("POST");conn.setDoOutput(true);
-            conn.setRequestProperty("Content-Type","text/plain");conn.setRequestProperty("Authorization","Bearer "+token);
-            conn.setRequestProperty("X-Echo-Vault",vault);conn.setFixedLengthStreamingMode(body.length());
+            conn.setRequestProperty("Content-Type","text/plain");if(authorization!=null)conn.setRequestProperty("Authorization",authorization);
+            if(vault!=null)conn.setRequestProperty("X-Echo-Vault",vault);
+            conn.setFixedLengthStreamingMode(body.length());
             try(OutputStream out=conn.getOutputStream()){out.write(body.getBytes(US_ASCII));}
             int code=conn.getResponseCode();
+            if(code==429)throw new IOException("rate");
             if(code==403||code==409)throw new SecurityException();
             if(code!=200)throw new IOException();
             try(InputStream in=conn.getInputStream()){

@@ -49,7 +49,7 @@ test('separate status, summary compatibility, TTL, and non-cached reads',async t
     assert.equal(opt.headers.Authorization,'Bearer test-only');
     const command=JSON.parse(opt.body);
     calls.push(command);
-    const result=command.length===11 ? actual : [null,actual[1],null,actual[6]];
+    const result=command.length===12 ? [...actual,null] : [null,actual[1],null,actual[6],null];
     return Response.json({result});
   });
   const summary=await status(get(),env);
@@ -66,7 +66,7 @@ test('separate status, summary compatibility, TTL, and non-cached reads',async t
   assert.equal(devices.android.app,'微信');
   assert.equal(devices.windows.lastSeen,now-5000);
   assert.equal(devices.android.lastSeen,now-3000);
-  assert.deepEqual(calls,[readCommand(false),readCommand(true)]);
+  assert.deepEqual(calls,[false,true].map(d=>[...readCommand(d),'echodot:v9:site']));
   assert(!JSON.stringify(calls[0]).includes('app'));
   const faded=snapshot(actual,now+103000,true);
   assert(faded.devices.android.online && !faded.devices.android.app);

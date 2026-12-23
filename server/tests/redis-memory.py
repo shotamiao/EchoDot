@@ -11,12 +11,18 @@ state, lifetimes = {}, {}
 
 
 def call(op, key, *args):
+    if op == "INCR":
+        state[key] = str(int(state.get(key, 0)) + 1)
+        return int(state[key])
+    if op == "EXPIRE":
+        lifetimes[key] = args[0]
+        return 1
     if op == "GET":
         return state.get(key)
     if op == "SET":
         state[key] = args[0]
         if len(args) == 3:
-            assert args[1] == "EX" and args[2] > 0
+            assert args[1] == "EX" and int(args[2]) > 0
             lifetimes[key] = args[2]
         else:
             assert len(args) == 1

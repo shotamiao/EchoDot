@@ -71,3 +71,7 @@
 /*linked*/SELECT count(*) FROM life_secret
 /*changeCount*/SELECT count(*) FROM changes
 /*lastTicket*/SELECT max(ticket) FROM recycle
+/*initSpace*/CREATE TABLE IF NOT EXISTS space_device(slot INTEGER PRIMARY KEY CHECK(slot=1),sealed TEXT NOT NULL)
+/*spacePut*/INSERT OR REPLACE INTO space_device VALUES(1,?)
+/*spaceGet*/SELECT sealed FROM space_device
+/*spaceOut*/DELETE FROM space_device

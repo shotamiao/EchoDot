@@ -2,7 +2,7 @@
 from pathlib import Path
 from lupa.lua51 import LuaRuntime
 
-code=Path("life-sync/api/sync.mjs").read_text("utf8").split("String.raw\N{GRAVE ACCENT}")[1].split("\N{GRAVE ACCENT}")[0]
+code=Path("life-sync/history.mjs").read_text("utf8").split("String.raw\N{GRAVE ACCENT}")[1].split("\N{GRAVE ACCENT}")[0]
 lua=LuaRuntime()
 allowed={"phone","desktop"}
 log=[]

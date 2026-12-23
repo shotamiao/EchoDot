@@ -5,3 +5,4 @@ admin.mjs
 README.md
 *.edlife*
 *.db*
+setup.mjs
