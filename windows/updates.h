@@ -132,7 +132,7 @@ static BOOL installRelease(Release *r){
     DWORD n=GetModuleFileNameW(NULL,original,MAX_PATH);
     if(!n || n>MAX_PATH-42 || !fileMatches(r->data,r->size,r->sha))return FALSE;
     swprintf(temp,MAX_PATH,L"%ls.%lu.new",original,GetCurrentProcessId());
-    swprintf(backup,MAX_PATH,L"%ls.v0.9.bak",original);
+    swprintf(backup,MAX_PATH,L"%ls.v0.10.bak",original);
     HANDLE h=CreateFileW(temp,GENERIC_WRITE,0,NULL,CREATE_NEW,FILE_ATTRIBUTE_NORMAL,NULL);
     if(h==INVALID_HANDLE_VALUE)return FALSE;
     DWORD written=0;
@@ -148,7 +148,7 @@ static void finishRelease(Release *r){
     if(exiting){freeRelease(r);return;}
     WCHAR prompt[300];
     if(r->result<0)updateNote=L"无法连接或校验失败，请稍后重试。";
-    else if(!r->result)updateNote=L"当前已是最新版本  ·  v0.9";
+    else if(!r->result)updateNote=L"当前已是最新版本  ·  v0.10";
     else if(r->result==1){
         swprintf(updateText,164,L"发现 %hs  ·  点击检查更新可下载",r->tag);updateNote=updateText;
         if(!r->manual)notifyUser(L"EchoDot · 发现新版本",L"请在「工具」中检查并确认下载。");
@@ -158,7 +158,7 @@ static void finishRelease(Release *r){
         }
     }else{
         updateNote=L"文件校验通过，等待安装确认。";
-        swprintf(prompt,300,L"已核对 GitHub 的 SHA-256。安装 EchoDot %hs 并重启？\n当前程序将保留为 .v0.9.bak 备份。",r->tag);
+        swprintf(prompt,300,L"已核对 GitHub 的 SHA-256。安装 EchoDot %hs 并重启？\n当前程序将保留为 .v0.10.bak 备份。",r->tag);
         if(MessageBoxW(window,prompt,title,MB_YESNO|MB_DEFBUTTON2|MB_ICONQUESTION)==IDYES){
             if(installRelease(r)){freeRelease(r);stop(TRUE);return;}
             updateNote=L"安装失败，请检查目录权限及同名备份。";

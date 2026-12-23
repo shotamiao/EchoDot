@@ -146,7 +146,7 @@ static int checkControls(void) {
     layout(0,FALSE);VERIFY(!previewPortrait && !customPortrait);
     layout(4,FALSE);
     Release rel={0};
-    const char info[]="{\"tag_name\":\"v0.10\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"EchoDot.exe\",\"uploader\":{\"id\":1},\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\",\"browser_download_url\":\"https://github.com/shotamiao/EchoDot/releases/download/v0.10/EchoDot.exe\"}]}";
+    const char info[]="{\"tag_name\":\"v0.11\",\"draft\":false,\"prerelease\":false,\"assets\":[{\"name\":\"EchoDot.exe\",\"uploader\":{\"id\":1},\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\",\"browser_download_url\":\"https://github.com/shotamiao/EchoDot/releases/download/v0.11/EchoDot.exe\"}]}";
     VERIFY(metadata(info,&rel)==1 && rel.size==3 && fileMatches((BYTE*)"abc",3,rel.sha));
     VERIFY(!fileMatches((BYTE*)"ABC",3,rel.sha));
     VERIFY(metadata("{}", &rel)<0);

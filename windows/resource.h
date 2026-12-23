@@ -75,6 +75,13 @@
 #define ID_SPACE 190
 #define CONTROL_LIMIT 191
 #define LIFE_SQL 201
+#define ST_DIALOG 390
+#define ST_HTML 391
+#define ST_LOADER 392
+#define ST_OPEN 393
+#define ST_NOTICE 394
+#define DASH_HTML 395
+#define ID_TODAY 396
 #define LIFE_DIALOG 202
 #define L_TAB 203
 #define L_SEARCH 204

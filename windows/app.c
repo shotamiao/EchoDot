@@ -13,11 +13,11 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.9  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.10  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window,floating;
 static const WCHAR *alertNote=L"低电量 ≤ 20% 或充满时提醒。";
-static const WCHAR *updateNote=L"EchoDot v0.9  ·  正式版通道";
+static const WCHAR *updateNote=L"EchoDot v0.10  ·  正式版通道";
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;
@@ -258,7 +258,8 @@ static void handleResponse(DWORD code, BOOL online) {
 
 static void showMenu(void) {
     HMENU menu = CreatePopupMenu();
-    AppendMenuW(menu,MF_STRING,ID_SETTINGS,L"打开 EchoDot");
+    AppendMenuW(menu,MF_STRING,ID_TODAY,L"今天与陪伴");
+    AppendMenuW(menu,MF_STRING,ID_SETTINGS,L"设备与设置");
     AppendMenuW(menu,MF_STRING|(floating?MF_CHECKED:0),ID_FLOAT,L"桌面悬浮窗");
     AppendMenuW(menu,MF_STRING,ID_PROJECT,L"开发者 shotamiao · GitHub 项目");
     if (device.host[0]) AppendMenuW(menu,MF_STRING|(pausing?MF_GRAYED:0),ID_SYNC,
@@ -348,6 +349,35 @@ static void changePage(int page){
     localRefresh(IsWindowVisible(window),FALSE);
 }
 
+// The old device window remains the tray/message owner. Foreground launches
+// enter the dashboard. A missing runtime always leaves native controls available.
+static BOOL returnToday;
+static void showToday(void){
+    if(exiting)return;
+    if(stWindow || lp || !IsWindowEnabled(window)){
+        HWND active=GetLastActivePopup(window);
+        if(IsIconic(active))ShowWindow(active,SW_RESTORE);
+        SetForegroundWindow(active);return;
+    }
+    if(!lifeLocal(TRUE)){openSettings();MessageBoxW(window,L"无法打开本机生活库，请检查目录权限。",title,MB_ICONERROR);return;}
+    returnToday=FALSE;
+    if(hasIcon)ShowWindow(window,SW_HIDE);
+    INT_PTR dest=0;
+    for(;;){
+        dest=DialogBoxParamW(instance,MAKEINTRESOURCEW(ST_DIALOG),window,studioDialog,DASH_HTML);
+        if(dest==1)DialogBoxParamW(instance,MAKEINTRESOURCEW(LIFE_DIALOG),window,lifeProc,0);
+        else if(dest==4)DialogBoxParamW(instance,MAKEINTRESOURCEW(ST_DIALOG),window,studioDialog,0);
+        else break;
+        if(exiting)break;
+    }
+    lifeNext();lifeClose();
+    if(!exiting && (dest!=0||!hasIcon)){
+        returnToday=dest==2||dest==3||dest==5;
+        openSettings();
+        changePage(dest==3?2:dest==5?3:0);
+        if(dest<0||dest==6)MessageBoxW(window,L"无法加载生活仪表盘。请检查 Edge WebView2 运行时，可继续使用「生活」。",title,MB_ICONWARNING);
+    }
+}
 static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     if (msg == taskbarCreated && msg) {
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
@@ -355,6 +385,8 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         return TRUE;
     }
     switch (msg) {
+    case FLEET_EVENT:fleetComplete((FleetJob*)l);return TRUE;
+    case DASH_SHOW:showToday();return TRUE;
     case WM_INITDIALOG: {
         window = h;
         sessionEvents=WTSRegisterSessionNotification(h,NOTIFY_FOR_THIS_SESSION);
@@ -377,7 +409,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         tray.hIcon = icon;
         lstrcpyW(tray.szTip,L"EchoDot");
         hasIcon = Shell_NotifyIconW(NIM_ADD,&tray);
-        lifeTick(TRUE);spaceTick();
+        lifeTick(TRUE);spaceTick();fleetInit();
         if (!RegGetValueW(HKEY_CURRENT_USER,RUN,APP_CONFIG,RRF_RT_REG_SZ,NULL,NULL,NULL))
             CheckDlgButton(h,ID_AUTORUN,BST_CHECKED);
         alerts=!RegGetValueW(HKEY_CURRENT_USER,CONFIG,L"PrivateAlerts",RRF_RT_REG_BINARY,NULL,NULL,NULL);
@@ -399,7 +431,8 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         SetTimer(h,DAILY_CHECK,3600000,NULL);
         checkRelease(FALSE,NULL);
         localRefresh(FALSE,FALSE);
-        if (!background || !hasIcon) ShowWindow(h,SW_SHOW);
+        if(!background)PostMessageW(h,DASH_SHOW,0,0);
+        else if(!hasIcon)ShowWindow(h,SW_SHOW);
         return TRUE;
     }
     case WM_PAINT: {
@@ -515,6 +548,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
             break;
         case ID_RECORD:changeRecording();break;
         case ID_CLEAR:clearHistory();break;
+        case ID_TODAY:PostMessageW(h,DASH_SHOW,0,0);break;
         case ID_SETTINGS: openSettings(); break;
         case ID_PROJECT:
             if ((INT_PTR)ShellExecuteW(h,L"open",project,NULL,NULL,SW_SHOWNORMAL)<=32)
@@ -538,7 +572,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
     }
     case TRAY_EVENT:
         if (l == WM_RBUTTONUP) showMenu();
-        if (l == WM_LBUTTONUP) openSettings();
+        if (l == WM_LBUTTONUP) PostMessageW(h,DASH_SHOW,0,0);
         if (l == NIN_BALLOONUSERCLICK){openSettings();changePage(4);}
         return TRUE;
     case RESPONSE: handleResponse((DWORD)w,(BOOL)l); return TRUE;
@@ -557,6 +591,7 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         }
         return TRUE;
     case WM_TIMER:
+        if(w==FLEET_TIMER){if(fleetJoined)fleetStart(NULL,NULL);return TRUE;}
         if(w==SPACE_TICK){spaceTick();return TRUE;}
         if(w==DAILY_CHECK){checkRelease(FALSE,NULL);return TRUE;}
         if(w==PEER_TIMEOUT){clearPeers();peerNote=L"快照已过期，请重新读取。";repaint();return TRUE;}
@@ -627,7 +662,9 @@ static INT_PTR CALLBACK dialog(HWND h,UINT msg,WPARAM w,LPARAM l) {
         if ((w & 0xfff0) == SC_MINIMIZE && hasIcon) { ShowWindow(h,SW_HIDE); return TRUE; }
         return FALSE;
     case WM_CLOSE:
-        if (hasIcon) ShowWindow(h,SW_HIDE);
+        if(returnToday&&!exiting){
+            returnToday=FALSE;PostMessageW(h,DASH_SHOW,0,0);
+        }else if (hasIcon) ShowWindow(h,SW_HIDE);
         else stop(TRUE);
         return TRUE;
     case WM_DESTROY:
@@ -653,7 +690,7 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
 #endif
     if (mutex && GetLastError() == ERROR_ALREADY_EXISTS) {
         HWND other = FindWindowW(L"#32770",title);
-        if (other && !background) { window=other; openSettings(); }
+        if (other && !background) { DWORD pid=0;GetWindowThreadProcessId(other,&pid);AllowSetForegroundWindow(pid);PostMessageW(other,DASH_SHOW,0,0); }
         CloseHandle(mutex);
         return 0;
     }

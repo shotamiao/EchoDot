@@ -1,4 +1,4 @@
-param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview, [switch]$Glass)
+param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview, [switch]$Glass, [string]$SigningDirectory)
 if ($Glass) { $Preview = $true }
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -27,6 +27,12 @@ if ($Preview) {
         $release = "$PWD\release\v$version"
     }
 }
+if ($SigningDirectory) {
+    $private = (Resolve-Path -LiteralPath $SigningDirectory).Path
+    if (!(Test-Path "$private\android.p12") -or !(Test-Path "$private\android-password.txt")) { throw 'Missing signing pair' }
+}
+node studio/build.mjs
+if ($LASTEXITCODE) { throw 'Studio build failed' }
 # A fresh classes directory prevents stale inner classes after UI changes.
 $classes = "$out\classes-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $classes,"$out\gen","$out\dex",$private,$release -Force | Out-Null
@@ -35,7 +41,7 @@ Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resourc
 $manifest = 'android\AndroidManifest.xml'
 if ($Preview) {
     $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
-    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update','me.echodot.presence.preview.update').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.9"')
+    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update','me.echodot.presence.preview.update').Replace('android:label="EchoDot"', 'android:label="EchoDot v0.10"')
     $manifest = "$out\AndroidManifest.xml"
     [IO.File]::WriteAllText($manifest, $xml)
 }

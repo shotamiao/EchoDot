@@ -10,7 +10,7 @@ public final class Boot extends BroadcastReceiver {
             LifeReminder.schedule(ctx);
         SharedPreferences prefs = ctx.getSharedPreferences("device", 0);
         if ((Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a))
-                && (prefs.getBoolean("enabled", false) || (prefs.getBoolean("space9",false)&&prefs.getBoolean("only9",false))) && prefs.getBoolean("boot", true)) {
+                && (prefs.getBoolean("enabled", false) || Fleet.background(ctx)) && prefs.getBoolean("boot", true)) {
             try {
                 ctx.startForegroundService(new Intent(ctx, Pulse.class));
             } catch (IllegalStateException blocked) {

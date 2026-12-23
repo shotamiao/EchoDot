@@ -61,7 +61,7 @@ final class PrivateDevice {
         if(on)e.putBoolean("space9",true).apply();
         else{
             e.remove("space9").remove("only9").apply();
-            if(Pulse.privateOnly)ctx.stopService(new Intent(ctx,Pulse.class));
+            if(Pulse.privateOnly&&!Fleet.background(ctx))ctx.stopService(new Intent(ctx,Pulse.class));
         }
     }
     static String list(Context ctx,LifeWire w)throws Exception{

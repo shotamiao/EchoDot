@@ -213,6 +213,7 @@ static void lifeList(void){
 static void lifeSaved(const WCHAR *msg){
     lifeNext();lp->offset=0;lifeList();lifeText(L_INFO,msg);lifeQueue(1800);lifeBadge();
 }
+#include "studio.h"
 static void lifeSave(void){
     WCHAR titleText[97],body[16385],date[11],start[6],end[6],alarm[17],kind[4],id[33];
     int k=(int)lifeSend(L_KIND,CB_GETCURSEL,0,0),p=(int)lifeSend(L_PARENT,CB_GETCURSEL,0,0);
@@ -386,12 +387,12 @@ static BOOL lifePaint(DRAWITEMSTRUCT *d){
         }
     }else{
         WCHAR s[80];GetWindowTextW(d->hwndItem,s,80);
-        BOOL nav=id>=LIFE_NAV&&id<LIFE_FILES,rail=nav||id==L_ADD||id==LIFE_FILES||id==258;
+        BOOL nav=id>=LIFE_NAV&&id<LIFE_FILES,rail=nav||id==L_ADD||id==LIFE_FILES||id==258||id==ST_OPEN;
         BOOL middle=id==L_LEFT||id==L_RIGHT||id==L_UP||id==L_OPEN||id==L_PREV||id==L_NEXT;
         BOOL on=nav&&id-LIFE_NAV==lp->tab,primary=id==L_SAVE||id==L_ADD;
         BOOL hover=lp->hover==id;
         lifeFill(dc,r,rail?J_RAIL:middle?J_LIST:J_PAGE,0);
-        COLORREF color=primary?J_PAGE:on||id==L_TOGGLE||id==L_COPY||id==LIFE_TYPE?J_TEAL:id==L_DEL?lifeColor(0xff994139,0xffffa8a2):J_MUTED;
+        COLORREF color=primary?J_PAGE:on||id==L_TOGGLE||id==L_COPY||id==ST_OPEN||id==LIFE_TYPE?J_TEAL:id==L_DEL?lifeColor(0xff994139,0xffffa8a2):J_MUTED;
         if(primary||on||hover||id==LIFE_TYPE||d->itemState&ODS_SELECTED)
             lifeFill(dc,r,primary?J_TEAL:on||hover||d->itemState&ODS_SELECTED?J_WASH:J_RAIL,(r.bottom-r.top)/2);
         if(id==L_LEFT||id==L_RIGHT||id==L_FIND||id==254){
@@ -494,6 +495,14 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
         lifeSend(L_TAB,CB_SETCURSEL,id-LIFE_NAV,0);id=L_TAB;action=CBN_SELCHANGE;
     }
     if(id==258){lifeSyncMenu();return TRUE;}
+    if(id==ST_OPEN){
+        if(lp->dirty){lifeText(L_INFO,L"请先保存修改再打开手帐");return TRUE;}
+        *stEntry=0;
+        DialogBoxParamW(instance,MAKEINTRESOURCEW(ST_DIALOG),h,studioDialog,0);
+        lifeSaved(L"手帐已更新");
+        if(*stEntry)lifeForm(stEntry,FALSE);
+        return TRUE;
+    }
     if(id==254){
         INITCOMMONCONTROLSEX init={sizeof init,ICC_DATE_CLASSES};
         InitCommonControlsEx(&init);DialogBoxParamW(instance,MAKEINTRESOURCEW(256),h,lifeCalendar,0);

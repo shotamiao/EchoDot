@@ -270,9 +270,10 @@ for (const [device,program,args] of [
 test('Windows native tabs, settings, chart and opt-in per-field controls',()=>{
   const work={...opts,cwd:join(base,'windows')};
   execFileSync(process.execPath,['icon.mjs'],work);
+  execFileSync('powershell.exe',['-NoProfile','-ExecutionPolicy','Bypass','-File','prepare-studio.ps1'],{...work,timeout:120000});
   execFileSync('windres',['-c','65001','-i','app.rc','-o',join(cwd,'controls.o')],work);
   execFileSync('gcc',['-std=c11','-Os','-municode','-DUNICODE','-D_UNICODE','-DECHODOT_PREVIEW',
-    '-D_WIN32_WINNT=0x0A00','-finput-charset=UTF-8',join(base,'tests','windows-controls.c'),'controls.o',
+    '-D_WIN32_WINNT=0x0A00','-isystem',join(base,'.build','wv','build','native','include'),'-finput-charset=UTF-8',join(base,'tests','windows-controls.c'),'controls.o',
     '-o','controls.exe','-lwinhttp','-lshell32','-lcrypt32','-ladvapi32','-lcomctl32','-lgdi32','-luser32',
     '-lversion','-lwtsapi32','-lsetupapi','-lbthprops','-lbluetoothapis','-lgdiplus','-ldwmapi','-lole32','-luuid','-lm','-lcomdlg32','-lbcrypt'],opts);
   assert.equal(execFileSync(join(cwd,'controls.exe'),[],opts).trim(),'passed');

@@ -157,7 +157,7 @@ public final class Pulse extends Service {
             return START_STICKY;
         }
         if (!active) {
-            privateOnly=!prefs.getBoolean("enabled",false)&&prefs.getBoolean("space9",false)&&prefs.getBoolean("only9",false);
+            privateOnly=!prefs.getBoolean("enabled",false)&&Fleet.background(this);
             base = prefs.getString("url", "");
             key = privateOnly?"":PrivateDevice.load(prefs);
             status = "正在连接";
@@ -165,7 +165,8 @@ public final class Pulse extends Service {
             startForeground(1, notification());
         }
         if(privateOnly){
-            if(PAUSE.equals(action)||!prefs.getBoolean("space9",false)||!prefs.getBoolean("only9",false)){
+            if(PAUSE.equals(action)||!Fleet.background(this)){
+                if(PAUSE.equals(action))Fleet.settings(this).edit().remove("background").apply();
                 prefs.edit().remove("only9").apply();active=false;stopping=true;cancel();
                 stopForeground(STOP_FOREGROUND_REMOVE);stopSelf();return START_NOT_STICKY;
             }
@@ -247,8 +248,10 @@ public final class Pulse extends Service {
             return;
         }
         if(getSystemService(ConnectivityManager.class).getActiveNetwork()!=null){
-            lastRun=SystemClock.elapsedRealtime();PrivateDevice.tick(this);
-            report("私人空间","只向私人空间更新设备状态，未开启公开上报。");
+            lastRun=SystemClock.elapsedRealtime();
+            if(prefs.getBoolean("only9",false))PrivateDevice.tick(this);
+            if(Fleet.settings(this).getBoolean("background",false))Fleet.tick(this);
+            report("设备同步","正在更新设备状态，未开启公开上报。");
             main.postDelayed(timer,PERIOD);
             alarms.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP,lastRun+PERIOD,alarm);
         }else report("等待联网","联网后自动更新私人设备状态。");
@@ -294,6 +297,7 @@ public final class Pulse extends Service {
             if(version!=generation || end || hidden)data=new Beacon.Reading();
             if(activeSample && !hidden && version==generation){
                 PrivateDevice.tick(this);
+                if(Fleet.settings(this).getBoolean("background",false))Fleet.tick(this);
                 if(include && peers())data.peer=data.peerReport(away);
                 data.away=away;
                 data.alertKey=ChargeAlerts.forHeartbeat(this,base);

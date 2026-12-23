@@ -10,10 +10,21 @@ ID_FACE_NIGHT RCDATA "../android/res/drawable-nodpi/echo_night.png"
 1 24 "app.manifest"
 LIFE_SQL RCDATA "../android/res/raw/life.sql"
 #include "life.rc"
+DASH_HTML RCDATA "../.build/dashboard.html"
+ST_HTML RCDATA "../android/res/raw/studio.html"
+ST_LOADER RCDATA "../.build/wv/build/native/x64/WebView2Loader.dll"
+ST_NOTICE RCDATA "WebView2-LICENSE.txt"
+ST_DIALOG DIALOGEX 0,0,540,325
+STYLE DS_CENTER | DS_SETFONT | WS_POPUP | WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX
+CAPTION "小铃手帐  ·  EchoDot"
+FONT 9,"Microsoft YaHei UI",400,0,0x86
+BEGIN
+    LTEXT "正在打开本机手帐…",100,18,18,490,36
+END
 
 1 VERSIONINFO
-FILEVERSION 0,9,0,0
-PRODUCTVERSION 0,9,0,0
+FILEVERSION 0,10,0,0
+PRODUCTVERSION 0,10,0,0
 FILEFLAGSMASK VS_FFI_FILEFLAGSMASK
 FILEFLAGS 0
 FILEOS VOS_NT_WINDOWS32
@@ -24,11 +35,11 @@ BEGIN
     BEGIN
         BLOCK "080404B0"
         BEGIN
-            VALUE "FileDescription", "EchoDot v0.9\0"
-            VALUE "FileVersion", "0.9.0.0\0"
+            VALUE "FileDescription", "EchoDot v0.10\0"
+            VALUE "FileVersion", "0.10.0.0\0"
             VALUE "OriginalFilename", "EchoDot.exe\0"
             VALUE "ProductName", "EchoDot\0"
-            VALUE "ProductVersion", "0.9\0"
+            VALUE "ProductVersion", "0.10\0"
         END
     END
     BLOCK "VarFileInfo"
@@ -39,7 +50,7 @@ END
 
 ID_DIALOG DIALOGEX 0,0,420,280
 STYLE DS_SETFONT | DS_CENTER | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX
-CAPTION "EchoDot v0.9  ·  电脑在线状态"
+CAPTION "EchoDot v0.10  ·  电脑在线状态"
 FONT 10,"Microsoft YaHei UI",400,0,0x86
 BEGIN
     PUSHBUTTON "本机",ID_HOME,0,0,10,10,WS_TABSTOP

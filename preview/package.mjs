@@ -49,6 +49,7 @@ for(const path of files) save('server/'+path,source('server/'+path));
 save('server/public/index.html',live);
 files.push('public/index.html');
 save('LICENSE',source('LICENSE'));
+save('WebView2-LICENSE.txt',source('windows/WebView2-LICENSE.txt'));
 const guide=source('MULTI-DEVICE.md').toString().split('\n')
   .filter(line=>!line.startsWith('从源码构建时')).join('\n')
   .replace('(preview/index.html#fleet)','(EchoDot.html)')
@@ -56,7 +57,7 @@ const guide=source('MULTI-DEVICE.md').toString().split('\n')
   .replace('| EchoDot.exe |','| [EchoDot.exe](EchoDot.exe) |')
   .replace('| EchoDot.apk |','| [EchoDot.apk](EchoDot.apk) |');
 save('README.md',guide);
-const manifest=['README.md','LICENSE','EchoDot.exe','EchoDot.apk','EchoDot.html','DeviceList.html',
+const manifest=['README.md','LICENSE','WebView2-LICENSE.txt','Studio-preview.html','EchoDot.exe','EchoDot.apk','EchoDot.html','DeviceList.html',
     ...files.map(name=>'server/'+name)];
 save('SHA256SUMS.txt',manifest.map(file=>hash(read(file))+'  '+file+'\n').join(''));
 function archive(name,folder,entries) {

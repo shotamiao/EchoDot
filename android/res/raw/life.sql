@@ -13,11 +13,11 @@
 /*fire*/UPDATE entries SET alarm='' WHERE (SELECT primaryAlarm FROM sync_state)=1 AND alarm<>'' AND alarm<=? AND done=0
 /*one*/SELECT * FROM entries WHERE id=?
 /*initSummary*/CREATE VIEW IF NOT EXISTS cards AS SELECT a.id,kind,title,substr(body,1,88) AS brief,day,start,end,parent,done,alarm,(SELECT count(*) FROM entries b WHERE b.kind=3 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS total,(SELECT count(*) FROM entries b WHERE b.kind=3 AND b.done=1 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS finished,a.rowid AS seq FROM entries a
-/*week*/SELECT DISTINCT day FROM entries WHERE day BETWEEN ?1 AND ?2
-/*today*/SELECT * FROM cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
-/*kind*/SELECT * FROM cards WHERE kind=?1 ORDER BY done,CASE WHEN kind IN (3,6) THEN nullif(day,'') IS NULL ELSE 0 END,CASE WHEN kind IN (3,6) THEN day END,start,seq DESC LIMIT 41 OFFSET ?2
+/*week*/SELECT DISTINCT day FROM studio_cards WHERE day BETWEEN ?1 AND ?2
+/*today*/SELECT * FROM studio_cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
+/*kind*/SELECT * FROM studio_cards WHERE kind=?1 ORDER BY done,CASE WHEN kind IN (3,6) THEN nullif(day,'') IS NULL ELSE 0 END,CASE WHEN kind IN (3,6) THEN day END,start,seq DESC LIMIT 41 OFFSET ?2
 /*children*/SELECT * FROM cards WHERE parent=?1 AND kind IN(3,4,5) AND (parent<>'' OR kind=4) ORDER BY done,seq LIMIT 41 OFFSET ?2
-/*search*/SELECT * FROM cards WHERE instr(lower(title),lower(?1))>0 OR id IN (SELECT id FROM entries WHERE instr(lower(body),lower(?1))>0) ORDER BY seq DESC LIMIT 41 OFFSET ?2
+/*search*/SELECT * FROM studio_cards WHERE instr(lower(title),lower(?1))>0 OR id IN (SELECT id FROM entries WHERE instr(lower(body),lower(?1))>0) ORDER BY seq DESC LIMIT 41 OFFSET ?2
 /*parents*/SELECT a.id,CASE WHEN a.kind=5 THEN b.title||'  /  ' ELSE '' END||a.title FROM entries a LEFT JOIN entries b ON b.id=a.parent WHERE a.kind=?1 ORDER BY a.id=?2 DESC,a.rowid DESC LIMIT 200
 /*count*/SELECT count(*) FROM entries
 /*backup*/SELECT hex(id),hex(kind),hex(title),hex(body),hex(day),hex(start),hex(end),hex(parent),hex(done),hex(alarm) FROM entries ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,rowid
@@ -75,3 +75,27 @@
 /*spacePut*/INSERT OR REPLACE INTO space_device VALUES(1,?)
 /*spaceGet*/SELECT sealed FROM space_device
 /*spaceOut*/DELETE FROM space_device
+-- v0.10. Habit definitions and dated marks travel in regular encrypted memo envelopes.
+-- Only explicit memories are synced. Provider configuration never enters entries, backup or changes.
+/*initStudioKeys*/CREATE TABLE IF NOT EXISTS studio_keys(slot INTEGER PRIMARY KEY CHECK(slot=1),provider TEXT NOT NULL,endpoint TEXT NOT NULL,model TEXT NOT NULL,sealed TEXT NOT NULL)
+/*initStudioCards*/CREATE VIEW IF NOT EXISTS studio_cards AS SELECT * FROM cards WHERE NOT (kind=2 AND (substr(brief,1,13)='#ED10:memory'||char(10) OR brief IN ('#ED10:habit','#ED10:archive') OR (length(brief)=44 AND substr(brief,1,12)='#ED10:check:')))
+/*studioMonth*/SELECT day,count(*),sum(kind=1),sum(kind=3),sum(kind=3 AND done=1),sum(kind=6),sum(kind=2) FROM studio_cards WHERE day BETWEEN ? AND ? GROUP BY day ORDER BY day
+/*studioDay*/SELECT id,kind,title,brief,start,end,done FROM studio_cards WHERE day=? ORDER BY start='',start,seq DESC LIMIT 31 OFFSET ?
+/*studioNotes*/SELECT id,kind,title,day FROM studio_cards WHERE (?1='' OR instr(lower(title),lower(?1))>0) ORDER BY seq DESC LIMIT 41 OFFSET ?2
+/*studioEntry*/SELECT title,body,kind,day FROM entries WHERE id=?
+/*studioHabits*/SELECT id,title,day,body='#ED10:archive' FROM entries WHERE kind=2 AND body IN ('#ED10:habit','#ED10:archive') ORDER BY rowid
+/*studioTicks*/SELECT DISTINCT substr(body,13),day FROM entries WHERE kind=2 AND length(body)=44 AND substr(body,1,12)='#ED10:check:' AND day BETWEEN ? AND ? ORDER BY day
+/*studioCheck*/INSERT INTO entries SELECT ?1,2,title,'#ED10:check:'||id,?3,'','','',0,'' FROM entries WHERE id=?2 AND kind=2 AND body='#ED10:habit' AND ?3 BETWEEN day AND date('now','localtime') AND NOT EXISTS(SELECT 1 FROM entries WHERE kind=2 AND body='#ED10:check:'||?2 AND day=?3)
+/*studioUncheck*/DELETE FROM entries WHERE kind=2 AND body='#ED10:check:'||?1 AND day=?2
+/*studioArchive*/INSERT OR REPLACE INTO entries SELECT id,2,title,'#ED10:archive',day,'','','',0,'' FROM entries WHERE kind=2 AND id=? AND body='#ED10:habit'
+/*studioRestore*/INSERT OR REPLACE INTO entries SELECT id,2,title,'#ED10:habit',day,'','','',0,'' FROM entries WHERE kind=2 AND id=? AND body='#ED10:archive'
+/*studioInsert*/INSERT INTO entries VALUES(?,?,?,?,?,'','',?,0,'')
+/*studioPin*/INSERT INTO entries VALUES(?,2,'小铃记忆','#ED10:memory'||char(10)||?,'','','','',0,'')
+/*studioEdit*/INSERT OR REPLACE INTO entries SELECT id,2,'小铃记忆','#ED10:memory'||char(10)||?2,'','','','',0,'' FROM entries WHERE id=?1 AND kind=2 AND substr(body,1,13)='#ED10:memory'||char(10)
+/*studioUnpin*/DELETE FROM entries WHERE kind=2 AND id=? AND substr(body,1,13)='#ED10:memory'||char(10)
+/*studioClear*/DELETE FROM entries WHERE kind=2 AND substr(body,1,13)='#ED10:memory'||char(10)
+/*studioMemory*/SELECT id,substr(body,14) FROM entries WHERE kind=2 AND substr(body,1,13)='#ED10:memory'||char(10) ORDER BY rowid DESC
+/*studioConfig*/INSERT OR REPLACE INTO studio_keys VALUES(1,?,?,?,?)
+/*studioPublic*/SELECT provider,endpoint,model,sealed<>'' FROM studio_keys
+/*studioPrivate*/SELECT provider,endpoint,model,sealed FROM studio_keys
+/*studioForget*/DELETE FROM studio_keys

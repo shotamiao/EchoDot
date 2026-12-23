@@ -465,7 +465,7 @@ public final class MainActivity extends Activity {
             .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
         selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
         label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
-        Button project=button("project","EchoDot v0.9   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.10   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -661,8 +661,90 @@ public final class MainActivity extends Activity {
             prefs.edit().putString("rules",rules).apply();d.dismiss();policyChanged();
         });
     }
+    private LinearLayout fleetPanel;
+    private final Runnable fleetClock=new Runnable(){
+        @Override public void run(){
+            if(!visible)return;
+            Fleet.tick(MainActivity.this);
+            if(page==3)drawFleet();
+            main.postDelayed(this,Fleet.busy?1500:30000);
+        }
+    };
+    private void fleetSend(char[] pass,String command){
+        if(!Fleet.request(this,pass,command,()->{
+            if(!isDestroyed()&&!isFinishing()){render();message(Fleet.status);}
+        }))message("正在更新或处于隐身状态，请稍后再试");
+        drawFleet();
+    }
+    private void fleetLogin(){
+        LinearLayout l=box(false);pad(l,20,12);
+        label(l,"电脑和手机使用同一个设备密码。仅同步在线状态、电量、供电和提醒规则。",14,g.secondary,0);
+        EditText key=field(l,"设备同步密码","20 至 128 位","",true);
+        label(l,"devices.shotamiao.online",13,g.secondary,8);
+        AlertDialog d=dialog().setTitle("加入多设备同步").setView(l).setNegativeButton("取消",null).setPositiveButton("加入同步",null).create();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        d.setOnDismissListener(x->key.setText(""));d.show();
+        d.getButton(-1).setOnClickListener(v->{
+            int n=Character.codePointCount(key.getText(),0,key.length());
+            if(n<20||n>128){key.setError("请输入服务端设置的设备密码");return;}
+            char[] pass=new char[key.length()];key.getText().getChars(0,key.length(),pass,0);
+            d.dismiss();fleetSend(pass,null);
+        });
+    }
+    private void fleetRule(FleetData r){
+        LinearLayout l=box(false);pad(l,20,10);
+        EditText threshold=field(l,"电量低于多少时提醒（%）","1 到 100，0 为关闭",String.valueOf(r.limit),false);
+        threshold.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText text=field(l,"弹窗内容","请及时充电",r.text,false);
+        text.setInputType(InputType.TYPE_CLASS_TEXT);text.setSingleLine(true);
+        label(l,"设为 0 关闭提醒。规则同步给同组设备，充电或离线时不提醒。",13,g.secondary,8);
+        ScrollView pane=new ScrollView(this);pane.addView(l);
+        AlertDialog d=dialog().setTitle(r.name+" · 电量提醒").setView(pane).setPositiveButton("保存规则",null).setNegativeButton("取消",null).show();
+        d.getButton(-1).setOnClickListener(v->{
+            String n=threshold.getText().toString(),s=text.getText().toString().trim();
+            if(!n.matches("100|[1-9]?\\d")){threshold.setError("请输入 0 至 100 的整数");return;}
+            if(s.length()>80||s.matches("(?s).*[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}].*")){text.setError("请输入 80 字以内的单行文字");return;}
+            d.dismiss();fleetSend(null,"rule "+r.id+" "+n+" "+(s.isEmpty()?"-":LifeWire.hex(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
+        });
+    }
+    private void drawFleet(){
+        if(fleetPanel==null)return;
+        LinearLayout l=fleetPanel;l.removeAllViews();
+        boolean joined=Fleet.joined(this);
+        if(!joined)label(l,"同一个密码连接手机、平板和电脑，不需要公开状态密钥。",14,g.secondary,0);
+        if(Fleet.busy||!Fleet.status.isEmpty())label(l,Fleet.busy?"正在同步…":Fleet.status,13,g.secondary,4);
+        if(!joined){
+            Button b=button("fleetLogin","加入多设备同步",15,v->fleetLogin());b.setEnabled(!Fleet.busy);add(l,b,5);return;
+        }
+        SharedPreferences group=Fleet.settings(this);
+        if(!Fleet.hidden(this)){
+            long elapsed=(SystemClock.elapsedRealtime()-Fleet.sample)/1000;
+            for(FleetData r:Fleet.rows){
+                Button b=button("fleet"+r.id,r.label(elapsed),14,v->fleetRule(r));
+                b.setSingleLine(false);b.setMaxLines(4);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                b.setBackground(g.touch(g.soft,14));pad(b,12,12);add(l,b,8);
+            }
+            label(l,"点击设备设置各自的低电量提醒",13,g.secondary,6);
+        }else label(l,"隐身时暂停上报",14,g.secondary,6);
+        Switch notify=option(l,"fleetNotify","接收其他设备的低电量弹窗",v->{
+            boolean on=((Switch)v).isChecked();group.edit().putBoolean("notify",on).apply();
+            if(on){askNotifications();if(!Fleet.busy)fleetSend(null,null);}
+        });notify.setChecked(group.getBoolean("notify",false));
+        Switch bg=option(l,"fleetBackground","后台保持设备同步",v->{
+            boolean on=((Switch)v).isChecked();group.edit().putBoolean("background",on).apply();
+            try{
+                if(on){askNotifications();if(!Pulse.active)startForegroundService(new Intent(this,Pulse.class));}
+                else if(Pulse.privateOnly&&!Fleet.background(this))stopService(new Intent(this,Pulse.class));
+            }catch(RuntimeException e){group.edit().remove("background").apply();message("系统未允许后台运行");drawFleet();}
+        });bg.setChecked(group.getBoolean("background",false));
+        add(l,button("fleetRefresh","立即刷新",14,v->fleetSend(null,null)),2);
+        add(l,button("fleetLogout","退出设备同步",14,v->dialog().setTitle("退出设备同步？").setMessage("将移除本机设备身份，停止上报。")
+            .setNegativeButton("取消",null).setPositiveButton("确认退出",(d,i)->fleetSend(null,"logout")).show()),1);
+    }
     private void interconnect(LinearLayout p,String base){
-        LinearLayout l=panel(p,"我的设备","screen",0);
+        LinearLayout first=panel(p,"多设备同步","screen",0);
+        fleetPanel=box(false);add(first,fleetPanel,4);
+        LinearLayout l=panel(p,"私人空间与旧版互联","screen",12);
         Button privateSpace=button("space9","私人空间  ·  登录与设备列表",15,v->startActivity(new Intent(this,LifeActivity.class).putExtra("space9",true)));
         privateSpace.setBackground(g.touch(g.soft,18));add(l,privateSpace,8);
         spaceBackground=option(l,"space-background","仅在私人空间保持后台在线",v->{
@@ -672,7 +754,7 @@ public final class MainActivity extends Activity {
             try{
                 Intent i=new Intent(this,Pulse.class);
                 if(on){startForegroundService(i);askNotifications();}
-                else if(Pulse.privateOnly)startService(i.setAction(Pulse.PAUSE));
+                else if(Pulse.privateOnly&&!Fleet.background(this))startService(i.setAction(Pulse.PAUSE));
             }catch(RuntimeException e){prefs.edit().remove("only9").apply();message("系统未允许后台运行");render();}
         });
         label(l,"登录后可开启。公开同步运行时会复用定时更新，隐身期间暂停。",13,g.secondary,5);
@@ -857,6 +939,7 @@ public final class MainActivity extends Activity {
             return;
         }
         if(page==3){
+            drawFleet();
             spaceBackground.setChecked(prefs.getBoolean("only9",false));
             spaceBackground.setEnabled(prefs.getBoolean("space9",false)&&!Pulse.stopping&&(Pulse.privateOnly||(!Pulse.active&&!prefs.getBoolean("enabled",false))));
             alertSwitch.setChecked(ChargeAlerts.enabled(this));
@@ -889,7 +972,7 @@ public final class MainActivity extends Activity {
             return;
         }
         String found=Updater.prefs(this).getString("found","");
-        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.9");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.10");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);
@@ -925,6 +1008,7 @@ public final class MainActivity extends Activity {
             scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
         }
         PrivateDevice.tick(this);
+        main.removeCallbacks(fleetClock);fleetClock.run();
         local.attach(LocalMonitor.ACTIVITY);
         local.changed=this::render;
         LocalStandby.changed=this::render;
@@ -946,6 +1030,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onPause() {
         visible=false;
+        main.removeCallbacks(fleetClock);
         main.removeCallbacks(refreshPolicy);
         if(page==3)lockPeers("已锁定");
         main.removeCallbacks(timer);

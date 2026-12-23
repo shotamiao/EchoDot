@@ -71,7 +71,7 @@ done:
 }
 static DWORD wirePost(const Wire *w,const char *body,char **reply,const char *auth){
     DWORD status=0,limit=WINHTTP_OPTION_REDIRECT_POLICY_NEVER,bytes=0,n=sizeof status;
-    HINTERNET session=WinHttpOpen(L"EchoDot-Life/0.9",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
+    HINTERNET session=WinHttpOpen(L"EchoDot-Life/0.10",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
     WCHAR headers[512];char *buf=NULL;
     if(!session)return 0;
     WinHttpSetTimeouts(session,6000,7000,10000,13000);

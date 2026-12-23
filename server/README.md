@@ -1,4 +1,4 @@
-# EchoDot v0.9 · 多设备服务
+# EchoDot v0.10 · 多设备服务
 
 这是 EchoDot 公开状态服务。文中使用示例域名 `https://status.example.com`。网站管理密码只用于这个服务。
 

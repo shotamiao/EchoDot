@@ -12,10 +12,11 @@ if ($Preview) {
     $binary = "..\release\v$version\EchoDot.exe"
     $options += '-DECHODOT_PREVIEW'
 }
+& .\prepare-studio.ps1
 node icon.mjs
 if ($LASTEXITCODE) { throw 'Icon generation failed' }
 windres -c 65001 -i app.rc -o ..\.build\app.o
 if ($LASTEXITCODE) { throw 'Resource build failed' }
-gcc @options -std=c11 -Wall -Wextra -Os -s -municode -mwindows -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -finput-charset=UTF-8 app.c ..\.build\app.o -o $binary -lwinhttp -lshell32 -lcrypt32 -ladvapi32 -lcomctl32 -lgdi32 -luser32 -lversion -lwtsapi32 -lsetupapi -lbthprops -lbluetoothapis -lgdiplus -ldwmapi -lole32 -luuid -lm -lcomdlg32 -lbcrypt
+gcc @options -isystem ../.build/wv/build/native/include -std=c11 -Wall -Wextra -Os -s -municode -mwindows -DUNICODE -D_UNICODE -D_WIN32_WINNT=0x0A00 -finput-charset=UTF-8 app.c ..\.build\app.o -o $binary -lwinhttp -lshell32 -lcrypt32 -ladvapi32 -lcomctl32 -lgdi32 -luser32 -lversion -lwtsapi32 -lsetupapi -lbthprops -lbluetoothapis -lgdiplus -ldwmapi -lole32 -luuid -lm -lcomdlg32 -lbcrypt
 if ($LASTEXITCODE) { throw 'Compile failed' }
 Get-Item $binary | Select-Object Name,Length

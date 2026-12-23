@@ -62,7 +62,7 @@ test('HTTPS settings, scoped cookies, visitor themes, privacy across API and bro
   await el('#guest-palette button[value=iris]').click();
   await el('#guest-scheme button[value=dark]').click();
   await page.setViewportSize({width:390,height:844});
-  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.9/guest-theme.png'});
+  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.10/guest-theme.png'});
   await el('#guest-theme .primary').click();
   await page.reload();
   await el('#quiet').waitFor();
@@ -71,7 +71,7 @@ test('HTTPS settings, scoped cookies, visitor themes, privacy across API and bro
   await el('#site-open').click();
   await el('#site-password').waitFor();
   assert.equal(await el('#site-edit input').count(),0);
-  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.9/site-login.png'});
+  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.10/site-login.png'});
   await el('#site-password').fill(password);
   await el('#site-login button').click();
   await el('#site-edit input[name=title]').fill('窗边的工作台');
@@ -117,10 +117,10 @@ test('HTTPS settings, scoped cookies, visitor themes, privacy across API and bro
   await el('#device-android').waitFor({state:'attached'});
   assert.equal(await el('#timeline').isVisible(),true);
   await el('#site-edit').evaluate(e=>e.scrollTop=0);
-  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.9/mobile-management.png'});
+  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.10/mobile-management.png'});
   await page.setViewportSize({width:1280,height:840});
   await el('#site-edit').evaluate(e=>e.scrollTop=0);
-  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.9/site-settings.png'});
+  if(process.env.CAPTURE)await page.screenshot({path:'release/v0.10/site-settings.png'});
   await tab('隐私');
   await el('select[name=mode]').selectOption('online');
   await el('#site-save').click();

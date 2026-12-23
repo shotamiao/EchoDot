@@ -225,7 +225,9 @@ public class LifeActivity extends Activity {
         syncBadge=add(hdr,action("",false,this::syncOptions),-2,0,0);syncBadge.setTextSize(12);pad(syncBadge,5,1);
         syncBadge.setTag("sync");badge();
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
-        add(hdr,icon("more","同步、回收站与备份",this::syncOptions),-2,0,0);
+        syncBadge.setContentDescription("同步、回收站与备份");
+        TextView journal=add(hdr,action("小铃手帐",false,()->startActivityForResult(new Intent(this,JournalActivity.class),80)),-2,0,0);
+        journal.setTextColor(accent);journal.setTextSize(13);pad(journal,9,2);journal.setBackground(g.touch(wash,14));
         if(today){
             TextView date=add(hero,text(day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA)),30,ink,true),-2,0,2);
             date.setPadding(g.dp(14),0,g.dp(8),0);date.setMinHeight(g.dp(45));date.setGravity(Gravity.CENTER_VERTICAL);
@@ -743,6 +745,13 @@ public class LifeActivity extends Activity {
     }
     @Override protected void onActivityResult(int req,int code,Intent data){
         super.onActivityResult(req,code,data);
+        if(req==80){
+            if(code==RESULT_OK&&data!=null){
+                String id=data.getStringExtra("entry");
+                if(id!=null&&!id.isEmpty()){String[] row=store.one(id);if(row!=null)edit(row,true);}
+            }
+            return;
+        }
         if(req<71||req>74||code!=RESULT_OK||data==null||data.getData()==null||transferring)return;
         if(req==73){
             LinearLayout form=box(false);pad(form,20,8);
