@@ -88,3 +88,11 @@ Windows 和 Android 进入「互联 → 私人空间」，使用相同的私人�
 - 设备密钥只给对应客户端，统计密钥只在自己的服务页面解锁时输入，数据库令牌只留在服务器。不要把凭据、签名文件或含密钥的截图放进仓库、公开页面或反馈记录。
 
 开发者 [shotamiao · EchoDot](https://github.com/shotamiao/EchoDot)
+
+## 许可证
+
+Copyright (c) 2026 shotamiao
+
+除另有声明的第三方组件外，EchoDot 自本次许可变更起采用 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）。此前的版本请参阅对应提交中的许可证。
+
+第三方组件保留各自的许可声明，详见 [WebView2 许可文件](windows/WebView2-LICENSE.txt) 等随附声明。
