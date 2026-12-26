@@ -14,6 +14,7 @@
 /*one*/SELECT * FROM entries WHERE id=?
 /*initSummary*/CREATE VIEW IF NOT EXISTS cards AS SELECT a.id,kind,title,substr(body,1,88) AS brief,day,start,end,parent,done,alarm,(SELECT count(*) FROM entries b WHERE b.kind=3 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS total,(SELECT count(*) FROM entries b WHERE b.kind=3 AND b.done=1 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS finished,a.rowid AS seq FROM entries a
 /*week*/SELECT DISTINCT day FROM studio_cards WHERE day BETWEEN ?1 AND ?2
+/*homeNext*/SELECT id,title,start,end FROM studio_cards WHERE day=?1 AND kind=6 AND end>?2 ORDER BY start,end,seq LIMIT 1
 /*today*/SELECT * FROM studio_cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
 /*kind*/SELECT * FROM studio_cards WHERE kind=?1 ORDER BY done,CASE WHEN kind IN (3,6) THEN nullif(day,'') IS NULL ELSE 0 END,CASE WHEN kind IN (3,6) THEN day END,start,seq DESC LIMIT 41 OFFSET ?2
 /*children*/SELECT * FROM cards WHERE parent=?1 AND kind IN(3,4,5) AND (parent<>'' OR kind=4) ORDER BY done,seq LIMIT 41 OFFSET ?2

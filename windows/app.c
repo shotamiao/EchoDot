@@ -50,12 +50,17 @@ static Request request;
 #include "peers.h"
 #include "policy-dialog.h"
 #include "layout.h"
+#ifndef ECHODOT_FLUENT
 static void updateChecks(void);
 #include "desktop.h"
+#endif
 #include "charge-alerts.h"
+#ifndef ECHODOT_FLUENT
 #include "updates.h"
+#endif
 #include "life.h"
 
+#ifndef ECHODOT_FLUENT
 static void status(const WCHAR *state, const WCHAR *info) {
     lstrcpynW(syncTitle,state,64);
     lstrcpynW(syncMessage,info,136);
@@ -714,3 +719,4 @@ int WINAPI wWinMain(HINSTANCE inst,HINSTANCE prev,LPWSTR args,int show) {
         MessageBoxW(NULL,L"请从原目录手动打开新版 EchoDot。",title,MB_ICONINFORMATION);
     return 0;
 }
+#endif

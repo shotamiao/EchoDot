@@ -213,7 +213,11 @@ static void lifeList(void){
 static void lifeSaved(const WCHAR *msg){
     lifeNext();lp->offset=0;lifeList();lifeText(L_INFO,msg);lifeQueue(1800);lifeBadge();
 }
+#ifdef ECHODOT_FLUENT
+#include "studio-data.h"
+#else
 #include "studio.h"
+#endif
 static void lifeSave(void){
     WCHAR titleText[97],body[16385],date[11],start[6],end[6],alarm[17],kind[4],id[33];
     int k=(int)lifeSend(L_KIND,CB_GETCURSEL,0,0),p=(int)lifeSend(L_PARENT,CB_GETCURSEL,0,0);
@@ -498,7 +502,9 @@ static INT_PTR CALLBACK lifeProc(HWND h,UINT msg,WPARAM w,LPARAM l){
     if(id==ST_OPEN){
         if(lp->dirty){lifeText(L_INFO,L"请先保存修改再打开手帐");return TRUE;}
         *stEntry=0;
+#ifndef ECHODOT_FLUENT
         DialogBoxParamW(instance,MAKEINTRESOURCEW(ST_DIALOG),h,studioDialog,0);
+#endif
         lifeSaved(L"手帐已更新");
         if(*stEntry)lifeForm(stEntry,FALSE);
         return TRUE;

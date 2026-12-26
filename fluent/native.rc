@@ -1,0 +1,2 @@
+#include "../windows/resource.h"
+LIFE_SQL RCDATA "../android/res/raw/life.sql"

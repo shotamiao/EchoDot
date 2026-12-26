@@ -10,6 +10,24 @@ const modes={
  review:['写复盘','这段时间，哪些事值得记住？','根据所选内容写一份中文复盘。分为进展、困难、下一步，区分事实和建议，不编造经历。']
 };
 let mode='talk',draft='',target='',answerText='',provider=null,mem=new Map(),pendingAI=false,requestToken=0,answerMode='',answerTarget='',lastPrompt='';
+// A single foreground LifeActivity owns the last exchange. Never restore grants or provider secrets.
+function keepCompanion(){
+  if(!window.Journal?.keepChat)return;
+  const state={mode,draft,target,answerText,answerMode,answerTarget,lastPrompt};
+  let json=JSON.stringify(state);
+  if(json.length>160000)json=JSON.stringify({mode,draft,target});
+  window.Journal.keepChat(json);
+}
+function resumeCompanion(){
+  const raw=window.Journal?.resumeChat?.();
+  if(!raw)return;
+  const data=JSON.parse(raw);
+  if(!Object.prototype.hasOwnProperty.call(modes,data.mode)||typeof data.draft!=='string')return;
+  mode=data.mode;draft=data.draft;target=data.target||'';
+  if(data.answerText && Object.prototype.hasOwnProperty.call(modes,data.answerMode)){
+    answerText=data.answerText;answerMode=data.answerMode;answerTarget=data.answerTarget||'';lastPrompt=data.lastPrompt||'';
+  }
+}
 function useText(text,p,id=''){
   draft=text;target=id;mode=p;answerText='';return go('ai');
 }
@@ -43,16 +61,39 @@ async function memories(select=false){
   const rows=await rpc('memory');
   const valid=new Map(rows);for(const [id,s] of mem)if(valid.get(id)!==s)mem.delete(id);
   const p=dialog(select?'本次使用的记忆':'记忆管理');
-  sub(p,'只保存你主动添加的内容。启用生活同步后，记忆会随资料加密同步。每次发送需重新勾选。');
+  sub(p,select?'仅本次发送可用。下次发送需重新勾选。':'只保存你主动添加的内容。开启生活同步后，记忆会随资料加密同步。');
   if(!select){
     const text=field(p,'新增记忆','',512,'area','例如 我通常在周末安排长时间阅读。');
     btn(p,'保存记忆',async()=>{if(!text.value.trim())return notify('请填写记忆');await rpc('pin',uuid(),text.value.trim());await memories();},'primary');
   }
+  const query=field(p,'搜索记忆','',120,'search','输入一个或多个关键词');
+  const bar=div(p,'line'),status=el('span',bar,'flex sub');
+  status.setAttribute('aria-live','polite');
+  const clearQuery=btn(bar,'清除搜索',()=>{query.value='';filter();query.focus();},'soft');
+  const list=div(p,'memory-list'),items=[];
+  const emptyList=sub(list,'');
+  function filter(){
+    const terms=query.value.toLowerCase().trim().split(/\s+/);
+    let count=0;
+    for(const item of items){
+      item.node.hidden=!terms.every(term=>item.content.includes(term));
+      if(!item.node.hidden)count++;
+    }
+    clearQuery.hidden=!query.value;
+    status.textContent=count+' / '+rows.length+' 条'+(select?' · 已选 '+mem.size+' 条':'');
+    emptyList.hidden=count>0;
+    emptyList.textContent=rows.length?'没有匹配的记忆':'还没有保存记忆。';
+  }
+  query.oninput=filter;
   for(const [id,text] of rows){
+    const card=div(list,'memory-item');
+    items.push({node:card,content:text.toLowerCase()});
     if(select){
-      const c=check(p,text,mem.has(id));c.onchange=()=>c.checked?mem.set(id,text):mem.delete(id);
+      const c=check(card,text,mem.has(id));
+      c.onchange=()=>{if(c.checked)mem.set(id,text);else mem.delete(id);filter();};
     }else{
-      const row=div(p,'row');el('p',row,'flex prose',text);
+      el('p',card,'prose',text);
+      const row=div(card,'line');
       btn(row,'编辑',()=>{
         const editor=dialog('编辑记忆'),value=field(editor,'记忆内容',text,512,'area');
         btn(editor,'保存修改',async()=>{
@@ -65,9 +106,11 @@ async function memories(select=false){
       }),'danger chip');
     }
   }
-  if(!rows.length)sub(p,'还没有保存记忆。');
-  if(select){btn(p,'完成选择',render,'primary');btn(p,'管理记忆',()=>memories(false),'soft');}
-  else if(rows.length)btn(p,'移除全部记忆',()=>confirmAction('移除全部记忆','这会同步移除其他已连接设备的记忆。回收站和以前的备份仍可能含有副本。',async()=>{
+  filter();
+  if(select){
+    const actions=div(p,'line');
+    btn(actions,'完成选择',render,'primary flex');btn(actions,'管理记忆',()=>memories(false),'soft');
+  }else if(rows.length)btn(p,'移除全部记忆',()=>confirmAction('移除全部记忆','将移除所有记忆，包括搜索结果以外的内容，也会同步到其他已连接设备。回收站和以前的备份仍可能含有副本。',async()=>{
     await rpc('clear');mem.clear();await saved('已移除');
   }),'danger');
 }
@@ -181,25 +224,41 @@ function parsePlan(raw){
 async function assistant(root){
   const stack=div(root,'stack ai');
   btn(tools,'记忆库',()=>memories(false),'soft');btn(tools,'API',config,'','settings');
-  provider=(await rpc('public'))[0]||null;
-  const title=div(stack,'title');title.append($('.brand img').cloneNode());const info=div(title);
-  el('h2',info,'','今天想理清什么？');sub(info,provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型 · 可先整理草稿');
-  const bar=div(stack,'line');
-  for(const [k,[label]] of Object.entries(modes))btn(bar,label,()=>{mode=k;if(k!=='plan')target='';return render();},'chip'+(mode===k?' soft':''));
-  const box=div(stack,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给小铃的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
+  const connection=(await rpc('public'))[0]||null;
+  if(!root.isConnected)return;
+  provider=connection;
+  const conversation=div(stack,'conversation');
+  conversation.setAttribute('aria-live','polite');
+  if(!answerText && !pendingAI){
+    const title=div(conversation,'welcome');
+    title.append($('.brand img').cloneNode());
+    el('h2',title,'',mode==='talk'?'今天过得怎么样？':modes[mode][0]);
+    sub(title,mode==='talk'?'开心的事、烦心的事，都可以慢慢说。':modes[mode][1]);
+  }else if(pendingAI)sub(conversation,'正在等待回复…');
+  const dock=div(stack,'chat-dock');
+  const bar=div(dock,'modes');
+  for(const [k,[label]] of Object.entries(modes)){
+    const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';return render();},'chip'+(mode===k?' soft':''));
+    b.setAttribute('aria-pressed',String(mode===k));
+  }
+  const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给小铃的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
   t.oninput=()=>draft=t.value;
+  t.onkeydown=e=>{if(e.ctrlKey && e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   const row=div(box,'line compose-tools');btn(row,'引用记录',pickNote,'chip','add');
   btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip');div(row,'flex');
   if(pendingAI)btn(row,'停止等待',()=>{pendingAI=false;requestToken++;return render();},'soft');
   else btn(row,'预览发送',previewSend,'primary','arrow');
-  if(target)sub(stack,'拆分已有目标，保存时只追加新阶段和待办。');
-  const local=div(stack,'line');sub(local,pendingAI?'正在等待服务回复…':'会话仅保留在当前页面。');
+  if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
+  const local=div(dock,'line status-line');
+  const model=provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型';
+  sub(local,model);
   div(local,'flex');
   if(mode==='plan')btn(local,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip soft');
-  btn(local,'清空',()=>{draft=answerText=target=lastPrompt='';mem.clear();pendingAI=false;requestToken++;return render();},'chip');
+  btn(local,'清空',()=>{draft=answerText=target=lastPrompt=answerMode=answerTarget='';mem.clear();pendingAI=false;requestToken++;keepCompanion();return render();},'chip');
   if(answerText){
-    const result=div(stack,'card stack'),plan=answerMode==='plan'?parsePlan(answerText):null;
-    el('h2',result,'',modes[answerMode][0]+' · 草稿');
+    el('p',conversation,'question prose',lastPrompt);
+    const result=div(conversation,'reply stack'),plan=answerMode==='plan'?parsePlan(answerText):null;
+    el('h2',result,'',answerMode==='talk'?'小铃':modes[answerMode][0]+' · 草稿');
     if(plan){
       el('strong',result,'',plan.goal);
       for(const s of plan.stages)el('p',result,'prose',s.name+'\n'+s.tasks.map(x=>'· '+x).join('\n'));

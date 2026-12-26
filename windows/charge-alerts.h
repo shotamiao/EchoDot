@@ -5,6 +5,10 @@ typedef struct {WCHAR host[256],token[46];} AlertKey;
 static struct {WCHAR id[33];int state;} levels[32];
 static void notifyUser(const WCHAR *caption,const WCHAR *body){
     if(!hasIcon || locked || currentLock()==1)return;
+#ifdef ECHODOT_FLUENT
+    fluentNotify(caption,body);
+    return;
+#endif
     NOTIFYICONDATAW info=tray;
     info.uFlags=NIF_INFO|NIF_REALTIME;info.dwInfoFlags=NIIF_INFO|NIIF_RESPECT_QUIET_TIME;
     lstrcpynW(info.szInfoTitle,caption,64);lstrcpynW(info.szInfo,body,256);

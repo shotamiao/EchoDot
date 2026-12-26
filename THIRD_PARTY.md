@@ -1,0 +1,55 @@
+# EchoDot 开源来源与采用记录
+
+## Windows Fluent 界面已使用的依赖
+
+版本与许可标识取自本地安装包元数据。版本约束见 [requirements.txt](fluent/requirements.txt)。本表覆盖当前界面相关依赖，发布时再按实际分发文件核对声明与许可文本。
+
+| 项目与版本 | 使用位置与方式 | 包内许可标识 |
+| --- | --- | --- |
+| [PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) 1.11.3 | [窗口与侧栏](fluent/main.py)、[对话框和控件](fluent/widgets_echo.py)。直接调用库，定制布局与交互。 | GPLv3 |
+| [PyQt5](https://www.riverbankcomputing.com/software/pyqt/) 5.15.11 | [主窗口](fluent/main.py) 与各页的 Qt 控件、事件和系统托盘。 | GPL v3 |
+| [PyQt5-Frameless-Window](https://github.com/zhiyiYo/PyQt-Frameless-Window) 0.8.2 | Fluent 窗口依赖。 | GPLv3 |
+| [PyQt5-Qt5](https://www.riverbankcomputing.com/software/pyqt/) 5.15.2 | Windows 本地 Qt 运行库。 | LGPL v3 |
+| [PyQt5_sip](https://github.com/Python-SIP/sip) 12.17.0 | PyQt 绑定运行支持，主窗口退出时释放对象。 | BSD-2-Clause |
+
+## 导航与首页采用记录
+
+| 上游与许可 | 本地位置、修改与验证 |
+| --- | --- |
+| zhiyiYo / PyQt-Fluent-Widgets · [窗口导航](https://github.com/zhiyiYo/PyQt-Fluent-Widgets/blob/3c8299acf530a066bf7deb04529e35ba0c88cb9e/examples/window/fluent_window/demo.py#L45)、[非选中操作](https://github.com/zhiyiYo/PyQt-Fluent-Widgets/blob/3c8299acf530a066bf7deb04529e35ba0c88cb9e/examples/gallery/app/view/main_window.py#L95) · [GPLv3](licenses/PyQt-Fluent-Widgets.txt) | 2026-12-27 在 [main.py](fluent/main.py) 直接使用已安装的 FluentWindow、导航分组和返回栈。按示例改写快捷操作，点击快记聚焦首页。聊天使用库内 RoundMenu 与 ImageLabel。 |
+| dongdongbh / Mindwtr · [splitQuickAddBulkLines](https://github.com/dongdongbh/Mindwtr/blob/658f65800619f8a293de0ff7cd66dcd474bd22f2/packages/core/src/quick-add.ts#L185) · [AGPL-3.0-only](licenses/Mindwtr.txt) | 2026-12-27 移植到 [life.py](fluent/life.py) 的 split_capture。TypeScript 改为 Python，保留换行归一、去空行和空段合并语义。EchoDot 增加逐条勾选、未选草稿、批量保存与撤销。 |
+
+验证见 [Windows 源码冒烟测试](fluent/smoke.py)。上述上游网址固定到对应实现的提交，库的实际安装版本见上表。
+
+## 陪伴管理界面采用记录
+
+2026-12-27 更新。Windows 延用本机角色授权和加密查询。Android 记忆库的筛选逻辑由 EchoDot 实现。
+
+| 来源与方式 | 本地位置与改动 |
+| --- | --- |
+| zhiyiYo / PyQt-Fluent-Widgets · [SearchLineEdit](https://github.com/zhiyiYo/PyQt-Fluent-Widgets/blob/3c8299acf530a066bf7deb04529e35ba0c88cb9e/qfluentwidgets/components/widgets/line_edit.py#L385) · [GPLv3](licenses/PyQt-Fluent-Widgets.txt) | [CompanionSheet](fluent/widgets_echo.py) 直接使用库的搜索框、头像、卡片与弹窗，统一标题与独立滚动区域。角色即时筛选，历史与记忆延迟查询，设置复用 SegmentedWidget。 |
+| Chevey339 / Kelivo · [side_drawer.dart 的 _dateLabel 和 _groupByDate](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L1145-L1173) · [AGPL-3.0](licenses/Kelivo.txt) | 在 [chat_history.py](fluent/chat_history.py) 将 _dateLabel 从 Dart 移植为 Python，用本地日历日期计算今天、昨天、年内和跨年格式，补充时间缺失处理。分组仅参考上游，改为按已有分页顺序插入日期，搜索结果逐条标日期。跨年验证见 [test_roles.py](fluent/test_roles.py)。 |
+| SillyTavern / SillyTavern · [searchFilter 与 applyFilters](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/public/scripts/filters.js#L318-L394) | 仅参考搜索和条件组合的交互。[角色管理](fluent/chat_roles.py) 按姓名和归档状态过滤，不检索角色私有内容，未复制上游代码。 |
+
+## 其他交互与功能参考
+
+以下项目用于设计对照，本次重构没有复制其源码。
+
+- [LobeHub](https://github.com/lobehub/lobehub) 的话题分支交互。EchoDot 的本地分支选择与历史查询见 [chat_history.py](fluent/chat_history.py)。
+- Waken-Wa 的[状态卡](https://github.com/Waken-Wa/waken-wa/blob/fa31c1613c6f5449505285fcd1d4440f70cc92eb/lib/status-card-render-shared.ts#L91)与 Reporter 的[设备上报](https://github.com/Waken-Wa/waken-wa-reporter/blob/97cba0f94affe39895a9c2685c814ccc4ec773d8/src-tauri/src/realtime_reporter/payload.rs#L94)用于对照已有个人网站的分享方式。本次客户端重构未修改公开网站。
+
+## 已核对源码入口的候选项目
+
+下表链接固定到查阅过的提交。当前只列复用机会，尚未将这些示例或函数移入 EchoDot。采用时按对应版本核对许可、依赖与数据流向。
+
+| 功能 | 上游代码 | 接入时需要验证 |
+| --- | --- | --- |
+| 专注 | [super-productivity · getCountdownDurationForTask](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/focus-mode/focus-mode.model.ts#L121) | 复用剩余时长计算规则，验证已超时与暂停后恢复。 |
+| Android 本机统计 | [whph · deduplicateSessions](https://github.com/ahmet-cetinkaya/whph/blob/b82a7bb52062a645b303e313b512291c0f9012de/src/android/app/src/main/kotlin/me/ahmetcetinkaya/whph/AppUsageStatsHandler.kt#L335) | 评估会话去重逻辑。只取本机统计，排除同步和网站上报。 |
+| 模型请求预览 | [kelivo · ContextAssemblyPreview](https://github.com/Chevey339/kelivo/blob/48053b2787bb70d5ded2ff844144421b93d9454c/lib/features/home/services/context_assembly.dart#L71) | 比较历史、记忆和工具分区。保留逐项授权。 |
+| 主动关心 | [Kai · isHeartbeatDue](https://github.com/SimonSchubert/Kai/blob/819eeb7c86a5e38a88b733e1b14899d9616457ca/composeApp/src/commonMain/kotlin/com/inspiredandroid/kai/data/HeartbeatManager.kt#L56) | 对照触发和免打扰判断，保留本机已有的改期与拒绝逻辑。 |
+| 长期记忆 | [Mem0 · search](https://github.com/mem0ai/mem0/blob/01e71093f862b7a76d83384433f7be3a955da06e/mem0/memory/main.py#L1393) | 比较检索过滤和召回。现有 [本机查重](fluent/chat_memory_io.py) 为自写规则。不得绕过角色授权或自动外发。 |
+
+## 以后移植源码时
+
+按模块记录上游仓库、固定提交和原文件链接、版权与许可文本、本地落点、移植或修改内容及验证用例。保留上游要求的文件头和声明，在发布包中附对应许可。只参考交互的项目单独注明，不列为已采用代码。

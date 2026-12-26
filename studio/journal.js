@@ -65,7 +65,8 @@ const monthName=s=>s.slice(0,4)+' 年 '+ +s.slice(5,7)+' 月';
 const arr=(n,f)=>Array.from({length:n},(_,i)=>f(i));
 function range(start,end){let days=[];for(let d=start;d<=end&&days.length<400;d=shift(d,1))days.push(d);return days;}
 function uuid(){return Array.from(crypto.getRandomValues(new Uint8Array(16)),v=>v.toString(16).padStart(2,'0')).join('');}
-let page='calendar',day=today(),period='week',generation=0;
+const directChat=window.Journal?.openChat?.()===true;
+let page=directChat?'ai':'calendar',day=today(),period='week',generation=0;
 async function saved(msg='已保存'){
   hide();await render();notify(msg);
 }
@@ -92,7 +93,7 @@ async function openNote(id){
   el('h2',p,'',title);el('p',p,'prose',body);
   const actions=div(p,'line');btn(actions,'用小铃整理',()=>useText(title+'\n'+body,'sort'),'soft');
   if(+k===4)btn(actions,'拆分目标',()=>useText(title+'\n'+body,'plan',id),'soft');
-  if(!demo)btn(actions,'打开原记录',()=>rpc('open',id),'primary');
+  if(!demo)btn(actions,'打开原记录',()=>{keepCompanion();return rpc('open',id);},'primary');
 }
 function write(kind,title='',body='',d=day){
   const p=dialog('写'+types[kind]),n=field(p,'标题',title),t=field(p,'正文',body,8192,'area'),when=field(p,'日期',d,10,'date');
@@ -211,8 +212,10 @@ async function review(root){
 }
 async function render(){
   const seq=++generation;
+  document.body.classList.toggle('chatting',page==='ai');
+  document.body.classList.toggle('direct-chat',directChat && page==='ai');
   hide();tools.replaceChildren();view.replaceChildren();
-  $('h1').textContent=pages[page]+(demo?' · 预览':'');
+  $('h1').textContent=pages[page]+(demo && page!=='ai'?' · 预览':'');
   for(const b of $('#pages').children){b.classList.toggle('selected',b.dataset.page===page);b.setAttribute('aria-current',b.dataset.page===page?'page':'false');}
   const root=div(view);
   try{await ({calendar,habit:habits,review,ai:assistant})[page](root);}
@@ -220,10 +223,14 @@ async function render(){
 }
 function go(p){page=p;window.scrollTo(0,0);return render();}
 function start(){
+  resumeCompanion();
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
-  icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>demo?notify('本地演示使用虚构记录'):rpc('back');
-  window.studioBack=()=>{if(!shade.hidden)hide();else if(page!=='calendar')go('calendar');else $('#back').click();};
+  icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
+    keepCompanion();
+    return demo?notify('本地演示使用虚构记录'):rpc('back');
+  };
+  window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();window.studioBack();}});
   render();
 }

@@ -23,6 +23,9 @@ public class LifeActivity extends Activity {
     private String parent="",query="";
     private boolean transferring;
     private LinearLayout root,items;
+    private ScrollView viewport;
+    private int resumeY;
+    private final JournalActivity.Session session=new JournalActivity.Session();
     private Dialog editor;
     LifeStore openStore(){return new LifeStore(this);}
     private void note(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
@@ -38,7 +41,7 @@ public class LifeActivity extends Activity {
     }
     private TextView action(String s,boolean on,Runnable fn){
         TextView t=text(s,14,on?paper:accent,true);
-        t.setGravity(Gravity.CENTER);t.setMinHeight(g.dp(44));t.setMinWidth(g.dp(44));
+        t.setGravity(Gravity.CENTER);t.setMinHeight(g.dp(48));t.setMinWidth(g.dp(48));
         t.setPadding(g.dp(11),g.dp(4),g.dp(11),g.dp(4));t.setBackground(g.touch(on?accent:0,15));
         t.setOnClickListener(v->fn.run());return t;
     }
@@ -58,7 +61,11 @@ public class LifeActivity extends Activity {
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         try{store=openStore();}
-        catch(RuntimeException e){note("无法读取本机资料，原文件已保留");finish();return;}
+        catch(RuntimeException e){
+            note("无法读取本机资料，原文件已保留");
+            if(isTaskRoot())startActivity(new Intent(this,MainActivity.class));
+            finish();return;
+        }
         try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
         colors();root=box(false);root.setGravity(Gravity.TOP);root.setBackgroundColor(paper);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -84,7 +91,8 @@ public class LifeActivity extends Activity {
         if(!query.isEmpty()){query="";offset=0;draw();}
         else if(!parent.isEmpty()){
             String[] p=store.one(parent);parent=p==null?"":p[7];offset=0;draw();
-        }else finish();
+        }else if(tab!=0 || !day.equals(LocalDate.now()))select(0);
+        else finish();
     }
     @Override public void onBackPressed(){goBack();}
     private void pick(LocalDate d,java.util.function.Consumer<String> assign){
@@ -98,7 +106,14 @@ public class LifeActivity extends Activity {
             queue(600);PrivateDevice.tick(this);
             if(getIntent().getBooleanExtra("space9",false)){getIntent().removeExtra("space9");account();}
         }
-        if(store!=null && !transferring && (editor==null || !editor.isShowing()))draw();
+        if(store!=null && !transferring && (editor==null || !editor.isShowing())){
+            Glass current=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
+            if(current.dark!=g.dark){g=current;colors();root.setBackgroundColor(paper);}
+            draw();
+            ScrollView shown=viewport;
+            int y=resumeY;
+            shown.post(()->shown.scrollTo(0,y));
+        }
     }
     private void search(){
         LinearLayout l=box(false);l.setPadding(g.dp(20),0,g.dp(20),0);
@@ -136,6 +151,8 @@ public class LifeActivity extends Activity {
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=5;i<20;i+=7)c.drawCircle(i,12,1.6f,p);break;
                 case "search":c.drawCircle(10,10,7,p);c.drawLine(15,15,21,21,p);break;
                 case "plus":c.drawLine(4,12,20,12,p);c.drawLine(12,4,12,20,p);break;
+                case "chat":c.drawRoundRect(3,4,21,18,6,6,p);
+                    c.drawLine(10,18,6,21,p);c.drawLine(8,11,16,11,p);break;
                 case "day":c.drawRoundRect(3,5,21,21,3,3,p);c.drawLines(new float[]{8,3,8,7,16,3,16,7,3,10,21,10,8,15,11,15},p);break;
                 case "plan":c.drawCircle(12,12,9,p);c.drawCircle(12,12,5,p);c.drawLine(12,12,20,4,p);break;
                 case "task":case "done":case "todo":
@@ -211,22 +228,32 @@ public class LifeActivity extends Activity {
         }
         separator(items);
     }
+    private void journal(boolean chat){
+        Bundle args=new Bundle();
+        args.putBinder("session",session);
+        args.putBoolean("companion",chat);
+        startActivityForResult(new Intent(this,JournalActivity.class).putExtras(args),80);
+    }
     private void draw(){
         root.removeAllViews();
-        ScrollView scroll=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView scroll=viewport=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         items=box(false);scroll.addView(items);
         boolean today=tab==0 && query.isEmpty();
         String[] p=parent.isEmpty()?null:store.one(parent);
         LinearLayout hero=add(items,box(false),-1,0,0);pad(hero,8,4);
         if(today){hero.setBackground(new Hills());hero.setMinimumHeight(g.dp(154));hero.setGravity(Gravity.TOP);}
         LinearLayout hdr=add(hero,box(true),-1,0,0);
-        add(hdr,icon("back","返回",this::goBack),-2,0,0);
-        add(hdr,text("生活空间",16,ink,true),0,1,0);
+        if(!today)add(hdr,icon("back","返回",this::goBack),-2,0,0);
+        add(hdr,action("设备",false,()->startActivity(new Intent(this,MainActivity.class)
+            .putExtra("fromToday",true))),-2,0,0).setContentDescription("设备、互联与设置");
+        add(hdr,new View(this),0,1,0);
         syncBadge=add(hdr,action("",false,this::syncOptions),-2,0,0);syncBadge.setTextSize(12);pad(syncBadge,5,1);
+        syncBadge.setMaxWidth(g.dp(74));syncBadge.setMaxLines(1);syncBadge.setEllipsize(TextUtils.TruncateAt.END);
         syncBadge.setTag("sync");badge();
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
         syncBadge.setContentDescription("同步、回收站与备份");
-        TextView journal=add(hdr,action("小铃手帐",false,()->startActivityForResult(new Intent(this,JournalActivity.class),80)),-2,0,0);
+        TextView journal=add(hdr,action("手帐",false,()->journal(false)),-2,0,0);
+        journal.setContentDescription("小铃手帐、日历、习惯和复盘");
         journal.setTextColor(accent);journal.setTextSize(13);pad(journal,9,2);journal.setBackground(g.touch(wash,14));
         if(today){
             TextView date=add(hero,text(day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA)),30,ink,true),-2,0,2);
@@ -235,11 +262,25 @@ public class LifeActivity extends Activity {
             date.setOnClickListener(v->pick(day,s->setDay(LocalDate.parse(s))));
             TextView hint=add(hero,text(day.format(DateTimeFormatter.ofPattern("yyyy 年   ·   EEEE",Locale.CHINA)),13,ink,false),-2,0,0);
             hint.setPadding(g.dp(16),0,0,g.dp(36));week();
+            String clock=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm",Locale.ROOT));
+            String[] event=day.isBefore(LocalDate.now())?null:store.record("homeNext",day.toString(),
+                day.isEqual(LocalDate.now())?clock:"00:00");
+            if(event!=null){
+                boolean active=day.equals(LocalDate.now()) && event[2].compareTo(clock)<=0;
+                LinearLayout focus=add(items,box(true),-1,0,3);
+                pad(focus,18,4);focus.setMinimumHeight(g.dp(52));
+                add(focus,text((active?"进行中  ":"下一项  ")+event[2],14,accent,true),-2,0,0);
+                TextView title=add(focus,text(event[1],15,ink,true),0,1,0);pad(title,12,0);title.setMaxLines(2);
+                Runnable open=()->{String[] data=store.one(event[0]);if(data!=null)edit(data,true);};
+                focus.setOnClickListener(v->open.run());
+                add(focus,icon("next","查看日程",open),-2,0,0);
+                separator(items);
+            }
         }else{
             TextView h=add(hero,text(!query.isEmpty()?"搜索结果":p==null?TABS[tab]:p[2],25,ink,true),-1,0,0);pad(h,13,8);h.setMaxLines(2);
             if(query.isEmpty() && tab!=5){
                 LinearLayout group=add(hero,box(true),-1,0,4);pad(group,9,2);
-                for(int ix:tab<=3?new int[]{2,3,1}:new int[]{4,6}){
+                for(int ix:tab<=3?new int[]{2,3,1}:new int[]{4,6,5}){
                     TextView t=add(group,action(TABS[ix],false,()->select(ix)),-2,0,0);
                     t.setTextColor(ix==tab?accent:muted);t.setBackground(g.touch(ix==tab?wash:0,12));t.setTag("filter"+ix);
                 }
@@ -275,7 +316,14 @@ public class LifeActivity extends Activity {
         if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
         separator(root);
         LinearLayout nav=add(root,box(true),-1,0,5);pad(nav,6,1);
-        for(int ix:new int[]{0,2,-1,4,5}){
+        for(int ix:new int[]{0,2,-1,4,-2}){
+            if(ix==-2){
+                TextView chat=add(nav,action("陪伴",false,()->journal(true)),0,1,0);
+                chat.setTextSize(12);chat.setTextColor(muted);pad(chat,0,5);chat.setTag("companion");
+                chat.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("chat",muted,21),null,null);
+                chat.setCompoundDrawablePadding(g.dp(3));chat.setContentDescription("和小铃继续聊天");
+                continue;
+            }
             if(ix==-1){
                 int kind=p==null?KINDS[tab]:p[1].equals("4")?5:3;
                 TextView plus=add(nav,icon("plus","新建"+LifeStore.TYPES[kind],()->create(kind)),g.dp(50),0,0);
@@ -284,9 +332,9 @@ public class LifeActivity extends Activity {
                 plus.setOnLongClickListener(v->{chooseKind();return true;});
                 continue;
             }
-            boolean on=ix==tab||ix==2&&(tab==1||tab==3)||ix==4&&tab==6;
+            boolean on=ix==tab||ix==2&&(tab==1||tab==3)||ix==4&&(tab==6||tab==5);
             String n=ix==0?"day":ix==2?"book":ix==4?"task":"plan";
-            TextView t=add(nav,action(ix==2?"记录":TABS[ix],false,()->select(ix)),0,1,0);
+            TextView t=add(nav,action(ix==2?"记录":ix==4?"计划":TABS[ix],false,()->select(ix)),0,1,0);
             t.setTag("nav"+ix);t.setTextSize(12);t.setTextColor(on?accent:muted);pad(t,0,5);
             t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark(n,on?accent:muted,21),null,null);
             t.setCompoundDrawablePadding(g.dp(3));
@@ -502,6 +550,7 @@ public class LifeActivity extends Activity {
         }
     }
     @Override protected void onPause(){
+        if(viewport!=null)resumeY=viewport.getScrollY();
         visible=false;watch(false);syncHandler.removeCallbacksAndMessages(null);super.onPause();
     }
     private void syncPage(int left){

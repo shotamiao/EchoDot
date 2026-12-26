@@ -21,12 +21,20 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class JournalActivity extends Activity {
     private static final String ORIGIN="https://journal.invalid/",ALIAS="EchoDot.Journal.Provider.10";
     private WebView web;
+    // The calling LifeActivity owns this in-process draft. No bundle of conversation text.
+    static final class Session extends Binder { volatile String state=""; }
+    private Session session;
+    private boolean companion;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     private volatile HttpsURLConnection active;
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
+        Bundle extras=getIntent().getExtras();
+        if(extras!=null && extras.getBinder("session") instanceof Session)
+            session=(Session)extras.getBinder("session");
+        companion=getIntent().getBooleanExtra("companion",false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         try{
             web=new WebView(this);web.setSaveEnabled(false);
@@ -76,6 +84,11 @@ public final class JournalActivity extends Activity {
         return new String(stream.toByteArray(),UTF_8);
     }
     private final class Port {
+        @JavascriptInterface public boolean openChat(){return companion;}
+        @JavascriptInterface public String resumeChat(){return session==null?"":session.state;}
+        @JavascriptInterface public void keepChat(String json){
+            if(!stopped && session!=null && json!=null && json.length()<=160000)session.state=json;
+        }
         @JavascriptInterface public void post(String raw){
             if(stopped||raw==null||raw.length()>500000)return;
             try{worker.execute(()->dispatch(raw));}catch(RejectedExecutionException ignored){}

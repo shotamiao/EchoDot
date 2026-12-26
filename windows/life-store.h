@@ -212,7 +212,11 @@ static void lifeTick(BOOL initial){
         NOTIFYICONDATAW n=tray;n.uFlags=NIF_INFO;n.dwInfoFlags=NIIF_INFO;
         wcscpy(n.szInfoTitle,L"EchoDot · 生活空间");wcscpy(n.szInfo,L"你有待查看的提醒");
         const WCHAR *args[]={now};
+#ifdef ECHODOT_FLUENT
+        if(!locked && currentLock()!=1 && fluentNotify(n.szInfoTitle,n.szInfo))lifeWrite("fire",1,args);
+#else
         if(Shell_NotifyIconW(NIM_MODIFY,&n))lifeWrite("fire",1,args);
+#endif
         lifeNext();
     }
     if(lifeDue[0] && wcscmp(lifeDue,now)<=0)SetTimer(window,LIFE_TIMER,60000,NULL);

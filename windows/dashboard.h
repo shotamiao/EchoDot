@@ -6,7 +6,11 @@ static BOOL dashMode;
 #define DASH_ROUTE (WM_APP+131)
 static BOOL dashAllowed(const WCHAR **r){
     if(!r || wcslen(r[0])!=32 || wcsspn(r[0],L"0123456789abcdef")!=32 ||
+#ifdef ECHODOT_FLUENT
+       wcslen(r[1])!=1 || !wcschr(L"0123456",r[1][0]) || wcslen(r[2])>96 ||
+#else
        wcslen(r[1])!=1 || !wcschr(L"01236",r[1][0]) || wcslen(r[2])>96 ||
+#endif
        wcslen(r[3])>8192 || (r[1][0]==L'2'&&!wcsncmp(r[3],L"#ED10:",6)))return FALSE;
     return TRUE;
 }
@@ -96,6 +100,9 @@ static BOOL dashCommand(const char *id,const char *op,int n,const WCHAR **a){
         if(saved)stRespond(id,"ok");
         return saved;
     }
+#ifdef ECHODOT_FLUENT
+    if(fluentCommand(id,op,n,a))return TRUE;
+#endif
     static const struct {const char *op,*sql;int args,cols;} reads[]={
         {"totals",DASH_SUM,1,4},
         {"tasks","SELECT id,title,start,done,day FROM entries WHERE kind=3 AND day=? ORDER BY done,start='',start,rowid DESC LIMIT 41 OFFSET ?",2,5},

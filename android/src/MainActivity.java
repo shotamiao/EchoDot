@@ -155,6 +155,12 @@ public final class MainActivity extends Activity {
         g=new Glass(this,choice);
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
+        // Keep notification and update intents on the original device routes.
+        if(state==null && Intent.ACTION_MAIN.equals(getIntent().getAction())){
+            startActivity(new Intent(this,LifeActivity.class));
+            finish();
+            return;
+        }
         sensors=new DevicePower(getApplicationContext(),()->{});
         if(state!=null){
             page=state.getInt("page",0);
@@ -202,7 +208,10 @@ public final class MainActivity extends Activity {
         brandTitle.setTag("brandTitle");brandTitle.setContentDescription("EchoDot，选择本机图标");
         brandTitle.setMinHeight(dp(48));brandTitle.setOnClickListener(v->choosePortrait());
         grow(header,brandTitle);
-        Button life=button("life","生活",14,v->startActivity(new Intent(this,LifeActivity.class)));
+        Button life=button("life","今天",14,v->{
+            if(getIntent().getBooleanExtra("fromToday",false))finish();
+            else startActivity(new Intent(this,LifeActivity.class));
+        });
         pad(life,13,5);life.setBackground(g.touch(g.soft,24));put(header,life,-2,-2,0,0);
         put(header,new View(this),dp(6),1,0,0);
         String[] modes={"自动","浅色","深色"};

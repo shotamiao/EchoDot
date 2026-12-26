@@ -1,0 +1,5 @@
+PyQt-Fluent-Widgets==1.11.3
+PyQt5==5.15.11
+PyQt5-sip==12.17.0
+PyQt5-Frameless-Window==0.8.2
+PyInstaller==6.22.3

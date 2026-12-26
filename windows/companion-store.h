@@ -18,6 +18,9 @@ static BOOL vaultOpen(void){
     swprintf(path,MAX_PATH,L"%ls\\%ls\\companion-v1.db",root,APP_CONFIG);
 #endif
     const WCHAR *arg[]={path};
+#if defined(ECHODOT_FLUENT) && !defined(ECHODOT_DASH_DISK_TEST)
+    if(fixture)arg[0]=L":memory:";
+#endif
     if(!lifeWrite("ATTACH DATABASE ? AS companion",1,arg))return FALSE;
     if(lifeWrite("PRAGMA companion.secure_delete=ON",0,NULL)&&
        lifeWrite("CREATE TABLE IF NOT EXISTS companion.items(seq INTEGER PRIMARY KEY AUTOINCREMENT,bucket TEXT NOT NULL,k TEXT NOT NULL,payload TEXT NOT NULL,UNIQUE(bucket,k))",0,NULL)&&

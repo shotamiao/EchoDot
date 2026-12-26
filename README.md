@@ -1,6 +1,27 @@
-# EchoDot v0.10 · 生活仪表盘、AI 陪伴与设备状态
+# EchoDot · 生活仪表盘、AI 陪伴与设备状态
 
-本次提交保存 v0.10 的源码和构建说明。Windows 预览版从「今天」进入，待办、日程、随记和本机状态无需连接 AI 即可使用。Android 预览版保留原生生活空间与手帐入口。
+## 当前开发版
+
+Windows 从「今天」进入，可以一键续聊。陪伴页支持切换角色、按日期查找会话、管理分支和记忆，以及分别设置角色权限、回复偏好与主动关心。Android 手帐支持搜索记忆、逐条选择本次发送的内容。手机端多角色和持久会话仍在规划中。
+
+本分支提供开发中的源码。构建步骤、资料兼容性与尚未移植的功能见 [Windows Fluent 说明](fluent/README.md)。已发布的 [v0.10 安装包](https://github.com/shotamiao/EchoDot/releases/tag/v0.10) 不含本轮重构。使用多角色后，请勿用旧版打开同一资料库。
+
+## 开源致谢与参考项目
+
+| 项目 | 在 EchoDot 中的用途 |
+| --- | --- |
+| [PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) | 直接使用 Windows 导航、搜索框、卡片、分段控件和弹窗。 |
+| [Mindwtr](https://github.com/dongdongbh/Mindwtr) | 移植多行快记拆分逻辑，增加逐条确认与撤销。 |
+| [Kelivo](https://github.com/Chevey339/kelivo) | 移植会话日期显示规则，按本地日期分组。 |
+| [SillyTavern](https://github.com/SillyTavern/SillyTavern) | 参考角色搜索与组合筛选交互。 |
+| [LobeHub](https://github.com/lobehub/lobehub) | 参考会话分支交互。 |
+| [Waken-Wa](https://github.com/Waken-Wa/waken-wa) 与 [Reporter](https://github.com/Waken-Wa/waken-wa-reporter) | 参考个人网站的状态展示与设备上报方式。 |
+
+感谢上述项目及其贡献者。具体上游提交、移植位置、修改说明、许可和待评估项目见 [开源来源清单](THIRD_PARTY.md)。
+
+## EchoDot v0.10
+
+以下为已发布 v0.10 的资料。Windows 预览版从「今天」进入，待办、日程、随记和本机状态无需连接 AI 即可使用。Android 预览版保留原生生活空间与手帐入口。
 
 - [Windows 仪表盘与陪伴](PHASE2-Windows.md)支持持久会话、临时会话及可管理的长期记忆。可在[模型连接](MODEL-CONNECTIONS.md)中切换国内服务或自定义接口，测试连接、获取模型并保存多套配置。
 - [生活助手](PHASE3-Assistant.md)可以将一条消息整理成多项待办、记录和日程。逐项核对并确认后写入，自动刷新首页，支持整批撤销。
@@ -95,4 +116,4 @@ Copyright (c) 2026 shotamiao
 
 除另有声明的第三方组件外，EchoDot 自本次许可变更起采用 [GNU Affero 通用公共许可证第 3 版](LICENSE)（`AGPL-3.0-only`）。此前的版本请参阅对应提交中的许可证。
 
-第三方组件保留各自的许可声明，详见 [WebView2 许可文件](windows/WebView2-LICENSE.txt) 等随附声明。
+第三方组件保留各自的许可声明，详见 [开源来源清单](THIRD_PARTY.md)、[随附许可文本](licenses/) 和 [WebView2 许可文件](windows/WebView2-LICENSE.txt)。

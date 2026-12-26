@@ -178,7 +178,12 @@ static void syncFinish(void){
     else if(!lifeApply(b))syncNote=L"需检查";
     else{
         syncNote=NULL;
-        if(pull){lifeNext();lifeList();}
+        if(pull){
+            lifeNext();
+#ifndef ECHODOT_FLUENT
+            lifeList();
+#endif
+        }
         if(pull||syncAgain||lifeNumber("state",3,NULL)>0){
             if(b->rounds>=31)syncNote=L"待继续";
             else{syncRounds=b->rounds+1;lifeQueue(160);}

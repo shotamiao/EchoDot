@@ -1,22 +1,19 @@
 # 在 Windows 上构建 EchoDot v0.10
 
-项目版本记录在 `VERSION`。Android 显示版本为 `0.10`，构建号为 `14`。Windows 文件版本为 `0.10.0.0`。Node.js 包版本为 `0.10.0`。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
+项目版本记录在 `VERSION`。Android 显示版本为 `0.10`，构建号为 `14`。已发布的 v0.10 Windows 文件版本为 `0.10.0.0`。Node.js 包版本为 `0.10.0`。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
 
-## 仅构建新版原生客户端
+## Windows Fluent 与 Android
 
-以下命令从仓库根目录执行。两端都使用多设备预览版的安装标识，单独输出到 `release/v0.10/`。普通构建也包含同一套界面。
+Windows 使用 Python 3.12 x64、Node.js、MinGW-w64 的 gcc 和 windres。构建脚本生成唯一的 `release/Fluent/EchoDot.exe`，保留 v0.10 的预览版数据目录和配置。运行端无需 WebView2。详见 [Fluent 本地构建与测试](fluent/README.md)。
 
 ```powershell
-& { .\windows\build.ps1 -Glass }
-& { .\android\build.ps1 -Glass -Sdk "$env:ANDROID_HOME" }
-node --test tests/tools-v06.mjs tests/privacy-v05.mjs tests/client-history.mjs tests/clients.mjs tests/version.test.mjs
+.\windows\build.ps1
+.\android\build.ps1 -Glass -Sdk "$env:ANDROID_HOME"
 ```
 
-联机前的检查、统计口径和可选权限见 [原生客户端指南](CLIENTS.md)。使用 Windows 10 1607 及以上或 Windows 11 x64。界面使用系统 GDI+ 和原生控件，Android 使用原生 View 和 Canvas。
-
-小铃手帐使用系统 WebView。Windows 需要 x64 Edge WebView2 运行时，Android 需保持 Android System WebView 更新。两端构建都会运行 `node studio/build.mjs`，也可单独运行生成内嵌页面和带虚构资料的离线预览 `release/v0.10/Studio-preview.html`。Windows 构建还需要 tar.exe，首次编译从 NuGet 获取 WebView2 SDK 1.0.2903.40 并核对 SHA-256。分发时保留 windows/WebView2-LICENSE.txt。
+Android 保留原有原生 View 和系统 WebView。Android 构建仍会运行 `node studio/build.mjs`。历史发布包的复现说明以对应 Git 标签下的文档为准。
 
 ## 生活同步离线检查
 
@@ -33,30 +30,9 @@ gcc -Os tests/space-client.c -o .build/space-client.exe -lbcrypt -lwinhttp
 node tests/space-roundtrip.mjs
 ```
 
-## 独立安装的版本包
+## 预览数据
 
-```powershell
-.\windows\build.ps1 -Preview
-.\android\build.ps1 -Preview -Sdk "$env:ANDROID_HOME"
-node preview/build.mjs --live --fleet
-node preview/package.mjs
-```
-
-生成 `release/v0.10/`、`release/EchoDot-v0.10.zip` 及独立服务包 `release/EchoDot-v0.10-server.zip`。`-Preview` 保留多设备预览版使用的安装标识。Windows 程序使用独立配置 `HKCU\Software\EchoDotPresencePreview`，可直接运行。Android 独立版包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。两者都与原版分开保存配置，沿用多设备预览版配置。版本包里的服务首页直接显示同源接口的玻璃页。不同版本同时运行时请分配不同密钥。
-
-下文的普通构建使用原始程序标识和配置位置。若本机已有旧版配置，普通 Windows 构建会沿用原配置。
-
-## Windows 10 / 11 x64
-
-需要 Node.js 24、MinGW-w64 的 `gcc` 和 `windres`。
-
-```powershell
-.\windows\build.ps1
-```
-
-生成 `release\EchoDot.exe`。可直接运行。如需开始菜单快捷方式，将 `windows\Install.cmd` 复制到生成的 EXE 同一目录再执行。程序安装在当前用户的 `%LOCALAPPDATA%\Programs\EchoDot`。关闭窗口会收起到托盘，右键可暂停同步或退出。开启登录启动后请保持 EXE 路径不变。
-
-配置由 Windows 当前用户的 DPAPI 保护，保存在 `HKCU\Software\EchoDotPresence`。设置页底部和托盘菜单均有 GitHub 项目入口。
+Windows 沿用 `HKCU\Software\EchoDotPresencePreview` 和 `%LOCALAPPDATA%\EchoDotPresencePreview`。模型密钥、陪伴历史与记忆受当前用户 DPAPI 保护。Android 预览包名为 `me.echodot.presence.preview`，签名保存在忽略目录 `.local/device-power/`。旧版 `preview/package.mjs` 面向历史构建目录，不能用来分发新客户端。
 
 ## Android 8 及以上
 

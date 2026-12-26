@@ -53,6 +53,12 @@ header,.row,#tools,#panel-header,.line{display:flex;align-items:center;gap:10px}
 label{display:block;font-size:14px;font-weight:550}input:not([type=checkbox]),select,textarea{display:block;width:100%;border:1px solid var(--line);border-radius:12px;background:var(--bg);padding:11px 13px;margin-top:6px;font-size:15px;font-weight:400}
 input[type=checkbox]{accent-color:var(--accent);height:17px;width:17px;vertical-align:middle}textarea{min-height:120px;resize:vertical}
 .check{display:flex;align-items:center;gap:9px;min-height:42px}
+.memory-list{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.memory-item{border:1px solid var(--line);padding:7px 13px;border-radius:14px}
+.memory-item:has(input:checked){background:var(--tint);border-color:var(--accent)}
+.memory-item .line{justify-content:flex-end;margin-top:6px}
+.memory-item .check{min-height:44px;cursor:pointer}
+.memory-item input{flex:none}
 #shade{position:fixed;inset:0;background:#081d1866;display:flex;justify-content:center;align-items:center;z-index:3;padding:16px;backdrop-filter:blur(5px)}
 section{display:flex;flex-direction:column;border-radius:22px;background:var(--paper);width:min(100%,525px);overflow:hidden;box-shadow:0 20px 60px #0b212436;max-height:94vh;max-height:94dvh}
 #panel-header{padding:14px 15px 8px 24px;border-bottom:1px solid var(--line)}
@@ -77,3 +83,59 @@ nav{position:fixed;inset:auto 0 0;height:auto;z-index:2;padding:6px 10px max(6px
 }
 @media(max-width:395px){.compose-tools button{font-size:13px;padding-inline:8px}.compose-tools{gap:3px}}
 @media(max-width:365px){.compose-tools button{padding-inline:5px}.compose-tools button svg{display:none}.dot{width:29px;min-height:29px}.card{padding:13px}main{padding-inline:10px}.habit .name small,.metrics small{font-size:11px}button{padding:6px 9px}.habit .name{gap:5px}.ai .title h2{font-size:19px}}
+
+/* Chat uses a scrolling conversation and a stationary composer, including when the IME is open. */
+.chatting main{height:100vh;height:100dvh;display:flex;flex-direction:column;padding-bottom:14px}
+.chatting header{flex:none;min-height:76px}
+.chatting #view,.chatting #view>div{display:flex;flex-direction:column;flex:1;min-height:0}
+.chatting .ai{width:100%;flex:1;min-height:0;gap:10px}
+.conversation{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;padding:10px 4px;display:flex;flex-direction:column;gap:18px}
+.conversation>*{flex:none}
+.welcome{margin:auto;text-align:center;padding:12px 0 24px}
+.ai .welcome img{width:96px;height:96px;border-radius:28px}
+.welcome h2{font-size:23px;margin:8px 0 4px}
+.question{max-width:84%;align-self:flex-end;padding:10px 16px;border-radius:17px 17px 4px 17px;background:var(--tint)}
+.reply{padding:2px 8px 15px;gap:9px}
+.reply h2{color:var(--accent);font-size:15px}
+.chat-dock{flex:none;display:grid;gap:8px}
+.modes{display:flex;gap:4px;justify-content:center}
+.modes button{padding:6px;min-height:40px;min-width:0}
+.ai .composer{border-radius:18px;padding:12px 14px}
+.ai .composer textarea{height:86px;min-height:50px;max-height:25vh;resize:none}
+.status-line{gap:4px}.status-line .sub{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:56%}
+.chatting.direct-chat nav{display:none}
+.chatting.direct-chat #layout{display:block}
+.chatting.direct-chat #up{display:inline-flex}
+.chatting.direct-chat main{max-width:840px;margin:auto;padding-bottom:4px}
+@media(max-width:680px){
+ .chatting:not(.direct-chat) main{padding-bottom:75px}
+ .chatting header{min-height:57px}
+ .ai .composer textarea{height:78px}
+ .chat-dock{gap:3px}
+ .ai .compose-tools{flex-wrap:nowrap;gap:2px}
+ .compose-tools button{white-space:nowrap}
+ .modes{justify-content:space-between}
+ .modes button{flex:auto}
+}
+@media(max-height:530px){
+ .chatting nav{display:none}
+ .chatting #layout{display:block}
+ .chatting #up{display:inline-flex}
+ .chatting:not(.direct-chat) main{padding-bottom:2px}
+ .chatting header{min-height:46px}
+ .ai .welcome img{width:52px;height:52px;border-radius:16px}
+ .welcome{padding:0}
+ .welcome h2{font-size:17px;margin:0}
+ .ai .composer{padding:6px 10px}
+ .ai .composer textarea{height:52px}
+ .chatting main{overflow:auto}
+ .conversation{min-height:55px}
+}
+.ai textarea::placeholder{color:var(--muted);opacity:1}
+@media(max-width:680px),(pointer:coarse){
+ .chatting main #up,.chatting #tools button,.chatting .ai button{min-width:48px;min-height:48px}
+ .chatting .ai .status-line{flex-wrap:nowrap}
+ .chatting .ai .status-line button{flex-shrink:0}
+ .chatting #up{padding-inline:6px}
+ .chatting #tools button{padding-inline:6px}
+}
