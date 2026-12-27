@@ -11,6 +11,11 @@ import chat
 
 
 class Fixture(core.Core):
+    def clear_drafts(self):
+        for _,key,data in self.vault('prefs'):
+            if data.get('kind')=='composer-draft':
+                self.call('vaultDrop','prefs',key)
+
     def call(self, op, *args, callback=None):
         if op == 'profiles':
             return [['fake','测试模型','chat','https://example.invalid','fixture',self.stream,'1']]
@@ -109,6 +114,8 @@ def check(page, phase):
         messages = exchange(page,FIRST,ANSWER)
         assert '只倾听' in messages[0] and MEMORY not in messages[0]
         assert page.turns[-1]['listening'] and not c.cards('3')
+        page.input.setPlainText('重启后继续编辑')
+        page.flush_draft()
         assert Path('fixture-companion.db').is_file(), 'disk fixture did not persist'
         return
     if phase == 'check':
@@ -117,9 +124,11 @@ def check(page, phase):
         assert page.turns[-2]['status'] == '已停止' and page.turns[1]['advice']
         return
     assert [t['reply'] for t in page.turns] == [ANSWER]
+    assert page.input.toPlainText()=='重启后继续编辑'
     group = page.group
     page.mode.setCurrentIndex(chat.LISTEN)
     messages = exchange(page,'现在帮我想想办法','要不要先问清楚哪张表最急？',False)
+    assert not page.roles.drafts() and '重启后继续编辑' not in str(messages)
     assert messages[1:3] == [FIRST,ANSWER]
     assert '只倾听' not in messages[0] and '建议' in messages[0] and MEMORY not in messages[0]
     assert page.mode.currentIndex() == chat.LISTEN and page.turns[-1]['advice']

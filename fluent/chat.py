@@ -216,6 +216,11 @@ class Chat(Page):
         self.compose,box = column(4,True)
         box.setContentsMargins(14,10,14,13)
         self.input = area('和小铃说说话…',height=68)
+        self.draft_timer = QTimer(self)
+        self.draft_timer.setSingleShot(True)
+        self.draft_timer.setInterval(450)
+        self.draft_timer.timeout.connect(self.autosave_draft)
+        self.input.textChanged.connect(self.draft_edited)
         self.input.setStyleSheet('QPlainTextEdit {background:transparent;border:none;padding:3px;}')
         self.mode = combo(['陪伴聊天','生活助手','只听我说','一起想办法','安静陪伴'])
         self.mode.setAccessibleName('对话方式')
@@ -266,6 +271,31 @@ class Chat(Page):
         if self.job:
             raise ValueError('请先停止当前回复。')
 
+    def draft_edited(self):
+        if self.group and not self.temp:
+            self.draft_timer.start()
+
+    def autosave_draft(self):
+        try:
+            self.flush_draft()
+        except (ValueError,RuntimeError):
+            self.app.message('草稿保存失败，文字仍在输入框。请复制备份或稍后重试。',True)
+
+    def flush_draft(self):
+        self.draft_timer.stop()
+        if self.group and not self.temp:
+            self.roles.save_draft(self.group,self.input.toPlainText(),self.input.textCursor().position())
+
+    def restore_draft(self):
+        item = None if self.temp else self.roles.draft(self.group)
+        # Reset undo history too, including when both composers have the same text.
+        self.input.setPlainText(item['text'] if item else '')
+        self.draft_timer.stop()
+        if item:
+            cursor = self.input.textCursor()
+            cursor.setPosition(min(item['position'],self.input.document().characterCount()-1))
+            self.input.setTextCursor(cursor)
+
     def switch_temp(self,v):
         self.temporary.setChecked(self.temp)
         group,mode = ('',CHAT) if v else self.resume
@@ -274,10 +304,18 @@ class Chat(Page):
     def open(self,group,temp=False,mode=CHAT,hit=None,carry_draft=False):
         self.idle()
         same = group and group==self.group and not temp and not self.temp
-        if not same and not carry_draft and (self.input.toPlainText().strip() or (self.temp and self.turns)) and not confirm(self.app,'切换会话？','未发出的草稿和临时会话将被清除。','切换'):
-            return False
+        if carry_draft and (self.temp or temp or not group or self.roles.draft(group)):
+            raise ValueError('只能将草稿复制到新建的普通分支。')
+        if not same and not carry_draft and (self.input.toPlainText().strip() or (self.temp and self.turns)):
+            prompt = '临时聊天和未发送的文字会清除。' if self.temp else '草稿会加密保存在本机，回到原会话时可以继续写。'
+            if not confirm(self.app,'切换会话？',prompt,'切换'):
+                return False
         limit = 24*(1+hit.rank//24) if hit else 24
         turns = [x[2] for x in reversed(self.roles.vault(group,limit))] if group and not temp else []
+        if not same:
+            self.flush_draft()
+            if carry_draft:
+                self.roles.save_draft(group,self.input.toPlainText(),self.input.textCursor().position())
         self.resume = (self.group or '',self.return_mode) if temp else ('',CHAT)
         if self.temp or temp:
             self.care.checked = datetime.now()
@@ -286,8 +324,7 @@ class Chat(Page):
         self.temp = temp
         if not same:
             self.mode.setCurrentIndex(CHAT if mode==QUIET else mode)
-            if not carry_draft:
-                self.input.clear()
+            self.restore_draft()
         self.temporary.setChecked(temp)
         self.limit = limit
         self.turns = turns
@@ -312,12 +349,15 @@ class Chat(Page):
 
     def show_sessions(self):
         self.idle()
+        self.flush_draft()
         menu = f.RoundMenu(parent=self.history_btn)
         menu.addAction(f.Action(I.SEARCH,'搜索全部会话    Ctrl+F',triggered=self.history))
         sessions = self.recent_sessions()
         if sessions:
             menu.addSeparator()
         for key,title in sessions:
+            if self.roles.draft(key):
+                title = '草稿 · '+title
             act = f.Action(I.ACCEPT if key==self.group else I.CHAT,title.replace('&','&&'),
                            triggered=lambda checked=False,k=key:self.open(k))
             act.setEnabled(key!=self.group)
@@ -527,8 +567,9 @@ class Chat(Page):
         self.require_regular()
         if key==self.roles.current:
             return False
-        if self.input.toPlainText().strip() and not confirm(self.app,'切换角色？','当前草稿会清除，不带给其他角色。','切换'):
+        if self.input.toPlainText().strip() and not confirm(self.app,'切换角色？','草稿会留在当前角色的会话中，切回来可以继续写。','切换'):
             return False
+        self.flush_draft()
         self.prefs,group,self.turns = self.roles.activate(key)
         self.group = group or uid()
         self.limit = 24
@@ -537,7 +578,7 @@ class Chat(Page):
         self.care.dismiss()
         self.care.checked = datetime.now()
         self.mode.setCurrentIndex(CHAT)
-        self.input.setPlainText('')
+        self.restore_draft()
         self.refresh()
         return True
 
@@ -1016,7 +1057,7 @@ class Chat(Page):
                 turn['summary_override'] = ''
         else:
             if not self.temp:
-                self.core.save(self.group,turn['id'],turn)
+                self.roles.consume_draft(self.group,lambda:self.core.save(self.group,turn['id'],turn))
             self.turns.append(turn)
             self.input.clear()
             if self.mode.currentIndex() == ASSISTANT:

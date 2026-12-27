@@ -22,6 +22,7 @@ class ProfileTests(unittest.TestCase):
         cls.store.lib.endEcho()
 
     def setUp(self):
+        self.store.clear_drafts()
         self.store.call('vaultDrop','prefs',core.PREFS_KEY)
         self.owner = QWidget()
         self.owner.resize(980,720)
@@ -31,6 +32,7 @@ class ProfileTests(unittest.TestCase):
         self.page.open('')
 
     def tearDown(self):
+        self.page.deleteLater()
         self.owner.deleteLater()
         QTest.qWait(10)
 
@@ -61,6 +63,7 @@ class ProfileTests(unittest.TestCase):
         self.assertEqual(reopened.prefs['name'],'小铃')
         self.assertEqual(reopened.prefs['me'],dict(nickname='小橙',birthday='02-29'))
         self.assertEqual(reopened.prefs['style'],dict(length='简短'))
+        reopened.deleteLater()
 
     def test_invalid_role_or_profile_keeps_editor_and_blocks_shortcuts(self):
         def inspect(d):

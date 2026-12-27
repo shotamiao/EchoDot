@@ -31,6 +31,26 @@
 | Chevey339 / Kelivo · [side_drawer.dart 的 _dateLabel 和 _groupByDate](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L1145-L1173) · [AGPL-3.0](licenses/Kelivo.txt) | 在 [chat_history.py](fluent/chat_history.py) 将 _dateLabel 从 Dart 移植为 Python，用本地日历日期计算今天、昨天、年内和跨年格式，补充时间缺失处理。分组仅参考上游，改为按已有分页顺序插入日期，搜索结果逐条标日期。跨年验证见 [test_roles.py](fluent/test_roles.py)。 |
 | SillyTavern / SillyTavern · [searchFilter 与 applyFilters](https://github.com/SillyTavern/SillyTavern/blob/591f1ebe607ef8939317be695b4c6235b98ae4fc/public/scripts/filters.js#L318-L394) | 仅参考搜索和条件组合的交互。[角色管理](fluent/chat_roles.py) 按姓名和归档状态过滤，不检索角色私有内容，未复制上游代码。 |
 
+## Android 持久会话与多角色
+
+2026-12-27 更新。下列改动位于 [companion.js](studio/companion.js)，构建时由 [build.mjs](studio/build.mjs) 嵌入离线手帐。Android 的 [ChatVault](android/src/ChatVault.java) 和角色授权逻辑为本项目实现。验证见[模拟 WebView 测试](tests/android-companion.cjs)和[模型请求测试](tests/studio-provider.cjs)。
+
+| 上游与采用方式 | 本地改动 |
+| --- | --- |
+| Sindre Sorhus / [escape-string-regexp v5.0.0](https://github.com/sindresorhus/escape-string-regexp/blob/ba9a4473850cb367936417e97f1f2191b7cc67dd/index.js) · [MIT](licenses/escape-string-regexp.txt) | 直接复用 [escapeStringRegexp](studio/escape-string-regexp.js)。只移除 ES 模块导出语法，保留转义逻辑并内嵌版权与许可声明。用于按字面量搜索和高亮，消息通过文本节点显示。 |
+| Chevey339 / Kelivo · [日期标签和分组](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L1145-L1177)、[删除后的会话选择](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L896-L908) · [AGPL-3.0](licenses/Kelivo.txt) | 把 Dart 的日期标签与分组规则移植为 JavaScript，改用本地日历日判断昨天，按更新时间排序，置顶会话单列。参考删除后的选择逻辑，只回到同一角色下的会话。 |
+| ChatGPTNextWeb / NextChat · [forkSession](https://github.com/ChatGPTNextWeb/NextChat/blob/1d3dc331512929a4b1d3e82354e72acce33b5c7a/app/store/chat.ts#L243-L257) | 仅参考新会话和复制消息使用新 ID 的设计。EchoDot 逐条选择分支起点前的普通对话，独立保存草稿，排除生活操作、收藏和发送授权。未复制上游代码。 |
+
+## Android 多模型与角色连接
+
+2026-12-27 更新。验证见 [Android 交互](tests/android-models.cjs)、[配置迁移](tests/android_profiles.py)和[原生路由](tests/ProfileRoutesTest.java)。
+
+| 上游与版本 | 采用范围和改动 |
+| --- | --- |
+| Chevey339 / Kelivo · [model_provider.dart](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/core/providers/model_provider.dart#L330-L366) 和 [assistant.dart](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/core/models/assistant.dart#L43-L47) · [AGPL-3.0](licenses/Kelivo.txt) | [model-profiles.js](studio/model-profiles.js) 从 Dart 移植 Gemini 模型名去前缀的正则，兼容 publishers/google/models/。参考能力过滤，列表明确声明生成方法时只接受 generateContent。参考助手模型为空时沿用全局的设计，角色只保存本机配置 ID。 |
+| ChatGPTNextWeb / NextChat · [collectModelTable](https://github.com/ChatGPTNextWeb/NextChat/blob/1d3dc331512929a4b1d3e82354e72acce33b5c7a/app/utils/model.ts#L67-L75) | 仅参考按服务区分同名模型的逻辑。EchoDot 以独立配置 ID 区分同一模型的不同服务与账号，未复制上游代码。 |
+| EchoDot 既有 [连接表单](https://github.com/shotamiao/EchoDot/blob/23053167c2cde5b952cebb5f1a4f859743e3573f/studio/connections.js)、[管理器](https://github.com/shotamiao/EchoDot/blob/23053167c2cde5b952cebb5f1a4f859743e3573f/studio/model-profiles.js) 与 [Windows 实现](windows/model-profiles.h) | 两端直接共用表单与管理器。Android 新增仅保存、搜索及角色选择。[ModelProfiles](android/src/ModelProfiles.java) 沿用旧密钥格式和全局连接表，[ProfileRoutes](android/src/ProfileRoutes.java) 校验预览版本及密钥适用地址。 |
+
 ## 其他交互与功能参考
 
 以下项目用于设计对照，本次重构没有复制其源码。

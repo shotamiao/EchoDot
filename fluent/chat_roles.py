@@ -1,5 +1,6 @@
 """Role-scoped access to the existing encrypted companion vault."""
 import re
+import time
 from PyQt5.QtCore import Qt
 from PyQt5.QtGui import QColor,QPainter,QPixmap
 from core import AVATAR,PREFS_KEY,uid
@@ -43,16 +44,23 @@ class Roles:
         self.core = core
         self.current = PREFS_KEY
         self.records = {PREFS_KEY:defaults()}
+        self._drafts = {}
 
     def load(self):
         records = {}
+        drafts = {}
         for _,key,data in self.core.vault('prefs'):
+            # Separate encrypted rows keep drafts out of role settings and chat history.
+            if data.get('kind')=='composer-draft':
+                drafts.setdefault(data['role_id'],{})[data['group']] = (key,data)
+                continue
             settings = dict(defaults(),allow_life=key==PREFS_KEY)
             settings.update(data)
             records[key] = settings
         base = records.setdefault(PREFS_KEY,defaults())
         selected = base.pop('selected_role',PREFS_KEY)
         self.records = records
+        self._drafts = drafts
         self.current = selected if selected in records and not records[selected].get('archived') else PREFS_KEY
         return records[self.current].copy()
 
@@ -98,10 +106,53 @@ class Roles:
         return self.records[key].copy(),group,[t for _,_,t in reversed(turns)]
 
     def latest(self,key):
-        head = self.core.vault('history',1)
-        if not head or owner(head[0][2])==key:
-            return head[0][0] if head else ''
-        return next((g for rows in self.core.vault_pages('history') for g,_,t in rows if owner(t)==key),'')
+        head = next((row for rows in self.core.vault_pages('history') for row in rows
+                     if owner(row[2])==key),None)
+        latest = max(self._drafts.get(key,{}).values(),key=lambda r:r[1]['at'],default=None)
+        if latest and (not head or latest[1]['at']>head[2].get('at',0)):
+            return latest[1]['group']
+        return head[0] if head else ''
+
+    def draft(self,group):
+        row = self._drafts.get(self.current,{}).get(group)
+        return row[1] if row else None
+
+    def drafts(self):
+        return {group:data for group,(_,data) in self._drafts.get(self.current,{}).items()}
+
+    def save_draft(self,group,text,position):
+        rows = self._drafts.setdefault(self.current,{})
+        if not text.strip():
+            self.consume_draft(group)
+            return
+        if group in rows:
+            key,old = rows[group]
+            if (old['text'],old['position'])==(text,position):
+                return
+        else:
+            key = uid()
+        data = dict(kind='composer-draft',role_id=self.current,group=group,
+                    text=text,position=position,at=time.time_ns()//1_000_000)
+        self.core.save('prefs',key,data)
+        rows[group] = (key,data)
+
+    def consume_draft(self,group,action=None):
+        """Only forget a saved draft if the associated send/delete also commits."""
+        rows = self._drafts.get(self.current,{})
+        if group not in rows:
+            if action:
+                action()
+            return
+        self.core.call('chatBegin',group)
+        try:
+            self.core.call('vaultDrop','prefs',rows[group][0])
+            if action:
+                action()
+            self.core.call('chatCommit')
+        except Exception:
+            self.core.call('chatAbort')
+            raise
+        del rows[group]
 
     def require(self,item):
         if owner(item)!=self.current:

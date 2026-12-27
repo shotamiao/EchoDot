@@ -19,6 +19,9 @@ class Offline:
             return [('memory','one',{'text':'私密记忆'})]
         return []
 
+    def vault_pages(self,bucket):
+        return iter([self.vault(bucket)])
+
     def call(self,op,*args,callback=None):
         if op=='profiles':
             return self.profiles

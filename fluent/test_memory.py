@@ -192,12 +192,16 @@ class MemoryTests(unittest.TestCase):
             self.assertEqual(len(marks),2)
             next(w for w in marks if w.objectName()=='forget_'+key).click()
             return 1
+        self.p.input.setPlainText('随会话一起丢弃')
         d = chat.History(self.p)
+        self.assertTrue(self.p.roles.draft(group))
         with patch.object(chat.Sheet,'exec_',choose):
             d.remove(group)
         d.timer.stop()
         d.deleteLater()
         self.assertFalse(self.s.vault(group))
+        self.assertFalse(self.p.roles.draft(group) or self.p.input.toPlainText())
+        self.assertNotIn('随会话一起丢弃',str(self.s.vault('prefs')))
         self.assertEqual([m['text'] for _,m in self.book.search()],['喜欢紫色'])
 
     def test_reset_all_filters_and_page(self):

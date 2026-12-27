@@ -215,6 +215,8 @@ class MemoryBook:
                     linked.append((key,m))
         title = '删除这一轮对话？' if turn else '删除整个会话？'
         msg = '已添加的生活记录和独立分支会保留。删除后无法从这些消息撤销生活操作。'
+        if not turn and self.roles.draft(group):
+            msg = '这段会话的未发送草稿也会删除。'+msg
         if not linked:
             return [] if ask(self.page.app,title,msg,'删除') else None
         d = Sheet(self.page.app,title,'确认删除',540)

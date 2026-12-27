@@ -48,6 +48,7 @@ function check(p,label,on=false){
 function empty(p,s,label,fn){const e=div(p,'empty',s);if(label){el('br',e);btn(e,label,fn,'soft');}}
 function hide(){shade.hidden=true;panel.replaceChildren();$('#layout').inert=false;document.body.style.overflow='';}
 function dialog(title){
+  clearTimeout(notifyTimer);$('#toast').hidden=true;
   $('#panel-title').textContent=title;panel.replaceChildren();shade.hidden=false;$('#layout').inert=true;
   document.body.style.overflow='hidden';panel.scrollTop=0;$('#dismiss').focus();return div(panel,'stack');
 }
@@ -227,7 +228,7 @@ function start(){
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
   icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
-    keepCompanion();
+    try{keepCompanion();}catch(e){return fail(e);}
     return demo?notify('本地演示使用虚构记录'):rpc('back');
   };
   window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};

@@ -10,8 +10,9 @@ const modes={
  review:['写复盘','这段时间，哪些事值得记住？','根据所选内容写一份中文复盘。分为进展、困难、下一步，区分事实和建议，不编造经历。']
 };
 let mode='talk',draft='',target='',answerText='',provider=null,mem=new Map(),pendingAI=false,requestToken=0,answerMode='',answerTarget='',lastPrompt='';
-// A single foreground LifeActivity owns the last exchange. Never restore grants or provider secrets.
+// Older preview hosts retain only an in-process exchange.
 function keepCompanion(){
+  if(companion)return companion.flush();
   if(!window.Journal?.keepChat)return;
   const state={mode,draft,target,answerText,answerMode,answerTarget,lastPrompt};
   let json=JSON.stringify(state);
@@ -19,6 +20,7 @@ function keepCompanion(){
   window.Journal.keepChat(json);
 }
 function resumeCompanion(){
+  if(companion)return;
   const raw=window.Journal?.resumeChat?.();
   if(!raw)return;
   const data=JSON.parse(raw);
@@ -29,7 +31,16 @@ function resumeCompanion(){
   }
 }
 function useText(text,p,id=''){
-  draft=text;target=id;mode=p;answerText='';return go('ai');
+  if(pendingAI)return notify('请先等待当前回复结束。');
+  if(companion){
+    companion.init();
+    if(companion.temporary||!companion.current().life)return notify('请先切换到允许使用生活助手的普通会话。');
+    if(draft.trim())return confirmAction('替换当前草稿？','当前角色未发送的文字将被替换。',()=>setText(text,p,id),'替换');
+  }
+  return setText(text,p,id);
+}
+function setText(text,p,id){
+  draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
 }
 function endpoint(kind,url,model){
   const full=url.replace('{model}',model);
@@ -38,11 +49,17 @@ function endpoint(kind,url,model){
   const parsed=new URL(full);if(parsed.href!==full||parsed.pathname==='/')throw Error('请使用规范的 HTTPS 地址，域名小写，填写完整的接口路径。');
   return full;
 }
+let selectedProfile=null;
+function profileLabel(row,pinned){
+  return (pinned?'角色':'全局')+' · '+row[1]+' · '+row[4];
+}
 async function config(){
-  if(!demo&&edge){
+  if(!demo&&(edge||mobileProfiles)){
     if(pendingAI)return notify('请先等待当前回复结束。');
-    const editor=await modelProfiles.editor({journal:true,done:saved,cancel:hide});
-    dialog('连接模型').append(editor);return;
+    companion?.flush();
+    const p=dialog('连接模型');
+    const editor=await modelProfiles.editor({journal:true,mobile:mobileProfiles,done:saved,cancel:hide});
+    if(p.isConnected)p.append(editor);return;
   }
   const p=dialog('连接模型');
   sub(p,demo?'演示中未连接服务，请勿输入真实密钥。':'由你提供服务，调用可能产生费用。连接配置仅保存在这台设备。');
@@ -57,14 +74,17 @@ async function config(){
   },'primary');save.disabled=demo;
   if(provider)btn(p,'移除本机连接和密钥',()=>confirmAction('移除连接','清除本机配置和已保存的 API 密钥。',async()=>{await rpc('forget');provider=null;await saved('已移除');}),'danger');
 }
+const memoryCall=(op,...args)=>companion?companion.memory(op,...args):rpc(op,...args);
 async function memories(select=false){
-  const rows=await rpc('memory');
+  const token=requestToken;
+  const rows=await memoryCall('memory');
+  if(token!==requestToken||page!=='ai')return;
   const valid=new Map(rows);for(const [id,s] of mem)if(valid.get(id)!==s)mem.delete(id);
   const p=dialog(select?'本次使用的记忆':'记忆管理');
-  sub(p,select?'仅本次发送可用。下次发送需重新勾选。':'只保存你主动添加的内容。开启生活同步后，记忆会随资料加密同步。');
+  sub(p,select?'仅本次发送可用。下次发送需重新勾选。':companion?.localMemory?'仅保存在本机，只有当前角色可用。':'只保存你主动添加的内容。开启生活同步后，记忆会随资料加密同步。');
   if(!select){
     const text=field(p,'新增记忆','',512,'area','例如 我通常在周末安排长时间阅读。');
-    btn(p,'保存记忆',async()=>{if(!text.value.trim())return notify('请填写记忆');await rpc('pin',uuid(),text.value.trim());await memories();},'primary');
+    btn(p,'保存记忆',async()=>{if(!text.value.trim())return notify('请填写记忆');await memoryCall('pin',uuid(),text.value.trim());await memories();},'primary');
   }
   const query=field(p,'搜索记忆','',120,'search','输入一个或多个关键词');
   const bar=div(p,'line'),status=el('span',bar,'flex sub');
@@ -98,11 +118,11 @@ async function memories(select=false){
         const editor=dialog('编辑记忆'),value=field(editor,'记忆内容',text,512,'area');
         btn(editor,'保存修改',async()=>{
           if(!value.value.trim())return notify('请填写记忆');
-          await rpc('edit',id,value.value.trim());mem.delete(id);await memories();
+          await memoryCall('edit',id,value.value.trim());mem.delete(id);await memories();
         },'primary');
       },'chip soft');
-      btn(row,'移除',()=>confirmAction('移除记忆','不再用于小铃。可在生活回收站管理副本。',async()=>{
-        await rpc('unpin',id);mem.delete(id);await memories();
+      btn(row,'移除',()=>confirmAction('移除记忆',companion?.localMemory?'永久删除本机这条记忆。':'此角色将不再使用这条记忆。可在生活回收站管理副本。',async()=>{
+        await memoryCall('unpin',id);mem.delete(id);await memories();
       }),'danger chip');
     }
   }
@@ -110,11 +130,12 @@ async function memories(select=false){
   if(select){
     const actions=div(p,'line');
     btn(actions,'完成选择',render,'primary flex');btn(actions,'管理记忆',()=>memories(false),'soft');
-  }else if(rows.length)btn(p,'移除全部记忆',()=>confirmAction('移除全部记忆','将移除所有记忆，包括搜索结果以外的内容，也会同步到其他已连接设备。回收站和以前的备份仍可能含有副本。',async()=>{
-    await rpc('clear');mem.clear();await saved('已移除');
+  }else if(rows.length)btn(p,'移除全部记忆',()=>confirmAction('移除全部记忆',companion?.localMemory?'永久删除本机当前角色的所有记忆，包括搜索结果以外的内容。':'将移除所有记忆，包括搜索结果以外的内容，也会同步到其他已连接设备。回收站和以前的备份仍可能含有副本。',async()=>{
+    await memoryCall('clear');mem.clear();await saved('已移除');
   }),'danger');
 }
 async function pickNote(){
+  const token=requestToken;
   const p=dialog('引用生活记录'),search=field(p,'按标题查找','','96','search'),list=div(p);
   const include=new Map();let seq=0;
   const use=btn(p,'加入输入框',async()=>{
@@ -122,7 +143,8 @@ async function pickNote(){
     const rows=await Promise.all([...include.keys()].map(id=>rpc('entry',id)));
     const text=[draft,...rows.map(r=>r[0]?.slice(0,2).join('\n'))].filter(Boolean).join('\n\n');
     if(text.length>16000)return notify('合计超过 16000 字，请减少所选记录');
-    draft=text;await render();
+    if(token!==requestToken||page!=='ai')return;
+    draft=text;companion?.schedule();await render();
   },'primary');
   p.insertBefore(use,list);
   async function show(offset=0){
@@ -152,31 +174,58 @@ function extract(k,raw){
   return text.trim();
 }
 async function previewSend(){
+  const scope=requestToken;
+  companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
   if(mem.size){
-    const valid=new Map(await rpc('memory'));for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
+    const valid=new Map(await memoryCall('memory'));
+    if(scope!==requestToken||page!=='ai')return;
+    for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
   const question=draft.trim(),kind=mode,parent=target;
-  const prompt=[modes[kind][2],...(mem.size?['本次参考的记忆\n'+[...mem.values()].join('\n')]:[]),'用户内容\n'+question].join('\n\n');
+  const role=companion?.current(),recent=companion?.recent();
+  if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
-  if(cfg){el('strong',p,'',(modelConnections.label(cfg)||providers[cfg[0]][0])+' · '+cfg[2]);sub(p,endpoint(...cfg));}
+  const profile=selectedProfile,pinned=!!role?.profileId;
+  if(cfg){el('strong',p,'',profile?profileLabel(profile,pinned):(modelConnections.label(cfg)||providers[cfg[0]][0])+' · '+cfg[2]);sub(p,endpoint(...cfg));}
+  else if(mobileProfiles&&pinned){
+    if(companion.temporary)return sub(p,'角色连接已失效。请结束临时聊天后编辑角色。');
+    sub(p,'角色连接已失效。请重新选择，草稿已保留。');
+    return btn(p,'编辑角色',companion.editCurrent,'primary');
+  }
   else sub(p,'尚未配置模型。下方是将发送的完整文字。');
-  el('p',p,'card prose',prompt);
+  const include=recent?check(p,'附带最近问答（最多 6 轮）'):null;
+  const preview=el('p',p,'card prose');
+  function updatePreview(){
+    preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
+      include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
+      '用户内容\n'+question].filter(Boolean).join('\n\n');
+  }
+  if(include)include.onchange=updatePreview;
+  updatePreview();
   sub(p,'这次仅把上面的文字提交给所选第三方服务。请先核对隐私信息和接收地址。');
   if(!cfg)return btn(p,'设置 API',config,'primary');
   btn(p,'确认发送',async()=>{
-    if(pendingAI)return;
-    const token=++requestToken;pendingAI=true;mem.clear();answerText='';await render();
+    if(pendingAI||scope!==requestToken)return;
+    const prompt=preview.textContent;
+    const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
-      const [[raw]]=await rpc('ask',...cfg,JSON.stringify(payload(cfg,prompt)));
+      await render();
       if(token!==requestToken)return;
-      try{answerText=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
-      lastPrompt=question;answerMode=kind;answerTarget=parent;
+      const body=JSON.stringify(payload(cfg,prompt));
+      const [[raw]]=profile
+        ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body)
+        :await rpc('ask',...cfg,body);
+      if(token!==requestToken)return;
+      let reply;
+      try{reply=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
+      if(companion)companion.saveReply(question,reply,kind,parent);
+      else{answerText=reply;lastPrompt=question;answerMode=kind;answerTarget=parent;}
     }finally{if(token===requestToken){pendingAI=false;if(page==='ai')await render();}}
   },'primary');
   btn(p,'返回编辑',hide);
 }
-function planForm(data,parent=''){
+function planForm(data,parent='',turnId=''){
   const p=dialog('核对计划');
   sub(p,parent?'已选目标保持原样，只添加下方阶段和待办。':'保存后会在「计划」中创建一个目标，原记录保持不变。');
   const goal=field(p,'目标',String(data.goal||'').slice(0,96));goal.disabled=!!parent;
@@ -210,7 +259,9 @@ function planForm(data,parent=''){
       for(const [s,d] of tasks){rows.push(uuid(),3,s,'',d,mid);count++;}
     }
     if(!count)return notify('请保留至少一条待办');
-    await rpc('batch',...rows);answerText='';target='';await saved('已保存到计划 · '+count+' 条待办');
+    await rpc('batch',...rows);answerText='';target='';
+    if(turnId)companion.markSaved(turnId);
+    await saved('已保存到计划 · '+count+' 条待办');
   },'primary');
 }
 function parsePlan(raw){
@@ -223,38 +274,56 @@ function parsePlan(raw){
 }
 async function assistant(root){
   const stack=div(root,'stack ai');
-  btn(tools,'记忆库',()=>memories(false),'soft');btn(tools,'API',config,'','settings');
-  const connection=(await rpc('public'))[0]||null;
+  companion?.init();
+  companion?.header();
+  const life=!companion||companion.current().life;
+  const temp=companion?.temporary;
+  const items=companion?.entries()||[];
+  if(!temp)btn(tools,'记忆库',()=>memories(false),'soft').disabled=pendingAI;
+  btn(tools,'API',config,'','settings').disabled=pendingAI;
+  const rows=await rpc(mobileProfiles?'profiles':'public');
   if(!root.isConnected)return;
-  provider=connection;
+  const previous=selectedProfile;
+  selectedProfile=mobileProfiles?companion.resolveProfile(rows):null;
+  if(mobileProfiles&&previous?.[7]!==selectedProfile?.[7])mem.clear();
+  provider=mobileProfiles?selectedProfile?.slice(2,5):rows[0]||null;
   const conversation=div(stack,'conversation');
   conversation.setAttribute('aria-live','polite');
-  if(!answerText && !pendingAI){
+  if(items.length)companion.draw(conversation,items);
+  if(!answerText && !pendingAI && !items.length){
     const title=div(conversation,'welcome');
-    title.append($('.brand img').cloneNode());
-    el('h2',title,'',mode==='talk'?'今天过得怎么样？':modes[mode][0]);
-    sub(title,mode==='talk'?'开心的事、烦心的事，都可以慢慢说。':modes[mode][1]);
+    if(companion?.localMemory)div(title,'role-avatar',Array.from(companion.current().name).slice(0,2).join(''));
+    else title.append($('.brand img').cloneNode());
+    el('h2',title,'',temp?'和'+companion.current().name+'临时聊天':mode==='talk'?'今天过得怎么样？':modes[mode][0]);
+    sub(title,temp?'退出后清除，不读写记忆。':mode==='talk'?'开心的事、烦心的事，都可以慢慢说。':modes[mode][1]);
   }else if(pendingAI)sub(conversation,'正在等待回复…');
   const dock=div(stack,'chat-dock');
   const bar=div(dock,'modes');
-  for(const [k,[label]] of Object.entries(modes)){
-    const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';return render();},'chip'+(mode===k?' soft':''));
+  for(const [k,[label]] of Object.entries(life&&!temp?modes:{})){
+    const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';companion?.schedule();return render();},'chip'+(mode===k?' soft':''));
+    b.disabled=pendingAI;
     b.setAttribute('aria-pressed',String(mode===k));
   }
-  const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给小铃的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
-  t.oninput=()=>draft=t.value;
+  const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给'+(companion?.current().name||'小铃')+'的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
+  t.readOnly=pendingAI;
+  t.oninput=()=>{draft=t.value;companion?.schedule();};
   t.onkeydown=e=>{if(e.ctrlKey && e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
-  const row=div(box,'line compose-tools');btn(row,'引用记录',pickNote,'chip','add');
-  btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip');div(row,'flex');
+  const row=div(box,'line compose-tools');
+  if(life&&!temp)btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
+  if(!temp)btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip').disabled=pendingAI;
+  else sub(row,'不保存聊天');
+  div(row,'flex');
   if(pendingAI)btn(row,'停止等待',()=>{pendingAI=false;requestToken++;return render();},'soft');
   else btn(row,'预览发送',previewSend,'primary','arrow');
   if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
   const local=div(dock,'line status-line');
-  const model=provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型';
+  const model=mobileProfiles?(selectedProfile?profileLabel(selectedProfile,companion.current().profileId):
+    companion.current().profileId?'角色连接已失效':'尚未连接模型'):
+    provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型';
   sub(local,model);
   div(local,'flex');
-  if(mode==='plan')btn(local,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip soft');
-  btn(local,'清空',()=>{draft=answerText=target=lastPrompt=answerMode=answerTarget='';mem.clear();pendingAI=false;requestToken++;keepCompanion();return render();},'chip');
+  if(mode==='plan'&&life&&!temp)btn(local,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip soft').disabled=pendingAI;
+  btn(local,companion?'清空输入':'清空',()=>{draft=answerText=target=lastPrompt=answerMode=answerTarget='';mem.clear();pendingAI=false;requestToken++;companion?.schedule();keepCompanion();return render();},'chip').disabled=pendingAI;
   if(answerText){
     el('p',conversation,'question prose',lastPrompt);
     const result=div(conversation,'reply stack'),plan=answerMode==='plan'?parsePlan(answerText):null;

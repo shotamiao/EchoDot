@@ -100,3 +100,12 @@
 /*studioPublic*/SELECT provider,endpoint,model,sealed<>'' FROM studio_keys
 /*studioPrivate*/SELECT provider,endpoint,model,sealed FROM studio_keys
 /*studioForget*/DELETE FROM studio_keys
+-- Android only. Keep the active ciphertext compatible with the original single-connection reader.
+/*androidProfilesInit*/CREATE TABLE IF NOT EXISTS android_profiles(id TEXT PRIMARY KEY,name TEXT NOT NULL UNIQUE COLLATE NOCASE,provider TEXT NOT NULL,endpoint TEXT NOT NULL,model TEXT NOT NULL,sealed TEXT NOT NULL UNIQUE,revision TEXT NOT NULL)
+/*androidMigrate*/INSERT INTO android_profiles SELECT lower(hex(randomblob(16))),'原有连接 · '||lower(hex(randomblob(3))),provider,endpoint,model,sealed,lower(hex(randomblob(16))) FROM studio_keys k WHERE sealed<>'' AND NOT EXISTS(SELECT 1 FROM android_profiles p WHERE p.sealed=k.sealed)
+/*androidProfiles*/SELECT id,name,provider,endpoint,model,'',EXISTS(SELECT 1 FROM studio_keys k WHERE k.sealed=p.sealed),revision FROM android_profiles p ORDER BY rowid
+/*androidPrivate*/SELECT provider,endpoint,model,sealed,revision,EXISTS(SELECT 1 FROM studio_keys k WHERE k.sealed=p.sealed) FROM android_profiles p WHERE id=?
+/*androidInsert*/INSERT INTO android_profiles VALUES(?,?,?,?,?,?,?)
+/*androidUse*/INSERT OR REPLACE INTO studio_keys SELECT 1,provider,endpoint,model,sealed FROM android_profiles WHERE id=?
+/*androidUnset*/DELETE FROM studio_keys WHERE sealed=(SELECT sealed FROM android_profiles WHERE id=?)
+/*androidDelete*/DELETE FROM android_profiles WHERE id=?

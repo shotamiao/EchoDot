@@ -2,7 +2,15 @@
 
 ## 当前开发版
 
-Windows 从「今天」进入，可以一键续聊。陪伴页支持切换角色、按日期查找会话、管理分支和记忆，以及分别设置角色权限、回复偏好与主动关心。Android 手帐支持搜索记忆、逐条选择本次发送的内容。手机端多角色和持久会话仍在规划中。
+Windows 从「今天」进入，可以一键续聊。陪伴页支持切换角色、按日期查找会话、管理分支和记忆，以及分别设置角色权限、回复偏好与主动关心。Android 陪伴支持本机持久会话、独立草稿、历史搜索、多角色和临时聊天。
+
+### Android 陪伴
+
+- 点顶部角色名创建、编辑或切换角色。新角色默认只聊天，开启生活助手后可引用记录或拆分计划。归档可恢复，原始角色和当前角色不能归档。
+- 点「API」管理[多套模型连接](MODEL-CONNECTIONS.md#android-陪伴)，可以测试、获取列表、搜索或手填模型。点「仅保存」可保留全局默认值。在「角色 → 编辑角色」中选择跟随全局或固定使用某套配置。指定连接失效后暂停发送，不自动换服务。
+- 在「历史」新建、置顶、改名或删除会话。搜索可匹配标题、草稿、提问和回复。点「管理消息」可以收藏、引用、从该轮另开分支或删除本轮。分支只复制到起点为止的普通问答和当前草稿，跳过生活助手操作。
+- 发送前可选择附带本会话最近的普通问答，最多 6 轮、约 5000 字。记忆按次勾选，预览完整文字并确认后才会请求模型。临时聊天不读写记忆，结束后清除。
+- 会话、分支和草稿仅保存在这台设备。原始角色沿用手帐记忆库及其生活同步设置。新角色的记忆独立保存在本机。清除应用数据或卸载会失去本机聊天资料。旧版仅在内存里暂存的问答没有可导入的历史库。
 
 本分支提供开发中的源码。构建步骤、资料兼容性与尚未移植的功能见 [Windows Fluent 说明](fluent/README.md)。已发布的 [v0.10 安装包](https://github.com/shotamiao/EchoDot/releases/tag/v0.10) 不含本轮重构。使用多角色后，请勿用旧版打开同一资料库。
 
@@ -12,7 +20,9 @@ Windows 从「今天」进入，可以一键续聊。陪伴页支持切换角色
 | --- | --- |
 | [PyQt-Fluent-Widgets](https://github.com/zhiyiYo/PyQt-Fluent-Widgets) | 直接使用 Windows 导航、搜索框、卡片、分段控件和弹窗。 |
 | [Mindwtr](https://github.com/dongdongbh/Mindwtr) | 移植多行快记拆分逻辑，增加逐条确认与撤销。 |
-| [Kelivo](https://github.com/Chevey339/kelivo) | 移植会话日期显示规则，按本地日期分组。 |
+| [Kelivo](https://github.com/Chevey339/kelivo) | 移植会话日期显示规则和 Gemini 模型名称处理，参考角色默认模型与最近会话选择。 |
+| [escape-string-regexp](https://github.com/sindresorhus/escape-string-regexp) | 直接复用搜索词转义函数，支持高亮含特殊符号的文字。 |
+| [NextChat](https://github.com/ChatGPTNextWeb/NextChat) | 参考分支时为消息分配独立 ID 的处理，以及区分不同服务下同名模型的做法。 |
 | [SillyTavern](https://github.com/SillyTavern/SillyTavern) | 参考角色搜索与组合筛选交互。 |
 | [LobeHub](https://github.com/lobehub/lobehub) | 参考会话分支交互。 |
 | [Waken-Wa](https://github.com/Waken-Wa/waken-wa) 与 [Reporter](https://github.com/Waken-Wa/waken-wa-reporter) | 参考个人网站的状态展示与设备上报方式。 |

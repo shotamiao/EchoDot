@@ -21,9 +21,7 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 public final class JournalActivity extends Activity {
     private static final String ORIGIN="https://journal.invalid/",ALIAS="EchoDot.Journal.Provider.10";
     private WebView web;
-    // The calling LifeActivity owns this in-process draft. No bundle of conversation text.
-    static final class Session extends Binder { volatile String state=""; }
-    private Session session;
+    private ChatVault chats;
     private boolean companion;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
@@ -31,9 +29,7 @@ public final class JournalActivity extends Activity {
 
     @Override public void onCreate(Bundle state){
         super.onCreate(state);
-        Bundle extras=getIntent().getExtras();
-        if(extras!=null && extras.getBinder("session") instanceof Session)
-            session=(Session)extras.getBinder("session");
+        chats=new ChatVault(getApplicationContext());
         companion=getIntent().getBooleanExtra("companion",false);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         try{
@@ -73,6 +69,7 @@ public final class JournalActivity extends Activity {
         stopped=true;worker.shutdownNow();
         HttpsURLConnection c=active;if(c!=null)new Thread(c::disconnect).start();
         if(web!=null){web.removeJavascriptInterface("Journal");web.stopLoading();web.destroy();web=null;}
+        if(chats!=null)chats.close();
         super.onDestroy();
     }
     static String readText(InputStream in,int limit)throws IOException{
@@ -85,9 +82,10 @@ public final class JournalActivity extends Activity {
     }
     private final class Port {
         @JavascriptInterface public boolean openChat(){return companion;}
-        @JavascriptInterface public String resumeChat(){return session==null?"":session.state;}
-        @JavascriptInterface public void keepChat(String json){
-            if(!stopped && session!=null && json!=null && json.length()<=160000)session.state=json;
+        @JavascriptInterface public boolean supportsProfiles(){return true;}
+        @JavascriptInterface public String chatRead(String key){return stopped?null:chats.read(key);}
+        @JavascriptInterface public boolean chatWrite(String revision,String changes){
+            return !stopped && chats.write(revision,changes);
         }
         @JavascriptInterface public void post(String raw){
             if(stopped||raw==null||raw.length()>500000)return;
@@ -110,15 +108,14 @@ public final class JournalActivity extends Activity {
                 if(!id.isEmpty()&&!id.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
                 runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("entry",id));finish();});return;
             }
-            if(op.equals("ask")){
-                String[] cfg=db.record("studioPrivate");
-                if(a.length!=4||cfg==null||!a[0].equals(cfg[0])||!a[1].equals(cfg[1])||!a[2].equals(cfg[2]))throw new SecurityException();
-                result.append('\n').append(LifeWire.hex(send(cfg,a[3]).getBytes(UTF_8)));
-            }else if(op.equals("config")){
-                if(a.length!=4||!a[3].matches("[!-~]{1,512}"))throw new SecurityException();
-                endpoint(a);db.execute("studioConfig",a[0],a[1],a[2],seal(a));
+            if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
+                new ModelProfiles(db,this).dispatch(op,a,result);
             }else local(db,op,a,result);
-        }catch(Exception e){status="ask".equals(op)?"network":"error";result.setLength(0);}
+        }catch(ProfileRoutes.Stale e){status="stale";}
+        catch(ProfileRoutes.NoList e){status="listing";}
+        catch(HttpFailure e){status="http"+e.code;}
+        catch(Exception e){status=op.matches("askProfile|probe|discover")?"network":"error";}
+        if(!status.equals("ok"))result.setLength(0);
         final String js="answer("+org.json.JSONObject.quote(parts[0]+"\n"+status+result)+")";
         runOnUiThread(()->{if(!stopped&&web!=null)web.evaluateJavascript(js,null);});
     }
@@ -132,11 +129,14 @@ public final class JournalActivity extends Activity {
         final boolean write;
         switch(op){
             case "public":case "memory":case "entry":case "month":case "day":case "habits":case "ticks":case "notes":write=false;break;
-            case "pin":case "edit":case "unpin":case "clear":case "forget":case "check":case "uncheck":case "archive":case "restore":write=true;break;
+            case "pin":case "edit":case "unpin":case "clear":case "check":case "uncheck":case "archive":case "restore":write=true;break;
             default:throw new IllegalArgumentException();
         }
         String name="studio"+Character.toUpperCase(op.charAt(0))+op.substring(1);
         if(write){db.execute(name,a);return;}
+        rows(db,name,a,result);
+    }
+    static void rows(LifeStore db,String name,String[] a,StringBuilder result){
         try(Cursor c=db.read(name,a)){
             while(c.moveToNext()){
                 result.append('\n');
@@ -148,46 +148,54 @@ public final class JournalActivity extends Activity {
             }
         }
     }
-    private static String endpoint(String[] a)throws Exception{
-        String url=a[1].replace("{model}",a[2]);
-        if(!a[0].matches("chat|claude|gemini")||!a[2].matches("[A-Za-z0-9._/+:~-]{1,120}")||
-            !url.matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/:+~-]+")||url.length()>480)throw new SecurityException();
-        return url;
-    }
-    private static java.security.Key wrapper(boolean create)throws Exception{
+    static synchronized java.security.Key wrapper(String alias,boolean create)throws Exception{
         KeyStore ks=KeyStore.getInstance("AndroidKeyStore");ks.load(null);
-        if(ks.containsAlias(ALIAS))return ks.getKey(ALIAS,null);
+        if(ks.containsAlias(alias))return ks.getKey(alias,null);
         if(!create)throw new SecurityException();
         KeyGenerator g=KeyGenerator.getInstance("AES","AndroidKeyStore");
-        g.init(new KeyGenParameterSpec.Builder(ALIAS,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
+        g.init(new KeyGenParameterSpec.Builder(alias,KeyProperties.PURPOSE_ENCRYPT|KeyProperties.PURPOSE_DECRYPT)
             .setKeySize(256).setBlockModes(KeyProperties.BLOCK_MODE_GCM)
             .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build());
         return g.generateKey();
     }
     private static byte[] scope(String[] cfg){return (cfg[0]+"\n"+cfg[1]+"\n"+cfg[2]).getBytes(UTF_8);}
-    private static String seal(String[] a)throws Exception{
-        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,wrapper(true));
-        c.updateAAD(scope(a));return LifeWire.hex(c.getIV())+LifeWire.hex(c.doFinal(a[3].getBytes(UTF_8)));
+    static String seal(String[] a,byte[] secret)throws Exception{
+        Cipher c=Cipher.getInstance("AES/GCM/NoPadding");c.init(Cipher.ENCRYPT_MODE,wrapper(ALIAS,true));
+        c.updateAAD(scope(a));return LifeWire.hex(c.getIV())+LifeWire.hex(c.doFinal(secret));
     }
-    private String send(String[] cfg,String payload)throws Exception{
-        URL url=new URL(endpoint(cfg));
+    static byte[] unseal(String[] cfg)throws Exception{
         byte[] b=LifeWire.unhex(cfg[3]);
         Cipher cipher=Cipher.getInstance("AES/GCM/NoPadding");
-        cipher.init(Cipher.DECRYPT_MODE,wrapper(false),new GCMParameterSpec(128,b,0,12));cipher.updateAAD(scope(cfg));
-        byte[] secret=cipher.doFinal(b,12,b.length-12);
+        cipher.init(Cipher.DECRYPT_MODE,wrapper(ALIAS,false),new GCMParameterSpec(128,b,0,12));cipher.updateAAD(scope(cfg));
+        return cipher.doFinal(b,12,b.length-12);
+    }
+    private static final class HttpFailure extends IOException{
+        final int code;
+        HttpFailure(int code){this.code=code;}
+    }
+    String request(String address,String protocol,byte[] secret,String payload)throws Exception{
+        URL url=new URL(address);
         HttpsURLConnection c=(HttpsURLConnection)url.openConnection();active=c;
         try{
             if(stopped)throw new IOException();
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(12000);c.setReadTimeout(65000);
-            c.setRequestMethod("POST");c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+            c.setRequestMethod(payload==null?"GET":"POST");
             String key=new String(secret,UTF_8);
-            if(cfg[0].equals("chat"))c.setRequestProperty("Authorization","Bearer "+key);
-            else if(cfg[0].equals("claude")){c.setRequestProperty("x-api-key",key);c.setRequestProperty("anthropic-version","2023-06-01");}
+            if(protocol.equals("chat"))c.setRequestProperty("Authorization","Bearer "+key);
+            else if(protocol.equals("claude")){c.setRequestProperty("x-api-key",key);c.setRequestProperty("anthropic-version","2023-06-01");}
             else c.setRequestProperty("x-goog-api-key",key);
-            byte[] data=payload.getBytes(UTF_8);c.setFixedLengthStreamingMode(data.length);
-            try(OutputStream out=c.getOutputStream()){out.write(data);}
-            if(c.getResponseCode()!=200)throw new IOException();
-            try(InputStream in=c.getInputStream()){return readText(in,400000);}
-        }finally{Arrays.fill(secret,(byte)0);c.disconnect();active=null;}
+            if(payload!=null){
+                c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
+                byte[] data=payload.getBytes(UTF_8);c.setFixedLengthStreamingMode(data.length);
+                try(OutputStream out=c.getOutputStream()){out.write(data);}
+            }
+            int code=c.getResponseCode();
+            if(code!=200)throw new HttpFailure(code);
+            try(InputStream in=c.getInputStream()){
+                String response=readText(in,400000);
+                if(key.length()>=8&&response.contains(key))throw new IOException();
+                return response;
+            }
+        }finally{c.disconnect();active=null;}
     }
 }

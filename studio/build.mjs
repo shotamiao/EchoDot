@@ -11,7 +11,15 @@ const page=(demo)=>`<!doctype html>
 <main><header><button id="up" aria-label="返回生活空间"></button><h1></h1><div id="tools"></div></header><div id="view"></div></main></div>
 <div id="shade" hidden><section role="dialog" aria-modal="true" aria-labelledby="panel-title"><div id="panel-header"><h2 id="panel-title"></h2><button id="dismiss" aria-label="关闭"></button></div><div id="panel"></div></section></div>
 <div id="toast" hidden role="status"></div>
-<script>'use strict';\n${get(demo?'sample.js':'host.js')}\n${get('journal.js')}\n${get('connections.js')}\n${get('model-profiles.js')}\n${get('assistant.js')}\nstart();</script></body></html>`;
+<script>'use strict';
+${get(demo?'sample.js':'host.js')}
+${get('journal.js')}
+${get('connections.js')}
+${get('model-profiles.js')}
+${get('escape-string-regexp.js')}
+${get('companion.js')}
+${get('assistant.js')}
+start();</script></body></html>`;
 const live=page(false);
 if(/sampleOnly|fetch\(|innerHTML|eval\(/.test(live))throw Error('Embedded studio must stay local.');
 writeFileSync(new URL('../android/res/raw/studio.html',import.meta.url),live);

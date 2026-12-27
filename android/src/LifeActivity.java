@@ -25,7 +25,6 @@ public class LifeActivity extends Activity {
     private LinearLayout root,items;
     private ScrollView viewport;
     private int resumeY;
-    private final JournalActivity.Session session=new JournalActivity.Session();
     private Dialog editor;
     LifeStore openStore(){return new LifeStore(this);}
     private void note(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
@@ -230,7 +229,6 @@ public class LifeActivity extends Activity {
     }
     private void journal(boolean chat){
         Bundle args=new Bundle();
-        args.putBinder("session",session);
         args.putBoolean("companion",chat);
         startActivityForResult(new Intent(this,JournalActivity.class).putExtras(args),80);
     }
@@ -321,7 +319,7 @@ public class LifeActivity extends Activity {
                 TextView chat=add(nav,action("陪伴",false,()->journal(true)),0,1,0);
                 chat.setTextSize(12);chat.setTextColor(muted);pad(chat,0,5);chat.setTag("companion");
                 chat.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("chat",muted,21),null,null);
-                chat.setCompoundDrawablePadding(g.dp(3));chat.setContentDescription("和小铃继续聊天");
+                chat.setCompoundDrawablePadding(g.dp(3));chat.setContentDescription("继续陪伴聊天");
                 continue;
             }
             if(ix==-1){

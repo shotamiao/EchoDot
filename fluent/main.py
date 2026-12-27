@@ -200,6 +200,17 @@ def run():
     from PyQt5 import sip
     def shutdown():
         w.timer.stop()
+        try:
+            w.pages['chat'].flush_draft()
+        except (ValueError,RuntimeError):
+            if TEST:
+                raise
+            warning = QMessageBox(QMessageBox.Warning,'草稿未保存','本机保存失败。退出前可以复制草稿。',parent=w)
+            copy = warning.addButton('复制后退出',QMessageBox.AcceptRole)
+            warning.addButton('直接退出',QMessageBox.RejectRole)
+            warning.exec_()
+            if warning.clickedButton()==copy:
+                QApplication.clipboard().setText(w.pages['chat'].input.toPlainText())
         w.tray.hide()
         w.core.lib.endEcho()
         sip.delete(w)

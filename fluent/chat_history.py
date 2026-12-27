@@ -98,7 +98,7 @@ class BranchPicker(Sheet):
         self.pair('分支名称',self.name)
         self.add(label('勾选的问答将独立保存。删除原会话后，分支仍保留。生活操作和收藏不会复制。创建时不发送给模型。',13,muted=True,wrap=True))
         if page.input.toPlainText():
-            self.add(label('未发送的草稿会保留在输入框。',13,muted=True))
+            self.add(label('草稿会复制到新分支，两边可以分别编辑。',13,muted=True))
         self.count = label('',13,True)
         self.add(row(self.count,None,button('仅本轮',self.only_point,kind='quiet'),
                      button('全选',self.select_all,kind='quiet')))
@@ -170,30 +170,51 @@ class History(CompanionSheet):
     def __init__(self, page):
         super().__init__(page,'历史会话')
         self.page = page
+        page.flush_draft()
         self.stars = check('仅看收藏')
         self.children_only = check('本会话的分支')
         self.status = label('',13,muted=True)
         self.search_bar('搜索标题、我的消息或回复',128,self.stars,self.children_only)
         self.children_only.setVisible(bool(page.turns) and not page.temp)
         self.reset_button = button('清除筛选',self.reset_filters,kind='quiet')
-        self.viewLayout.insertWidget(2,row(self.status,None,self.reset_button))
+        self.drafts_only = check('只看草稿')
+        self.drafts_only.setVisible(not page.temp)
+        self.viewLayout.insertWidget(2,row(self.status,None,self.drafts_only,self.reset_button))
         self.timer = QTimer(self)
         self.timer.setSingleShot(True)
         self.timer.timeout.connect(self.scan)
         self.query.textChanged.connect(lambda:self.reset(200))
         self.stars.toggled.connect(lambda:self.reset())
         self.children_only.toggled.connect(lambda:self.reset())
+        self.drafts_only.toggled.connect(self.toggle_drafts)
         self.query.returnPressed.connect(lambda:self.reset())
         self.query.searchSignal.connect(lambda:self.reset())
         self.finished.connect(self.timer.stop)
         self.reset()
 
     def reset_filters(self):
+        self.drafts_only.setChecked(False)
         self.query.clear()
         self.stars.setChecked(False)
         self.children_only.setChecked(False)
         self.reset()
         self.query.setFocus()
+
+    def toggle_drafts(self,enabled):
+        self.stars.setVisible(not enabled)
+        self.children_only.setVisible(not enabled and bool(self.page.turns) and not self.page.temp)
+        self.query.setPlaceholderText('搜索当前角色的草稿' if enabled else self.query.accessibleName())
+        self.reset()
+
+    def draft_pages(self):
+        query = self.query.text().casefold().split()
+        drafts = sorted(self.page.roles.drafts().values(),key=lambda d:d['at'],reverse=True)
+        for item in drafts:
+            if all(term in item['text'].casefold() for term in query):
+                rows = self.page.roles.vault(item['group'],1)
+                turn = rows[0][2] if rows else {}
+                title = turn.get('title') or '新会话'
+                yield [dict(item,title=('分支 · ' if turn.get('branch') else '')+title)]
 
     def reset(self, delay=0):
         self.timer.stop()
@@ -204,8 +225,9 @@ class History(CompanionSheet):
         self.last_day = ''
         self.searching = bool(self.query.text().strip() or self.stars.isChecked())
         source = self.page.group if self.children_only.isChecked() else None
-        self.reset_button.setEnabled(bool(self.searching or source))
-        self.pages = search_pages(self.page.roles,self.query.text(),self.stars.isChecked(),source)
+        self.show_drafts = self.drafts_only.isChecked() and not self.page.temp
+        self.reset_button.setEnabled(bool(self.show_drafts or self.searching or source))
+        self.pages = self.draft_pages() if self.show_drafts else search_pages(self.page.roles,self.query.text(),self.stars.isChecked(),source)
         self.status.setText('正在查找本机会话…')
         self.scroller.verticalScrollBar().setValue(0)
         self.timer.start(delay)
@@ -218,13 +240,19 @@ class History(CompanionSheet):
             empty = '没有找到匹配的消息' if self.searching else '暂无保存的会话'
             if self.children_only.isChecked() and not self.searching:
                 empty = '本会话尚未创建分支'
+            if self.show_drafts:
+                unit = '份草稿'
+                empty = '没有匹配的草稿' if self.query.text().strip() else '当前角色没有草稿'
             self.status.setText(f'{self.count} {unit}' if self.count else empty)
             return
         except ValueError:
             self.status.setText('部分历史记录无法读取，请检查 Windows 账户。')
             return
         for hit in hits:
-            self.add_hit(hit)
+            if self.show_drafts:
+                self.add_draft(hit)
+            else:
+                self.add_hit(hit)
             self.count += 1
         if self.count >= self.threshold:
             self.status.setText(f'已显示 {self.count} 项')
@@ -238,6 +266,32 @@ class History(CompanionSheet):
             self.add(next_page)
         else:
             self.timer.start(0)
+
+    def choose(self,group,hit=None):
+        try:
+            if self.page.open(group,hit=hit):
+                self.accept()
+        except (ValueError,RuntimeError) as exc:
+            self.status.setText(str(exc))
+
+    def add_draft(self,item):
+        group = item['group']
+        card,box = column(4,True)
+        stamp = datetime.fromtimestamp(item['at']/1000).strftime('%Y-%m-%d %H:%M')
+        info,b = column(3)
+        b.addWidget(row((label(snippet(item['title']),14,True,wrap=True),1),label(stamp,12,muted=True)))
+        b.addWidget(label(snippet(item['text'],self.query.text().casefold()),14,wrap=True))
+        box.addWidget(row((info,1),button('继续写',lambda:self.choose(group)),
+                          tool(I.DELETE,'仅丢弃草稿',lambda:self.discard(group))))
+        self.add(card)
+
+    def discard(self,group):
+        self.page.require_regular()
+        if confirm(self.page.app,'丢弃草稿？','只删除这份未发送的文字，保留聊天记录和分支。','丢弃'):
+            self.page.roles.consume_draft(group)
+            if group==self.page.group:
+                self.page.restore_draft()
+            self.reset()
 
     def add_hit(self, hit):
         instant = datetime.fromtimestamp(hit.at/1000) if hit.at else None
@@ -253,14 +307,12 @@ class History(CompanionSheet):
         if self.searching:
             stamp = (day+'  '+stamp).strip()
         prefix = ('♥  ' if hit.starred else '')+('分支 · ' if hit.branch else '')
+        if not self.page.temp and self.page.roles.draft(hit.group):
+            prefix = '草稿 · '+prefix
         b.addWidget(row((label(prefix+snippet(hit.title),15,True,wrap=True),1),label(stamp,12,muted=True)))
         b.addWidget(label(hit.excerpt,13,muted=True,wrap=True))
         def choose():
-            try:
-                if self.page.open(hit.group,hit=hit if self.searching else None):
-                    self.accept()
-            except (ValueError,RuntimeError) as exc:
-                self.status.setText(str(exc))
+            self.choose(hit.group,hit if self.searching else None)
         controls = [button('定位' if self.searching else '打开',choose)]
         if not self.searching:
             controls.append(tool(I.DELETE,'删除整个会话',lambda:self.remove(hit.group)))
@@ -271,9 +323,11 @@ class History(CompanionSheet):
         forget = self.page.book.choose_removals(group,None,confirm)
         if forget is not None:
             self.page.care.forget(group)
-            self.page.book.delete_with(group,forget,lambda:self.page.roles.drop_group(group))
+            self.page.roles.consume_draft(group,lambda:self.page.book.delete_with(
+                group,forget,lambda:self.page.roles.drop_group(group)))
             if group==self.page.group:
                 self.page.turns = []
                 self.page.group = uid()
+                self.page.restore_draft()
                 self.page.refresh()
             self.reset()

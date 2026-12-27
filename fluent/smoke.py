@@ -175,6 +175,14 @@ def verify(w):
     home.resume_chat.click()
     QTest.qWait(300)
     assert chat.input.toPlainText()=='保留阅读位置' and chat.scroll.verticalScrollBar().value()==135
+    def check_drafts(d):
+        d.drafts_only.click()
+        d.query.setText('阅读位置')
+        QTest.qWait(320)
+        assert d.count==1
+        fit(d)
+        assert any(b.isVisible() and b.text()=='继续写' for b in d.findChildren(f.PushButton))
+    inspect('draft-history',chat.history,check=check_drafts)
     chat.input.clear()
     chat.bottom()
     assert w.grab().scaledToWidth(1080,Qt.SmoothTransformation).save(str(output/'chat-active.png'))

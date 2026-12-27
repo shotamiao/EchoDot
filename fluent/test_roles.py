@@ -103,6 +103,133 @@ class RoleTests(unittest.TestCase):
         self.assertEqual(d.query.text(),'旧标题')
         d.deleteLater()
 
+    def test_drafts_follow_role_and_session_without_sending(self):
+        p = self.p
+        other = p.roles.create('小雨','')
+        p.input.setPlainText('旧会话\n未发送 🌙')
+        cursor = p.input.textCursor()
+        cursor.setPosition(3)
+        p.input.setTextCursor(cursor)
+        with patch.object(chat,'confirm',return_value=True):
+            p.open('')
+            empty = p.group
+            self.assertFalse(p.input.toPlainText())
+            p.input.setPlainText('留给小铃的新话题')
+            p.switch_role(other)
+            self.assertFalse(p.input.toPlainText())
+            self.assertFalse(p.roles.drafts())
+            p.input.setPlainText('小雨的草稿')
+            p.switch_role(PREFS_KEY)
+            self.assertEqual(p.group,empty)
+            self.assertEqual(p.input.toPlainText(),'留给小铃的新话题')
+            p.open(self.old)
+            self.assertEqual(p.input.toPlainText(),'旧会话\n未发送 🌙')
+            self.assertEqual(p.input.textCursor().position(),3)
+            self.assertEqual(len(p.roles.records),2)
+            self.assertFalse([h for batch in search_pages(p.roles,'未发送') for h in batch])
+            messages = exchange(p,'新问题','好',False)
+            self.assertNotIn('草稿',str(messages))
+            self.assertNotIn(self.old,p.roles.drafts())
+            self.assertIn(empty,p.roles.drafts())
+            p.switch_role(other)
+            self.assertEqual(p.input.toPlainText(),'小雨的草稿')
+
+    def test_draft_autosave_temporary_isolation_and_clear(self):
+        p = self.p
+        p.input.setPlainText('保留这一段')
+        QTest.qWait(650)
+        reopened = chat.Chat(self.owner)
+        reopened.refresh()
+        self.assertEqual(reopened.input.toPlainText(),'保留这一段')
+        with patch.object(chat,'confirm',return_value=True):
+            p.switch_temp(True)
+            self.assertFalse(p.input.toPlainText())
+            p.input.setPlainText('临时机密')
+            QTest.qWait(650)
+            p.flush_draft()
+            self.assertNotIn('临时机密',str(self.s.vault('prefs')))
+            p.switch_temp(False)
+        self.assertEqual(p.input.toPlainText(),'保留这一段')
+        p.input.clear()
+        p.flush_draft()
+        self.assertNotIn('保留这一段',str(self.s.vault('prefs')))
+        reopened.deleteLater()
+
+    def test_draft_history_discard_and_delete(self):
+        p = self.p
+        p.input.setPlainText('保留聊天')
+        p.flush_draft()
+        d = chat.History(p)
+        d.drafts_only.click()
+        d.query.setText('保留聊天')
+        d.reset()
+        QTest.qWait(80)
+        self.assertEqual(d.count,1)
+        with patch('chat_history.confirm',return_value=True):
+            d.discard(self.old)
+            self.assertTrue(p.turns)
+            self.assertFalse(p.input.toPlainText())
+            p.input.setPlainText('跟随会话删除')
+            p.flush_draft()
+            d.remove(self.old)
+        self.assertFalse(p.roles.drafts() or p.input.toPlainText() or self.s.vault(self.old))
+        d.timer.stop()
+        d.deleteLater()
+
+    def test_save_failure_leaves_draft_and_no_partial_send(self):
+        p = self.p
+        p.input.setPlainText('珍贵草稿')
+        with patch.object(self.s,'save',side_effect=ValueError('存储失败')),patch.object(chat,'confirm',return_value=True):
+            with self.assertRaises(ValueError):
+                p.open('')
+        self.assertEqual(p.group,self.old)
+        p.flush_draft()
+        original = self.s.call
+        def fail_drop(op,*args,**kwargs):
+            if op=='vaultDrop' and args[0]=='prefs':
+                raise ValueError('清除失败')
+            return original(op,*args,**kwargs)
+        with patch.object(self.s,'call',side_effect=fail_drop),patch.object(chat.Sheet,'exec_',return_value=1):
+            with self.assertRaises(ValueError):
+                p.send()
+        self.assertEqual(len(self.s.vault(self.old)),1)
+        self.assertEqual(p.input.toPlainText(),'珍贵草稿')
+        self.assertFalse(p.job)
+        with patch.object(self.s,'save',side_effect=ValueError('写消息失败')),patch.object(chat.Sheet,'exec_',return_value=1):
+            with self.assertRaises(ValueError):
+                p.send()
+        self.assertIn('珍贵草稿',str(self.s.vault('prefs')))
+        self.assertEqual(p.input.toPlainText(),'珍贵草稿')
+
+    def test_open_unsent_draft_from_history_after_reopen(self):
+        p = self.p
+        p.open('')
+        draft = p.group
+        p.input.setPlainText('新话题 先写一半')
+        with patch.object(chat,'confirm',return_value=True):
+            p.open(self.old)
+        exchange(p,'今天聊得很开心','我也是',False)
+        reopened = chat.Chat(self.owner)
+        reopened.refresh()
+        self.assertEqual(reopened.group,self.old)
+        d = chat.History(reopened)
+        d.drafts_only.click()
+        d.query.setText('一半 新话题')
+        d.reset()
+        QTest.qWait(80)
+        with patch.object(d,'accept') as accepted:
+            next(b for b in d.findChildren(chat.f.PushButton) if b.text()=='继续写').click()
+            accepted.assert_called_once_with()
+        self.assertEqual(reopened.group,draft)
+        self.assertEqual(reopened.input.toPlainText(),'新话题 先写一半')
+        self.assertFalse(reopened.turns)
+        self.assertEqual(len(self.s.vault('history')),1)
+        with patch.object(chat.Sheet,'exec_',return_value=0):
+            reopened.send()
+        self.assertTrue(reopened.roles.draft(draft))
+        d.deleteLater()
+        reopened.deleteLater()
+
     def test_legacy_is_default_and_switch_survives_restart(self):
         p = self.p
         self.assertEqual(p.turns[0]['text'],'旧秘密')

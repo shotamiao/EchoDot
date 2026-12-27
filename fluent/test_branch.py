@@ -23,6 +23,7 @@ class BranchTests(unittest.TestCase):
         cls.store.lib.endEcho()
 
     def setUp(self):
+        self.store.clear_drafts()
         for group,_,_ in self.store.vault('history'):
             self.store.call('vaultDrop',group)
         self.owner = QWidget()
@@ -33,6 +34,7 @@ class BranchTests(unittest.TestCase):
         self.source = self.page.group
 
     def tearDown(self):
+        self.page.deleteLater()
         self.owner.deleteLater()
         QTest.qWait(10)
 
@@ -114,6 +116,12 @@ class BranchTests(unittest.TestCase):
         child = page.group
         self.assertNotEqual(child,self.source)
         self.assertEqual(page.input.toPlainText(),'未发草稿')
+        page.input.setPlainText('只留在分支')
+        with patch.object(chat,'confirm',return_value=True):
+            page.go_origin()
+            self.assertEqual(page.input.toPlainText(),'未发草稿')
+            page.open(child)
+            self.assertEqual(page.input.toPlainText(),'只留在分支')
         self.assertEqual(len(page.turns),12)
         self.assertEqual(page.turns[-1]['text'],turns[11]['text'])
         messages = exchange(page,'换个话题','好呀',False)
@@ -127,7 +135,9 @@ class BranchTests(unittest.TestCase):
         self.assertEqual([h.group for h in hits],[child])
         reopened.go_origin()
         self.assertEqual(reopened.group,self.source)
+        self.assertEqual(reopened.input.toPlainText(),'未发草稿')
         self.assertEqual(reopened.target.text(),'原文11')
+        reopened.deleteLater()
         self.assertEqual(len(self.store.vault(self.source)),35)
         self.store.call('vaultDrop',self.source)
         with self.assertRaises(ValueError):

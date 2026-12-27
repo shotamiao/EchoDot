@@ -71,6 +71,7 @@ class ContextFlow(unittest.TestCase):
         cls.store.lib.endEcho()
 
     def setUp(self):
+        self.store.clear_drafts()
         self.owner = QWidget()
         self.owner.resize(960,720)
         self.owner.core = self.store
@@ -83,6 +84,7 @@ class ContextFlow(unittest.TestCase):
         self.page.open(self.group)
 
     def tearDown(self):
+        self.page.deleteLater()
         self.owner.deleteLater()
         QTest.qWait(10)
 

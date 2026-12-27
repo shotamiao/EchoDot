@@ -12,7 +12,16 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
      const hex=s=>Array.from(new TextEncoder().encode(s),x=>x.toString(16).padStart(2,'0')).join('');
      const unhex=s=>new TextDecoder().decode(Uint8Array.from(s.match(/../g)||[],c=>parseInt(c,16)));
      const fixture=JSON.stringify({goal:'山谷旅行',stages:[{name:'准备',tasks:['车票','住宿']} ]});
-     window.Journal={post(raw){
+     const docs=new Map();
+     window.Journal={
+       chatRead:key=>docs.get(key)||'',
+       chatWrite:(_,raw)=>{
+         for(const [key,val] of Object.entries(JSON.parse(raw))){
+           if(val===null)docs.delete(key);else docs.set(key,JSON.stringify(val));
+         }
+         return true;
+       },
+       post(raw){
        const [id,op,...rest]=raw.split('|'),args=rest.map(unhex);
        let data=[];
        if(op==='public')data=[[k,'https://example.org/model','custom','1']];
@@ -48,6 +57,9 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
    await click('确认写入计划');
    await p.waitForFunction(()=>rows.length>0);
    const rows=await p.evaluate(()=>window.rows);assert.equal(rows.length,18);assert.equal(rows[14],'预订高铁');assert.equal(rows[16],'2027-01-03');
+   await p.getByRole('dialog').waitFor({state:'hidden'});
+   await p.locator('.question').waitFor();
+   assert.equal(await p.getByRole('button',{name:'核对并选择待办'}).count(),0);
    assert.equal(rows[0],rows[11]);assert.equal(rows[6],rows[17]);assert(!rows.includes('住宿'));
    assert.deepEqual(errors,[]);
    console.log(kind,'verified payload consent, memory isolation and reviewed atomic plan');

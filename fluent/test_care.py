@@ -21,6 +21,7 @@ class CareTests(unittest.TestCase):
         cls.store.lib.endEcho()
 
     def setUp(self):
+        self.store.clear_drafts()
         self.store.call('vaultDrop','prefs',PREFS_KEY)
         self.owner = QWidget()
         self.owner.resize(980,730)
