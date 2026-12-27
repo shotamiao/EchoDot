@@ -5,6 +5,7 @@ const providers={
 };
 const modes={
  talk:['对话','想聊什么？','请用中文回答。'],
+ ...(mobileLife?{life:['生活助手','例如，帮我记下今天跑步半小时，明早九点去取快递。']}:{}),
  sort:['整理笔记','把零散的想法写在这里，或选择已有记录。','将材料整理成简明的中文备忘，分为要点与下一步，不添加未提供的事实。'],
  plan:['拆分计划','例如 在六周内完成一本旅行相册','将目标拆成可执行的计划。只输出 JSON 对象 {"goal":"目标标题","stages":[{"name":"里程碑","tasks":["具体待办"]}]} 。最多 6 个里程碑，每个 6 条待办，每项不超过 80 字。'],
  review:['写复盘','这段时间，哪些事值得记住？','根据所选内容写一份中文复盘。分为进展、困难、下一步，区分事实和建议，不编造经历。']
@@ -177,13 +178,16 @@ async function previewSend(){
   const scope=requestToken;
   companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
-  if(mem.size){
+  const question=draft.trim(),parent=target,role=companion?.current();
+  const canAdd=mobileLife&&role?.life&&!companion.temporary;
+  const kind=mode==='talk'&&canAdd&&lifeAssistant.wants(question)?'life':mode;
+  if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
+  if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
     if(scope!==requestToken||page!=='ai')return;
     for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
-  const question=draft.trim(),kind=mode,parent=target;
-  const role=companion?.current(),recent=companion?.recent();
+  const recent=kind==='life'?null:companion?.recent();
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
@@ -195,8 +199,10 @@ async function previewSend(){
   }
   else sub(p,'尚未配置模型。下方是将发送的完整文字。');
   const include=recent?check(p,'附带最近问答（最多 6 轮）'):null;
+  if(kind==='life')sub(p,'生活助手只生成草稿。核对并确认添加后才会写入生活空间。');
   const preview=el('p',p,'card prose');
   function updatePreview(){
+    if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);return;}
     preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
       include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
       '用户内容\n'+question].filter(Boolean).join('\n\n');
@@ -281,7 +287,9 @@ async function assistant(root){
   const items=companion?.entries()||[];
   if(!temp)btn(tools,'记忆库',()=>memories(false),'soft').disabled=pendingAI;
   btn(tools,'API',config,'','settings').disabled=pendingAI;
+  const tickets=mobileLife&&life&&!temp?items.filter(x=>x.lifeRows).map(x=>x.id):[];
   const rows=await rpc(mobileProfiles?'profiles':'public');
+  const states=new Map(tickets.length?await rpc('lifeStates',...tickets):[]);
   if(!root.isConnected)return;
   const previous=selectedProfile;
   selectedProfile=mobileProfiles?companion.resolveProfile(rows):null;
@@ -289,7 +297,7 @@ async function assistant(root){
   provider=mobileProfiles?selectedProfile?.slice(2,5):rows[0]||null;
   const conversation=div(stack,'conversation');
   conversation.setAttribute('aria-live','polite');
-  if(items.length)companion.draw(conversation,items);
+  if(items.length)companion.draw(conversation,items,states);
   if(!answerText && !pendingAI && !items.length){
     const title=div(conversation,'welcome');
     if(companion?.localMemory)div(title,'role-avatar',Array.from(companion.current().name).slice(0,2).join(''));
@@ -299,18 +307,24 @@ async function assistant(root){
   }else if(pendingAI)sub(conversation,'正在等待回复…');
   const dock=div(stack,'chat-dock');
   const bar=div(dock,'modes');
+  if(mobileLife)bar.classList.add('with-life');
   for(const [k,[label]] of Object.entries(life&&!temp?modes:{})){
     const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';companion?.schedule();return render();},'chip'+(mode===k?' soft':''));
     b.disabled=pendingAI;
     b.setAttribute('aria-pressed',String(mode===k));
+  }
+  if(mobileLife){
+    const active=bar.querySelector('[aria-pressed=true]');
+    if(active)bar.scrollLeft=Math.max(0,active.offsetLeft+active.offsetWidth-bar.clientWidth-bar.offsetLeft);
   }
   const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给'+(companion?.current().name||'小铃')+'的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
   t.readOnly=pendingAI;
   t.oninput=()=>{draft=t.value;companion?.schedule();};
   t.onkeydown=e=>{if(e.ctrlKey && e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   const row=div(box,'line compose-tools');
-  if(life&&!temp)btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
-  if(!temp)btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip').disabled=pendingAI;
+  if(life&&!temp&&mode!=='life')btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
+  if(mode==='life')sub(row,'先核对，再保存');
+  else if(!temp)btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip').disabled=pendingAI;
   else sub(row,'不保存聊天');
   div(row,'flex');
   if(pendingAI)btn(row,'停止等待',()=>{pendingAI=false;requestToken++;return render();},'soft');

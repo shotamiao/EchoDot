@@ -18,6 +18,7 @@ ${get('connections.js')}
 ${get('model-profiles.js')}
 ${get('escape-string-regexp.js')}
 ${get('companion.js')}
+${get('life-assistant.js')}
 ${get('assistant.js')}
 start();</script></body></html>`;
 const live=page(false);

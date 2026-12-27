@@ -18,6 +18,7 @@ function answer(raw){
     return job.reject(Error('HTTP '+code+' · '+(why[code]||'服务未接受此请求')));
   }
   if(status==='stale')return job.reject(Error('模型连接已变化，请刷新配置并重新预览。'));
+  if(status==='changed')return job.reject(Error('记录已有变化或已撤销，本次没有改动。'));
   if(status==='listing')return job.reject(Error('此接口无法推导模型列表地址。'));
   if(status!=='ok')return job.reject(Error(status==='network'?'服务请求失败，请核对地址、模型、密钥和网络。':'操作失败，原记录未改动。'));
   try{job.resolve(lines.map(line=>line.split('|').map(decode)));}

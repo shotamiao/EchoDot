@@ -83,6 +83,7 @@ public final class JournalActivity extends Activity {
     private final class Port {
         @JavascriptInterface public boolean openChat(){return companion;}
         @JavascriptInterface public boolean supportsProfiles(){return true;}
+        @JavascriptInterface public boolean supportsLife(){return true;}
         @JavascriptInterface public String chatRead(String key){return stopped?null:chats.read(key);}
         @JavascriptInterface public boolean chatWrite(String revision,String changes){
             return !stopped && chats.write(revision,changes);
@@ -108,10 +109,13 @@ public final class JournalActivity extends Activity {
                 if(!id.isEmpty()&&!id.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
                 runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("entry",id));finish();});return;
             }
-            if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
+            if(op.matches("lifeStates|lifeAdd|lifeUndo")){
+                LifeAssistant.dispatch(db,chats,op,a,result);
+            }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);
             }else local(db,op,a,result);
         }catch(ProfileRoutes.Stale e){status="stale";}
+        catch(LifeAssistant.Changed e){status="changed";}
         catch(ProfileRoutes.NoList e){status="listing";}
         catch(HttpFailure e){status="http"+e.code;}
         catch(Exception e){status=op.matches("askProfile|probe|discover")?"network":"error";}

@@ -159,6 +159,14 @@ nav{position:fixed;inset:auto 0 0;height:auto;z-index:2;padding:6px 10px max(6px
 .conversation .reply .row{justify-content:space-between}
 .thread-list .memory-item .line{margin-top:2px}
 .modes:empty{display:none}
+.modes.with-life{justify-content:flex-start;overflow-x:auto;scrollbar-width:none}
+.modes.with-life button{flex:1 0 auto;white-space:nowrap}
+.life-item{padding:9px 0;border-top:1px solid var(--line);overflow-wrap:anywhere}
+.life-item strong{font-weight:600;font-size:15px}
+.life-edit,.life-fields{display:grid;grid-template-columns:minmax(0,1fr);gap:10px}
+.life-edit textarea{min-height:60px;height:65px}
+.life-times{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.life-fields label,.life-fields input{min-width:0;max-width:100%;margin:0}
 @media(max-width:380px){.chatting header{gap:4px}.chatting .role-link{font-size:16px}.chatting #tools svg{display:none}}
 @media(max-width:680px),(pointer:coarse){
  .chatting main #up,.chatting #tools button,.chatting .ai button{min-width:48px;min-height:48px}
@@ -227,6 +235,7 @@ function answer(raw){
     return job.reject(Error('HTTP '+code+' · '+(why[code]||'服务未接受此请求')));
   }
   if(status==='stale')return job.reject(Error('模型连接已变化，请刷新配置并重新预览。'));
+  if(status==='changed')return job.reject(Error('记录已有变化或已撤销，本次没有改动。'));
   if(status==='listing')return job.reject(Error('此接口无法推导模型列表地址。'));
   if(status!=='ok')return job.reject(Error(status==='network'?'服务请求失败，请核对地址、模型、密钥和网络。':'操作失败，原记录未改动。'));
   try{job.resolve(lines.map(line=>line.split('|').map(decode)));}
@@ -879,6 +888,10 @@ function createCompanion(port){
   }
   function saveReply(question,reply,kind,parent){
     const turn={id:uuid(),at:Date.now(),question,reply,kind,parent};
+    if(kind==='life'){
+      Object.assign(turn,lifeAssistant.parse(reply));
+      mode='talk';
+    }
     if(temp)temp.push(turn);
     else change((r,w)=>{
       const t=ensure(r);
@@ -957,7 +970,7 @@ function createCompanion(port){
   function editRole(old){
     const p=dialog(old?'编辑角色':'新建角色');
     const name=field(p,'角色名称',old?.name||'',16),persona=field(p,'角色设定',old?.persona||'',800,'area','性格、称呼和相处方式');
-    const life=check(p,'允许引用记录、整理笔记和拆分计划',!!old?.life);
+    const life=check(p,mobileLife?'允许生活助手、引用记录和拆分计划':'允许引用记录、整理笔记和拆分计划',!!old?.life);
     let pick;
     if(mobileProfiles){
       const label=el('label',p,'','角色模型连接');
@@ -1106,7 +1119,30 @@ function createCompanion(port){
     const items=rows.slice(Math.max(0,end-pageSize),end);
     return temp?items:items.map(id=>message(t,id));
   }
-  function draw(root,items){
+  let writingLife=false;
+  async function commitLife(item,rows,undo){
+    idle();
+    const r=current(),t=thread();
+    if(!mobileLife||temp||!r.life||!t?.ids.includes(item.id))throw Error('请重新打开原角色的会话。');
+    if(writingLife)throw Error('请等待上一次操作完成。');
+    const p=panel.firstChild;
+    writingLife=true;
+    try{
+      if(!undo){
+        // Never replace the encrypted undo snapshot if a previous call timed out.
+        const existing=await rpc('lifeStates',item.id);
+        if(!p?.isConnected)return;
+        if(existing.length)return saved('已处理过这份草稿。');
+        change((role,w)=>w[key(role,t.id,item.id)]={...item,reviewed:true,lifeRows:rows,reply:lifeAssistant.summary(rows)});
+      }
+      await rpc(undo?'lifeUndo':'lifeAdd',r.id,t.id,item.id);
+      if(p?.isConnected||shade.hidden&&page==='ai'&&current().id===r.id&&thread()?.id===t.id&&!temp){
+        focusId=item.id;
+        await saved((undo?'已撤销 ':'已添加到生活空间 · ')+rows.length+' 项');
+      }
+    }finally{writingLife=false;}
+  }
+  function draw(root,items,states){
     const total=temp?temp.length:thread()?.ids.length||0;
     if(total>offset+items.length)btn(root,'更早的消息',()=>{
       offset+=pageSize;return render();
@@ -1117,6 +1153,11 @@ function createCompanion(port){
       const result=div(root,'reply stack'),bar=div(result,'row');
       el('h2',bar,'',(item.star?'★ ':'')+(item.kind==='talk'?current().name:modes[item.kind][0]));
       if(!temp)btn(bar,'管理消息',()=>manage(item),'chip').disabled=pendingAI;
+      if(item.kind==='life'){
+        if(!temp&&current().life)lifeAssistant.draw(result,item,states.get(item.id),commitLife);
+        else sub(result,'当前角色未开启生活助手。');
+        continue;
+      }
       el('p',result,'prose',item.reply);
       if(!temp&&current().life&&item.kind==='plan'&&!item.saved){
         const plan=parsePlan(item.reply);
@@ -1153,6 +1194,109 @@ function createCompanion(port){
   return {init,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }
+// Android adaptation of EchoDot's windows/dashboard/life-assistant.js and fluent/chat.py.
+// A model can propose content only. IDs, action names and lifecycle are local.
+const mobileLife=!!companion&&window.Journal.supportsLife?.()===true;
+const lifeAssistant=(()=>{
+  const codes={note:'0',task:'3',event:'6'},names={'0':'记录','3':'待办','6':'日程'};
+  const dateOk=d=>/^\d{4}-\d\d-\d\d$/.test(d)&&iso(date(d))===d;
+  const timeOk=t=>/^([01]\d|2[0-3]):[0-5]\d$/.test(t);
+  function wants(text){
+    if(/不要|不用|不想|不需要|不必|无需|别(?:再)?(?:帮|记|安排|添加)/.test(text))return false;
+    return /(?:^|[，。！,!\n])\s*(?:麻烦你?|请你?)?(?:帮我|替我|给我)?(?:记一下|记下|记一笔|记录一下|安排一下|加个待办|(?:新建|创建|新增|添加|安排)(?:一条|一个|个)?(?:任务|记录|待办|日程|随记)|(?:待办|记录|日程|随记)[：:])|(?:帮我|替我|请你?)(?:记录|安排|记个|加个|记(?!住))/.test(text);
+  }
+  function prompt(text){
+    const now=new Date();
+    return '你是生活助手。当地时间 '+iso(now)+' '+pad(now.getHours())+':'+pad(now.getMinutes())+' 星期'+'日一二三四五六'[now.getDay()]+
+      '。把明确要求新增的项目整理成草稿，只返回 JSON，不声称已保存。按当地时间换算相对日期。'+
+      '格式 {"items":[{"kind":"task","title":"标题","body":"","day":"YYYY-MM-DD","start":"HH:mm","end":""}]}。'+
+      'kind 仅限 task 待办、note 记录、event 日程。记录默认今天，待办无日期则留空。时间用 24 小时制，同日日程须有起止，缺失留空让用户补充。'+
+      '最多 8 条，标题最多 96 字，正文最多 1500 字。缺少的字段用空字符串。不能修改、删除、设闹钟或查询。需求不明时返回 {"items":[],"question":"需要补充什么？"}。'+
+      '\n\n用户内容\n'+text;
+  }
+  function parse(raw){
+    try{
+      const data=JSON.parse(raw.trim().replace(/^\x60{3}(?:json)?\s*([\s\S]*?)\s*\x60{3}$/i,'$1'));
+      if(!Array.isArray(data?.items)||data.items.length>8||Object.keys(data).some(k=>!['items','question'].includes(k)))throw Error();
+      if(!data.items.length)return {reply:'尚未添加。'+(typeof data.question==='string'?data.question.slice(0,180):'请补充要记录或安排的内容。')};
+      const lifeRows=data.items.map(x=>{
+        if(typeof x?.kind!=='string'||!Object.hasOwn(codes,x.kind)||
+          Object.keys(x).some(k=>!['kind','title','body','day','start','end'].includes(k)))throw Error();
+        function read(k,max){
+          const s=x[k]??'';
+          if(typeof s!=='string'||s.length>max||s.includes('\0'))throw Error();
+          return s.trim();
+        }
+        const title=read('title',96),day=read('day',10),start=read('start',5),end=read('end',5);
+        if(!title||/[\r\n]/.test(title)||day&&!dateOk(day)||start&&!timeOk(start)||end&&!timeOk(end))throw Error();
+        return [uuid(),codes[x.kind],title,read('body',1500),day|| (x.kind==='note'?today():''),start,end];
+      });
+      unique(lifeRows);
+      return {reply:summary(lifeRows),lifeRows};
+    }catch{return {reply:'没有生成有效草稿，未添加任何项目。请明确写出事项和时间后重试。'};}
+  }
+  function unique(rows){
+    if(new Set(rows.map(r=>JSON.stringify(r.slice(1)))).size!==rows.length)throw Error('有重复的项目，请修改或取消勾选。');
+  }
+  const summary=rows=>rows.map(([,k,title])=>names[k]+' · '+title).join('\n');
+  function details(root,rows){
+    for(const [,k,title,body,day,start,end] of rows){
+      const row=div(root,'life-item');
+      el('strong',row,'prose',names[k]+' · '+title);
+      sub(row,[day||'未排期',start+(end?' – '+end:'')].filter(Boolean).join('  '));
+      if(body)el('p',row,'prose',body);
+    }
+  }
+  function review(item,commit){
+    const p=dialog('核对生活草稿');
+    p.addEventListener('input',()=>{$('#toast').hidden=true;});
+    sub(p,'只添加勾选的项目。日程需要同一天的开始和结束时间，不会设置系统提醒。');
+    const read=item.lifeRows.map(([id,k,title,body,day,start,end])=>{
+      const card=div(p,'card life-edit'),keep=check(card,names[k],true);
+      const fields=div(card,'life-fields'),name=field(fields,'标题',title,96);
+      const note=field(fields,'备注',body,1500,'area'),when=field(fields,'日期',day,10,'date');
+      const times=k==='0'&&!start&&!end?null:div(fields,'life-times');
+      const from=times&&field(times,'开始时间',start,5,'time');
+      const to=(k==='6'||end)&&field(times,'结束时间',end,5,'time');
+      keep.onchange=()=>fields.hidden=!keep.checked;
+      return ()=>{
+        if(!keep.checked)return null;
+        const day=when.value,start=from?.value||'',end=to?.value||'';
+        if(!name.value.trim())throw Error('请填写标题。');
+        if((k==='6'||start||end)&&!day)throw Error('请补充日期。');
+        if(day&&!dateOk(day))throw Error('请核对日期。');
+        if(k==='6'&&(!start||!end)||end&&!start)throw Error('请补充开始和结束时间。');
+        if(start&&!timeOk(start)||end&&!timeOk(end))throw Error('请核对时间。');
+        if(end&&end<=start)throw Error('结束时间应晚于开始时间。');
+        return [id,k,name.value.trim(),note.value.trim(),day,start,end];
+      };
+    });
+    btn(p,'确认添加',()=>{
+      const rows=read.map(fn=>fn()).filter(Boolean);
+      if(!rows.length)throw Error('请至少保留一项。');
+      unique(rows);
+      return commit(item,rows,false);
+    },'primary');
+    btn(p,'取消',hide);
+  }
+  function draw(root,item,state,commit){
+    if(!item.lifeRows)return el('p',root,'prose',item.reply);
+    const rows=item.lifeRows,n=rows.length;
+    if(state==='undone')return sub(root,'已撤销 '+n+' 项');
+    sub(root,state==='saved'?'已添加 '+n+' 项':'草稿 · 尚未添加');
+    details(root,rows);
+    if(state==='saved'){
+      btn(root,'撤销本次添加',()=>{
+        const p=dialog('撤销本次添加？');
+        sub(p,'以下项目将一起移入回收站。若有项目已被修改，本次撤销会停止。');
+        details(p,rows);
+        btn(p,'确认撤销',()=>commit(item,rows,true),'danger');
+        btn(p,'取消',hide);
+      },'soft').disabled=pendingAI;
+    }else btn(root,'核对并添加',()=>review(item,commit),'primary').disabled=pendingAI;
+  }
+  return {wants,prompt,parse,summary,draw};
+})();
 const providers={
  chat:['OpenAI 兼容','https://api.openai.com/v1/chat/completions','gpt-4.1-mini'],
  claude:['Anthropic','https://api.anthropic.com/v1/messages','claude-sonnet-4-5'],
@@ -1160,6 +1304,7 @@ const providers={
 };
 const modes={
  talk:['对话','想聊什么？','请用中文回答。'],
+ ...(mobileLife?{life:['生活助手','例如，帮我记下今天跑步半小时，明早九点去取快递。']}:{}),
  sort:['整理笔记','把零散的想法写在这里，或选择已有记录。','将材料整理成简明的中文备忘，分为要点与下一步，不添加未提供的事实。'],
  plan:['拆分计划','例如 在六周内完成一本旅行相册','将目标拆成可执行的计划。只输出 JSON 对象 {"goal":"目标标题","stages":[{"name":"里程碑","tasks":["具体待办"]}]} 。最多 6 个里程碑，每个 6 条待办，每项不超过 80 字。'],
  review:['写复盘','这段时间，哪些事值得记住？','根据所选内容写一份中文复盘。分为进展、困难、下一步，区分事实和建议，不编造经历。']
@@ -1332,13 +1477,16 @@ async function previewSend(){
   const scope=requestToken;
   companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
-  if(mem.size){
+  const question=draft.trim(),parent=target,role=companion?.current();
+  const canAdd=mobileLife&&role?.life&&!companion.temporary;
+  const kind=mode==='talk'&&canAdd&&lifeAssistant.wants(question)?'life':mode;
+  if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
+  if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
     if(scope!==requestToken||page!=='ai')return;
     for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
-  const question=draft.trim(),kind=mode,parent=target;
-  const role=companion?.current(),recent=companion?.recent();
+  const recent=kind==='life'?null:companion?.recent();
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
@@ -1350,8 +1498,10 @@ async function previewSend(){
   }
   else sub(p,'尚未配置模型。下方是将发送的完整文字。');
   const include=recent?check(p,'附带最近问答（最多 6 轮）'):null;
+  if(kind==='life')sub(p,'生活助手只生成草稿。核对并确认添加后才会写入生活空间。');
   const preview=el('p',p,'card prose');
   function updatePreview(){
+    if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);return;}
     preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
       include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
       '用户内容\n'+question].filter(Boolean).join('\n\n');
@@ -1436,7 +1586,9 @@ async function assistant(root){
   const items=companion?.entries()||[];
   if(!temp)btn(tools,'记忆库',()=>memories(false),'soft').disabled=pendingAI;
   btn(tools,'API',config,'','settings').disabled=pendingAI;
+  const tickets=mobileLife&&life&&!temp?items.filter(x=>x.lifeRows).map(x=>x.id):[];
   const rows=await rpc(mobileProfiles?'profiles':'public');
+  const states=new Map(tickets.length?await rpc('lifeStates',...tickets):[]);
   if(!root.isConnected)return;
   const previous=selectedProfile;
   selectedProfile=mobileProfiles?companion.resolveProfile(rows):null;
@@ -1444,7 +1596,7 @@ async function assistant(root){
   provider=mobileProfiles?selectedProfile?.slice(2,5):rows[0]||null;
   const conversation=div(stack,'conversation');
   conversation.setAttribute('aria-live','polite');
-  if(items.length)companion.draw(conversation,items);
+  if(items.length)companion.draw(conversation,items,states);
   if(!answerText && !pendingAI && !items.length){
     const title=div(conversation,'welcome');
     if(companion?.localMemory)div(title,'role-avatar',Array.from(companion.current().name).slice(0,2).join(''));
@@ -1454,18 +1606,24 @@ async function assistant(root){
   }else if(pendingAI)sub(conversation,'正在等待回复…');
   const dock=div(stack,'chat-dock');
   const bar=div(dock,'modes');
+  if(mobileLife)bar.classList.add('with-life');
   for(const [k,[label]] of Object.entries(life&&!temp?modes:{})){
     const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';companion?.schedule();return render();},'chip'+(mode===k?' soft':''));
     b.disabled=pendingAI;
     b.setAttribute('aria-pressed',String(mode===k));
+  }
+  if(mobileLife){
+    const active=bar.querySelector('[aria-pressed=true]');
+    if(active)bar.scrollLeft=Math.max(0,active.offsetLeft+active.offsetWidth-bar.clientWidth-bar.offsetLeft);
   }
   const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给'+(companion?.current().name||'小铃')+'的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
   t.readOnly=pendingAI;
   t.oninput=()=>{draft=t.value;companion?.schedule();};
   t.onkeydown=e=>{if(e.ctrlKey && e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   const row=div(box,'line compose-tools');
-  if(life&&!temp)btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
-  if(!temp)btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip').disabled=pendingAI;
+  if(life&&!temp&&mode!=='life')btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
+  if(mode==='life')sub(row,'先核对，再保存');
+  else if(!temp)btn(row,'选记忆'+(mem.size?' · '+mem.size:''),()=>memories(true),'chip').disabled=pendingAI;
   else sub(row,'不保存聊天');
   div(row,'flex');
   if(pendingAI)btn(row,'停止等待',()=>{pendingAI=false;requestToken++;return render();},'soft');

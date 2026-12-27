@@ -109,6 +109,10 @@ function createCompanion(port){
   }
   function saveReply(question,reply,kind,parent){
     const turn={id:uuid(),at:Date.now(),question,reply,kind,parent};
+    if(kind==='life'){
+      Object.assign(turn,lifeAssistant.parse(reply));
+      mode='talk';
+    }
     if(temp)temp.push(turn);
     else change((r,w)=>{
       const t=ensure(r);
@@ -187,7 +191,7 @@ function createCompanion(port){
   function editRole(old){
     const p=dialog(old?'编辑角色':'新建角色');
     const name=field(p,'角色名称',old?.name||'',16),persona=field(p,'角色设定',old?.persona||'',800,'area','性格、称呼和相处方式');
-    const life=check(p,'允许引用记录、整理笔记和拆分计划',!!old?.life);
+    const life=check(p,mobileLife?'允许生活助手、引用记录和拆分计划':'允许引用记录、整理笔记和拆分计划',!!old?.life);
     let pick;
     if(mobileProfiles){
       const label=el('label',p,'','角色模型连接');
@@ -336,7 +340,30 @@ function createCompanion(port){
     const items=rows.slice(Math.max(0,end-pageSize),end);
     return temp?items:items.map(id=>message(t,id));
   }
-  function draw(root,items){
+  let writingLife=false;
+  async function commitLife(item,rows,undo){
+    idle();
+    const r=current(),t=thread();
+    if(!mobileLife||temp||!r.life||!t?.ids.includes(item.id))throw Error('请重新打开原角色的会话。');
+    if(writingLife)throw Error('请等待上一次操作完成。');
+    const p=panel.firstChild;
+    writingLife=true;
+    try{
+      if(!undo){
+        // Never replace the encrypted undo snapshot if a previous call timed out.
+        const existing=await rpc('lifeStates',item.id);
+        if(!p?.isConnected)return;
+        if(existing.length)return saved('已处理过这份草稿。');
+        change((role,w)=>w[key(role,t.id,item.id)]={...item,reviewed:true,lifeRows:rows,reply:lifeAssistant.summary(rows)});
+      }
+      await rpc(undo?'lifeUndo':'lifeAdd',r.id,t.id,item.id);
+      if(p?.isConnected||shade.hidden&&page==='ai'&&current().id===r.id&&thread()?.id===t.id&&!temp){
+        focusId=item.id;
+        await saved((undo?'已撤销 ':'已添加到生活空间 · ')+rows.length+' 项');
+      }
+    }finally{writingLife=false;}
+  }
+  function draw(root,items,states){
     const total=temp?temp.length:thread()?.ids.length||0;
     if(total>offset+items.length)btn(root,'更早的消息',()=>{
       offset+=pageSize;return render();
@@ -347,6 +374,11 @@ function createCompanion(port){
       const result=div(root,'reply stack'),bar=div(result,'row');
       el('h2',bar,'',(item.star?'★ ':'')+(item.kind==='talk'?current().name:modes[item.kind][0]));
       if(!temp)btn(bar,'管理消息',()=>manage(item),'chip').disabled=pendingAI;
+      if(item.kind==='life'){
+        if(!temp&&current().life)lifeAssistant.draw(result,item,states.get(item.id),commitLife);
+        else sub(result,'当前角色未开启生活助手。');
+        continue;
+      }
       el('p',result,'prose',item.reply);
       if(!temp&&current().life&&item.kind==='plan'&&!item.saved){
         const plan=parsePlan(item.reply);

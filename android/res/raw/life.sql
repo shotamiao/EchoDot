@@ -91,6 +91,12 @@
 /*studioArchive*/INSERT OR REPLACE INTO entries SELECT id,2,title,'#ED10:archive',day,'','','',0,'' FROM entries WHERE kind=2 AND id=? AND body='#ED10:habit'
 /*studioRestore*/INSERT OR REPLACE INTO entries SELECT id,2,title,'#ED10:habit',day,'','','',0,'' FROM entries WHERE kind=2 AND id=? AND body='#ED10:archive'
 /*studioInsert*/INSERT INTO entries VALUES(?,?,?,?,?,'','',?,0,'')
+-- Keep only the ticket and entry IDs here. The reviewed values stay in ChatVault.
+/*lifeReceipts*/CREATE TABLE IF NOT EXISTS assistant_batches(ticket TEXT PRIMARY KEY,ids TEXT NOT NULL,created TEXT DEFAULT CURRENT_TIMESTAMP,undone TEXT)
+/*lifeClaim*/INSERT INTO assistant_batches(ticket,ids) VALUES(?,?)
+/*lifeStatus*/SELECT CASE WHEN undone IS NULL THEN 'saved' ELSE 'undone' END,ids FROM assistant_batches WHERE ticket=?
+/*lifeInsert*/INSERT INTO entries VALUES(?,?,?,?,?,?,?,'',0,'')
+/*lifeRevoke*/UPDATE assistant_batches SET undone=CURRENT_TIMESTAMP WHERE ticket=? AND undone IS NULL
 /*studioPin*/INSERT INTO entries VALUES(?,2,'小铃记忆','#ED10:memory'||char(10)||?,'','','','',0,'')
 /*studioEdit*/INSERT OR REPLACE INTO entries SELECT id,2,'小铃记忆','#ED10:memory'||char(10)||?2,'','','','',0,'' FROM entries WHERE id=?1 AND kind=2 AND substr(body,1,13)='#ED10:memory'||char(10)
 /*studioUnpin*/DELETE FROM entries WHERE kind=2 AND id=? AND substr(body,1,13)='#ED10:memory'||char(10)
