@@ -1,0 +1,64 @@
+// Jetchat's input selector and Kelivo's tools affordance inspired this layout.
+// The journal's existing sheet owns Android back, focus and dismissal.
+function mobileComposer(stack,conversation,life,temp){
+  const dock=div(stack,'chat-dock');
+  function select(k){
+    mode=k;
+    if(k!=='plan')target='';
+    if(k==='life')mem.clear();
+    companion.schedule();
+    return render();
+  }
+  function toolsSheet(){
+    const p=dialog('聊天工具');
+    if(life&&!temp){
+      const actions=div(p,'sheet-tools');
+      for(const [k,ico] of [['life','task'],['sort','pen'],['plan','add'],['review','review']]){
+        if(!modes[k])continue;
+        const b=btn(actions,modes[k][0],()=>select(k),mode===k?'soft':'',ico);
+        b.setAttribute('aria-pressed',String(mode===k));
+      }
+      if(mode!=='life')btn(actions,'引用记录',pickNote,'','calendar');
+    }
+    if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
+    if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
+    if(draft||mem.size||target)btn(p,'清空输入',()=>{
+      draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+      mem.clear();companion.schedule();keepCompanion();return render();
+    },'sheet-action','close');
+  }
+  if(mode!=='talk'||mem.size){
+    const info=div(dock,'line mode-info');
+    if(mode!=='talk')btn(info,modes[mode][0],()=>select('talk'),'soft','close','返回对话').disabled=pendingAI;
+    if(mode==='plan')btn(info,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip').disabled=pendingAI;
+    if(mem.size)btn(info,'已选 '+mem.size+' 条记忆',()=>memories(true),'chip soft').disabled=pendingAI;
+  }
+  if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
+  const box=div(dock,'composer');
+  if(!temp||draft)btn(box,'',toolsSheet,'chat-plus','add','聊天工具').disabled=pendingAI;
+  const capsule=div(box,'chat-field');
+  const input=el('textarea',capsule);
+  input.setAttribute('aria-label','给'+companion.current().name+'的内容');
+  input.rows=1;input.maxLength=16000;input.readOnly=pendingAI;input.value=draft;
+  input.placeholder=mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
+  function fit(){
+    const nearEnd=conversation.scrollHeight-conversation.scrollTop-conversation.clientHeight<45;
+    input.style.height='auto';
+    input.style.height=Math.min(input.scrollHeight,Math.max(48,window.innerHeight*0.22))+'px';
+    if(nearEnd)conversation.scrollTop=conversation.scrollHeight;
+  }
+  input.oninput=()=>{draft=input.value;companion.schedule();fit();};
+  input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
+  requestAnimationFrame(fit);
+  let lastHeight=conversation.clientHeight;
+  const resize=()=>{
+    if(!conversation.isConnected)return;
+    const atEnd=conversation.scrollHeight-conversation.scrollTop-lastHeight<48;
+    lastHeight=conversation.clientHeight;
+    if(atEnd)conversation.scrollTop=conversation.scrollHeight;
+  };
+  window.addEventListener('resize',resize);
+  mobileComposer.detach=()=>window.removeEventListener('resize',resize);
+  if(pendingAI)btn(capsule,'',()=>{pendingAI=false;requestToken++;return render();},'send','stop','停止等待');
+  else btn(capsule,'',previewSend,'primary send','send','预览发送');
+}

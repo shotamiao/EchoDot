@@ -163,6 +163,7 @@ function createCompanion(port){
   function roles(){
     idle();
     const p=dialog('角色管理');
+    btn(p,'记忆库',()=>memories(false),'soft','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');
     const archive=check(p,'只看已归档');
@@ -296,7 +297,13 @@ function createCompanion(port){
   function manage(item){
     idle();
     const p=dialog('管理消息'),t=thread();
-    sub(p,item.question.slice(0,128));
+    const stamp=new Date(item.at);
+    sub(p,dateLabel(item.at)+' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes())+' · '+item.question.slice(0,128));
+    if(item.kind==='talk')btn(p,'编辑后重发',()=>{
+      const edit=()=>{mem.clear();return setText(item.question,'talk','');};
+      if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，修改后再预览发送。',edit,'替换');
+      return edit();
+    },'soft','pen');
     btn(p,item.star?'取消收藏':'收藏消息',()=>{
       change((r,w)=>w[key(r,t.id,item.id)]={...item,star:!item.star});
       focusId=item.id;return render();
@@ -368,13 +375,26 @@ function createCompanion(port){
     if(total>offset+items.length)btn(root,'更早的消息',()=>{
       offset+=pageSize;return render();
     },'chip soft').disabled=pendingAI;
+    let previousDay='',previousAt=0;
     for(const item of items){
+      const stamp=new Date(item.at),label=dateLabel(item.at);
+      const time=pad(stamp.getHours())+':'+pad(stamp.getMinutes());
+      if(previousDay!==label||stamp.getTime()-previousAt>=30*60000){
+        sub(root,(previousDay!==label?label+'  ':'')+time).className='chat-date sub';
+      }
+      previousDay=label;previousAt=stamp.getTime();
       const question=el('p',root,'question prose',item.question);
       question.dataset.turn=item.id;
       const result=div(root,'reply stack'),bar=div(result,'row');
       el('h2',bar,'',(item.star?'★ ':'')+(item.kind==='talk'?current().name:modes[item.kind][0]));
-      if(!temp)btn(bar,'管理消息',()=>manage(item),'chip').disabled=pendingAI;
+      sub(bar,time);
+      if(item.kind==='talk'){
+        result.classList.add('chat-reply');
+        if(item.star)result.classList.add('starred');
+      }
+      if(!temp)btn(bar,'',()=>manage(item),'chip','more','管理消息').disabled=pendingAI;
       if(item.kind==='life'){
+        result.classList.add('life-card');
         if(!temp&&current().life)lifeAssistant.draw(result,item,states.get(item.id),commitLife);
         else sub(result,'当前角色未开启生活助手。');
         continue;
@@ -401,14 +421,19 @@ function createCompanion(port){
     const t=thread(),item=message(t,id);
     change((r,w)=>w[key(r,t.id,id)]={...item,saved:true});
   }
-  function header(){
+  function header(model){
     const h=$('h1');h.replaceChildren();
-    if(temp){h.textContent='临时聊天';btn(tools,'结束临时',()=>confirmAction('结束临时聊天','本次问答和输入会被清除。',leaveTemp,'结束并返回'),'soft').disabled=pendingAI;}
+    const b=btn(h,'',roles,'role-link','','角色');b.disabled=!!temp||pendingAI;
+    if(current().id===original)b.append($('.brand img').cloneNode());
+    else el('span',b,'role-avatar',Array.from(current().name).slice(0,2).join(''));
+    const title=el('span',b,'identity');
+    el('strong',title,'',temp?'临时聊天':current().name+' ⌄');
+    el('span',title,'status-line',temp?'退出后清除':model);
+    if(temp){btn(tools,'结束临时',()=>confirmAction('结束临时聊天','本次问答和输入会被清除。',leaveTemp,'结束并返回'),'soft').disabled=pendingAI;}
     else{
-      const b=btn(h,current().name+' ⌄',roles,'role-link');
-      b.setAttribute('aria-label','角色');b.disabled=pendingAI;
-      btn(tools,'历史',history,'soft').disabled=pendingAI;
+      btn(tools,'',history,'','history','历史').disabled=pendingAI;
     }
+    btn(tools,'',config,'','settings','API').disabled=pendingAI;
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});

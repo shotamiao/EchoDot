@@ -132,7 +132,7 @@ public final class JournalActivity extends Activity {
         }
         final boolean write;
         switch(op){
-            case "public":case "memory":case "entry":case "month":case "day":case "habits":case "ticks":case "notes":write=false;break;
+            case "public":case "memory":case "entry":case "month":case "day":case "habits":case "ticks":case "notes":case "goals":write=false;break;
             case "pin":case "edit":case "unpin":case "clear":case "check":case "uncheck":case "archive":case "restore":write=true;break;
             default:throw new IllegalArgumentException();
         }

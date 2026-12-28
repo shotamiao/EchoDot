@@ -38,9 +38,9 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
    await p.route('**/*',r=>r.request().url()==='https://example.org/'?r.fulfill({contentType:'text/html;charset=utf8',body:fs.readFileSync('android/res/raw/studio.html')}):r.abort());
    await p.goto('https://example.org/');
    const click=label=>p.getByRole('button',{name:label,exact:true}).click();
-   await click('小铃');await click('拆分计划');
+   await click('小铃');await click('聊天工具');await click('拆分计划');
    await p.locator('textarea').first().fill('我想去旅行');
-   await click('选记忆');await p.getByLabel('偏好火车').check();await click('完成选择');
+   await click('聊天工具');await click('选记忆');await p.getByLabel('偏好火车').check();await click('完成选择');
    await click('预览发送');assert.equal(await p.evaluate(()=>transfers.length),0);
    const preview=await p.locator('#panel .prose').textContent();
    assert(preview.includes('偏好火车')&&!preview.includes('不发送的偏好'));

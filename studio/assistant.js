@@ -281,12 +281,13 @@ function parsePlan(raw){
 async function assistant(root){
   const stack=div(root,'stack ai');
   companion?.init();
-  companion?.header();
   const life=!companion||companion.current().life;
   const temp=companion?.temporary;
   const items=companion?.entries()||[];
-  if(!temp)btn(tools,'记忆库',()=>memories(false),'soft').disabled=pendingAI;
-  btn(tools,'API',config,'','settings').disabled=pendingAI;
+  if(!companion){
+    btn(tools,'记忆库',()=>memories(false),'soft').disabled=pendingAI;
+    btn(tools,'API',config,'','settings').disabled=pendingAI;
+  }
   const tickets=mobileLife&&life&&!temp?items.filter(x=>x.lifeRows).map(x=>x.id):[];
   const rows=await rpc(mobileProfiles?'profiles':'public');
   const states=new Map(tickets.length?await rpc('lifeStates',...tickets):[]);
@@ -295,6 +296,10 @@ async function assistant(root){
   selectedProfile=mobileProfiles?companion.resolveProfile(rows):null;
   if(mobileProfiles&&previous?.[7]!==selectedProfile?.[7])mem.clear();
   provider=mobileProfiles?selectedProfile?.slice(2,5):rows[0]||null;
+  const model=mobileProfiles?(selectedProfile?profileLabel(selectedProfile,companion.current().profileId):
+    companion.current().profileId?'角色连接已失效':'尚未连接模型'):
+    provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型';
+  companion?.header(model);
   const conversation=div(stack,'conversation');
   conversation.setAttribute('aria-live','polite');
   if(items.length)companion.draw(conversation,items,states);
@@ -304,18 +309,15 @@ async function assistant(root){
     else title.append($('.brand img').cloneNode());
     el('h2',title,'',temp?'和'+companion.current().name+'临时聊天':mode==='talk'?'今天过得怎么样？':modes[mode][0]);
     sub(title,temp?'退出后清除，不读写记忆。':mode==='talk'?'开心的事、烦心的事，都可以慢慢说。':modes[mode][1]);
+    if(companion&&!provider)btn(title,companion.current().profileId?'编辑角色':'连接模型',companion.current().profileId&&!temp?companion.editCurrent:config,'soft');
   }else if(pendingAI)sub(conversation,'正在等待回复…');
+  if(companion)return mobileComposer(stack,conversation,life,temp);
   const dock=div(stack,'chat-dock');
   const bar=div(dock,'modes');
-  if(mobileLife)bar.classList.add('with-life');
   for(const [k,[label]] of Object.entries(life&&!temp?modes:{})){
     const b=btn(bar,label,()=>{mode=k;if(k!=='plan')target='';companion?.schedule();return render();},'chip'+(mode===k?' soft':''));
     b.disabled=pendingAI;
     b.setAttribute('aria-pressed',String(mode===k));
-  }
-  if(mobileLife){
-    const active=bar.querySelector('[aria-pressed=true]');
-    if(active)bar.scrollLeft=Math.max(0,active.offsetLeft+active.offsetWidth-bar.clientWidth-bar.offsetLeft);
   }
   const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给'+(companion?.current().name||'小铃')+'的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
   t.readOnly=pendingAI;
@@ -331,9 +333,6 @@ async function assistant(root){
   else btn(row,'预览发送',previewSend,'primary','arrow');
   if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
   const local=div(dock,'line status-line');
-  const model=mobileProfiles?(selectedProfile?profileLabel(selectedProfile,companion.current().profileId):
-    companion.current().profileId?'角色连接已失效':'尚未连接模型'):
-    provider?(modelConnections.label(provider)||providers[provider[0]][0])+' · '+provider[2]:'尚未连接模型';
   sub(local,model);
   div(local,'flex');
   if(mode==='plan'&&life&&!temp)btn(local,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip soft').disabled=pendingAI;

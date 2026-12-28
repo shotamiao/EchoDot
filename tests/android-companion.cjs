@@ -52,6 +52,13 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   assert.equal(await p.locator('.question').count(),2);
   await input.fill('没有发的草稿');await p.waitForTimeout(620);
   await p.screenshot({path:dir+'conversation.png'});
+  await click('聊天工具');await fit();await p.evaluate(()=>window.studioBack());
+  assert.equal(await input.inputValue(),'没有发的草稿');
+  await p.emulateMedia({colorScheme:'dark'});await p.setViewportSize({width:320,height:415});
+  await fit();assert(await input.isVisible());
+  await p.waitForFunction(()=>{const c=document.querySelector('.conversation');return c.scrollHeight-c.scrollTop-c.clientHeight<3;});
+  await p.screenshot({path:dir+'chat-keyboard-dark.png'});
+  await p.emulateMedia({colorScheme:'light'});await p.setViewportSize({width:360,height:760});
   await p.reload();await input.waitFor();
   assert.equal(await input.inputValue(),'没有发的草稿');assert.equal(await p.locator('.question').count(),2);
   await click('历史');await click('新会话');assert.equal(await input.inputValue(),'');
@@ -65,9 +72,9 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await click('关闭');await click('角色');await click('新建角色');
   await p.getByLabel('角色名称').fill('小雨');await p.getByLabel('角色设定').fill('喜欢看星星');
   await click('创建并切换');assert.equal(await input.inputValue(),'');assert.equal(await p.locator('.question').count(),0);
-  await click('记忆库');assert(!(await panel.innerText()).includes('小铃专属'));
+  await click('角色');await click('记忆库');assert(!(await panel.innerText()).includes('小铃专属'));
   await panel.locator('textarea').fill('小雨专属');await click('保存记忆');await click('关闭');
-  await click('选记忆');await p.getByLabel('小雨专属').check();await click('完成选择');
+  await click('聊天工具');await click('选记忆');await p.getByLabel('小雨专属').check();await click('完成选择');
   await send('晚上好');
   const prompt=await p.evaluate(()=>requests.at(-1));assert(prompt.includes('喜欢看星星')&&prompt.includes('小雨专属')&&!prompt.includes('第一次'));
   await click('历史');assert(!(await panel.innerText()).includes('春日散步'));await click('临时聊天');
@@ -104,7 +111,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await input.waitFor();
   assert.equal(await p.locator('.question').count(),1);
   await click('角色');await click('归档');await p.getByLabel('只看已归档').check();await click('恢复');
-  await p.getByLabel('只看已归档').uncheck();await click('切换');await click('记忆库');
+  await p.getByLabel('只看已归档').uncheck();await click('切换');await click('角色');await click('记忆库');
   assert((await panel.innerText()).includes('小雨专属'));await click('关闭');
   await click('角色');await click('编辑角色');await p.getByLabel('角色名称').fill('小雨和星光');
   await click('保存角色');await p.reload();await input.waitFor();
@@ -128,6 +135,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   assert.equal(await input.count(),0);assert.equal(await read(),beforeLock);
   await p.evaluate(()=>window.name='');await click('重试');await input.waitFor();
   assert.equal(await input.inputValue(),'只预览');
+  await click('管理消息');await click('编辑后重发');await click('替换');await input.waitFor();
+  assert.match(await input.inputValue(),/^手帐第/);assert.equal(await p.locator('.question').count(),18);
   assert.deepEqual(errors,[]);console.log('PASS Android persistence, review consent, drafts, isolation, history, deletion, temporary chat, failed saves, cancellation, branches, stars, archive and rename');
  }finally{await browser.close();}
 })().catch(e=>{console.error(e);process.exitCode=1});

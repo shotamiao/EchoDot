@@ -26,6 +26,12 @@ public class LifeActivity extends Activity {
     private ScrollView viewport;
     private int resumeY;
     private Dialog editor;
+    private String quickDraft="";
+    private boolean quickTask;
+    private List<String[]> lastCapture;
+    private String taskFilter="all",noteFilter="all";
+    private FocusTimer timer;
+    private int surface;
     LifeStore openStore(){return new LifeStore(this);}
     private void note(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private LinearLayout box(boolean row){
@@ -59,7 +65,7 @@ public class LifeActivity extends Activity {
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        try{store=openStore();}
+        try{store=openStore();store.execute("androidDetails");timer=new FocusTimer(this,this::completeFocus);}
         catch(RuntimeException e){
             note("无法读取本机资料，原文件已保留");
             if(isTaskRoot())startActivity(new Intent(this,MainActivity.class));
@@ -82,10 +88,27 @@ public class LifeActivity extends Activity {
         b.putInt("tab",tab);b.putString("day",day.toString());b.putString("parent",parent);super.onSaveInstanceState(b);
     }
     @Override protected void onDestroy(){
+        if(timer!=null)timer.close();
         if(editor!=null)editor.dismiss();
         if(store!=null)store.close();super.onDestroy();
     }
-    private void select(int page){tab=page;offset=0;parent=query="";if(page==0)day=LocalDate.now();draw();}
+    private final int[] positions=new int[TABS.length],pages=new int[TABS.length];
+    private int recordsPage=1,plansPage=4;
+    private void select(int page){
+        if(viewport!=null&&query.isEmpty()&&parent.isEmpty()){
+            positions[tab]=viewport.getScrollY();pages[tab]=offset;
+        }
+        boolean resume=page!=tab&&page!=0;
+        if(page>0&&page<=3)recordsPage=page;
+        if(page>=4)plansPage=page;
+        tab=page;offset=resume?pages[page]:0;parent=query="";
+        if(page==0)day=LocalDate.now();
+        draw();
+        if(resume){
+            ScrollView current=viewport;
+            current.post(()->current.scrollTo(0,positions[page]));
+        }
+    }
     private void goBack(){
         if(!query.isEmpty()){query="";offset=0;draw();}
         else if(!parent.isEmpty()){
@@ -112,6 +135,11 @@ public class LifeActivity extends Activity {
             ScrollView shown=viewport;
             int y=resumeY;
             shown.post(()->shown.scrollTo(0,y));
+            if(getIntent().hasExtra("quickText")){
+                quickDraft=getIntent().getStringExtra("quickText");
+                getIntent().removeExtra("quickText");
+                quickCapture();
+            }
         }
     }
     private void search(){
@@ -124,13 +152,14 @@ public class LifeActivity extends Activity {
     // The journal has its own quiet paper palette. No image downloads or animation loop.
     private int paper,ink,muted,accent,wash,rule;
     private void colors(){
-        paper=g.pick(0xfffffefa,0xff151e20);ink=g.pick(0xff213c38,0xffedf6f1);
-        muted=g.pick(0xff5d716d,0xffaabeb8);accent=g.pick(0xff14695f,0xff8ae2ca);
-        wash=g.pick(0xffe3f1eb,0xff233d39);rule=g.pick(0xffe7ece8,0xff31423f);
+        paper=g.pick(0xfff2f2f7,0xff09090b);surface=g.pick(0xffffffff,0xff1c1c1e);
+        ink=g.pick(0xff17171b,0xfff7f7fa);muted=g.pick(0xff62626b,0xffb3b3bd);
+        accent=g.pick(0xff0062cb,0xff72b7ff);
+        wash=g.pick(0xffe3efff,0xff153253);rule=g.pick(0xffdedee4,0xff38383c);
     }
     private int hue(int k){
-        return k==1?g.pick(0xff9e542e,0xffffb389):k==2||k==6?g.pick(0xff625593,0xffc8bbff):
-            k==0?g.pick(0xff355f91,0xffaecfff):accent;
+        return k==1?g.pick(0xffa45408,0xffffbd62):k==6?g.pick(0xffc62f3d,0xffff878c):
+            k==2?g.pick(0xff7951aa,0xffd0a8ff):k==0?g.pick(0xff946100,0xffffcc52):accent;
     }
     private class Mark extends android.graphics.drawable.Drawable {
         String name;int color,size;
@@ -150,6 +179,7 @@ public class LifeActivity extends Activity {
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=5;i<20;i+=7)c.drawCircle(i,12,1.6f,p);break;
                 case "search":c.drawCircle(10,10,7,p);c.drawLine(15,15,21,21,p);break;
                 case "plus":c.drawLine(4,12,20,12,p);c.drawLine(12,4,12,20,p);break;
+                case "battery":c.drawRoundRect(2,6,20,18,3,3,p);c.drawLine(22,10,22,14,p);break;
                 case "chat":c.drawRoundRect(3,4,21,18,6,6,p);
                     c.drawLine(10,18,6,21,p);c.drawLine(8,11,16,11,p);break;
                 case "day":c.drawRoundRect(3,5,21,21,3,3,p);c.drawLines(new float[]{8,3,8,7,16,3,16,7,3,10,21,10,8,15,11,15},p);break;
@@ -165,38 +195,6 @@ public class LifeActivity extends Activity {
             c.restore();
         }
     }
-    private class Hills extends android.graphics.drawable.Drawable {
-        public void setAlpha(int a){}
-        public void setColorFilter(ColorFilter f){}
-        public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-        public void draw(Canvas c){
-            Rect b=getBounds();c.save();c.translate(b.left,b.top);c.scale(b.width()/360f,b.height()/144f);
-            Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
-            p.setShader(new LinearGradient(0,0,0,144,g.pick(0xffe3f2ef,0xff1c323d),g.pick(0xffffefd8,0xff4f4c58),Shader.TileMode.CLAMP));
-            c.drawRect(0,0,360,144,p);p.setShader(null);p.setColor(g.pick(0xffffb474,0xffffdfad));c.drawCircle(269,69,19,p);
-            Path path=new Path();
-            for(int i=0;i<3;i++){
-                path.reset();path.moveTo(0,144);path.lineTo(0,109+i*8);
-                if(i==0){path.cubicTo(88,92,168,127,216,92);path.cubicTo(258,62,277,101,317,75);path.quadTo(339,62,360,65);}
-                if(i==1){path.cubicTo(123,91,163,136,254,101);path.cubicTo(294,85,302,109,360,79);}
-                if(i==2){path.cubicTo(75,124,110,98,193,129);path.cubicTo(256,145,323,95,360,104);}
-                path.lineTo(360,144);path.close();
-                p.setColor(i==0?g.pick(0xffc0dcd2,0xff446465):i==1?g.pick(0xff83b6ac,0xff28494d):g.pick(0xff437f79,0xff142e32));
-                c.drawPath(path,p);
-            }
-            for(int x:new int[]{281,290,307,315,321,331,342,348,355}){
-                int bottom=127-(x-280)/4,h=10+(x*23)%29;
-                for(int j=0;j<3;j++){path.reset();path.moveTo(x,bottom-h+j*h/5);path.lineTo(x-h*.21f,bottom-h*.4f+j*h/5);path.lineTo(x+h*.21f,bottom-h*.4f+j*h/5);path.close();c.drawPath(path,p);}
-                c.drawRect(x-1,bottom-2,x+1,bottom+8,p);
-            }
-            p.setColor(g.pick(0xff416761,0xffd6e5e2));p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1.25f);
-            for(int j=0;j<3;j++){
-                int x=189+j*16,y=j==1?46:54+j;
-                path.reset();path.moveTo(x,y);path.quadTo(x+4,y,x+6,y+4);path.quadTo(x+8,y,x+13,y);c.drawPath(path,p);
-            }
-            c.restore();
-        }
-    }
     private TextView icon(String n,String label,Runnable fn){
         TextView t=action("",false,fn);t.setContentDescription(label);
         t.setCompoundDrawablesWithIntrinsicBounds(new Mark(n,ink,21),null,null,null);
@@ -208,7 +206,7 @@ public class LifeActivity extends Activity {
     }
     private void setDay(LocalDate d){day=d;offset=0;draw();}
     private void week(){
-        LinearLayout week=add(items,box(true),-1,0,0);pad(week,12,10);
+        LinearLayout week=add(items,box(true),-1,0,0);pad(week,8,2);
         LocalDate monday=day.minusDays(day.getDayOfWeek().getValue()-1);
         Set<String> active=new HashSet<>();
         try(Cursor c=store.read("week",monday.toString(),monday.plusDays(6).toString())){
@@ -217,15 +215,14 @@ public class LifeActivity extends Activity {
         for(int i=0;i<7;i++){
             LocalDate d=monday.plusDays(i);boolean on=d.equals(day);
             LinearLayout col=add(week,box(false),0,1,0);col.setGravity(Gravity.CENTER);pad(col,0,6);
-            col.setOnClickListener(v->setDay(d));col.setTag("day"+i);
+            col.setOnClickListener(v->setDay(d));col.setTag("day"+i);col.setSelected(on);
             col.setContentDescription(d.toString()+(active.contains(d.toString())?" 有记录":""));
-            col.setBackground(g.touch(on?accent:0,16));
+            col.setBackground(g.touch(on?hue(6):0,22));
             add(col,text("一二三四五六日".substring(i,i+1),12,on?paper:muted,false),-2,0,0);
             add(col,text(""+d.getDayOfMonth(),17,on?paper:d.equals(LocalDate.now())?accent:ink,true),-2,0,3);
             View point=add(col,new View(this),g.dp(4),0,3);point.getLayoutParams().height=g.dp(4);
             if(active.contains(d.toString()))point.setBackground(g.fill(on?paper:accent,4,0));
         }
-        separator(items);
     }
     private void journal(boolean chat){
         Bundle args=new Bundle();
@@ -238,68 +235,63 @@ public class LifeActivity extends Activity {
         items=box(false);scroll.addView(items);
         boolean today=tab==0 && query.isEmpty();
         String[] p=parent.isEmpty()?null:store.one(parent);
-        LinearLayout hero=add(items,box(false),-1,0,0);pad(hero,8,4);
-        if(today){hero.setBackground(new Hills());hero.setMinimumHeight(g.dp(154));hero.setGravity(Gravity.TOP);}
-        LinearLayout hdr=add(hero,box(true),-1,0,0);
+        LinearLayout hdr=add(items,box(true),-1,0,0);pad(hdr,10,5);
         if(!today)add(hdr,icon("back","返回",this::goBack),-2,0,0);
-        add(hdr,action("设备",false,()->startActivity(new Intent(this,MainActivity.class)
-            .putExtra("fromToday",true))),-2,0,0).setContentDescription("设备、互联与设置");
-        add(hdr,new View(this),0,1,0);
-        syncBadge=add(hdr,action("",false,this::syncOptions),-2,0,0);syncBadge.setTextSize(12);pad(syncBadge,5,1);
-        syncBadge.setMaxWidth(g.dp(74));syncBadge.setMaxLines(1);syncBadge.setEllipsize(TextUtils.TruncateAt.END);
-        syncBadge.setTag("sync");badge();
-        add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
-        syncBadge.setContentDescription("同步、回收站与备份");
-        TextView journal=add(hdr,action("手帐",false,()->journal(false)),-2,0,0);
-        journal.setContentDescription("小铃手帐、日历、习惯和复盘");
-        journal.setTextColor(accent);journal.setTextSize(13);pad(journal,9,2);journal.setBackground(g.touch(wash,14));
+        String heading=today?(day.equals(LocalDate.now())?"今天":day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA))):
+            !query.isEmpty()?"搜索结果":p==null?TABS[tab]:p[2];
+        TextView title=add(hdr,text(heading,today?32:26,ink,true),0,1,0);
+        pad(title,8,0);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
         if(today){
-            TextView date=add(hero,text(day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA)),30,ink,true),-2,0,2);
-            date.setPadding(g.dp(14),0,g.dp(8),0);date.setMinHeight(g.dp(45));date.setGravity(Gravity.CENTER_VERTICAL);
-            date.setCompoundDrawablesWithIntrinsicBounds(null,null,new Mark("next",ink,18),null);date.setCompoundDrawablePadding(g.dp(7));
-            date.setOnClickListener(v->pick(day,s->setDay(LocalDate.parse(s))));
-            TextView hint=add(hero,text(day.format(DateTimeFormatter.ofPattern("yyyy 年   ·   EEEE",Locale.CHINA)),13,ink,false),-2,0,0);
-            hint.setPadding(g.dp(16),0,0,g.dp(36));week();
-            String clock=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm",Locale.ROOT));
-            String[] event=day.isBefore(LocalDate.now())?null:store.record("homeNext",day.toString(),
-                day.isEqual(LocalDate.now())?clock:"00:00");
-            if(event!=null){
-                boolean active=day.equals(LocalDate.now()) && event[2].compareTo(clock)<=0;
-                LinearLayout focus=add(items,box(true),-1,0,3);
-                pad(focus,18,4);focus.setMinimumHeight(g.dp(52));
-                add(focus,text((active?"进行中  ":"下一项  ")+event[2],14,accent,true),-2,0,0);
-                TextView title=add(focus,text(event[1],15,ink,true),0,1,0);pad(title,12,0);title.setMaxLines(2);
-                Runnable open=()->{String[] data=store.one(event[0]);if(data!=null)edit(data,true);};
-                focus.setOnClickListener(v->open.run());
-                add(focus,icon("next","查看日程",open),-2,0,0);
-                separator(items);
-            }
-        }else{
-            TextView h=add(hero,text(!query.isEmpty()?"搜索结果":p==null?TABS[tab]:p[2],25,ink,true),-1,0,0);pad(h,13,8);h.setMaxLines(2);
-            if(query.isEmpty() && tab!=5){
-                LinearLayout group=add(hero,box(true),-1,0,4);pad(group,9,2);
-                for(int ix:tab<=3?new int[]{2,3,1}:new int[]{4,6,5}){
-                    TextView t=add(group,action(TABS[ix],false,()->select(ix)),-2,0,0);
-                    t.setTextColor(ix==tab?accent:muted);t.setBackground(g.touch(ix==tab?wash:0,12));t.setTag("filter"+ix);
-                }
-            }
+            int level=getSystemService(BatteryManager.class).getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY);
+            TextView device=add(hdr,action(level>=0&&level<=100?level+"%":"设备",false,this::devices),-2,0,0);
+            device.setTextSize(13);device.setTextColor(muted);pad(device,6,0);
+            device.setCompoundDrawablesWithIntrinsicBounds(new Mark("battery",muted,20),null,null,null);
+            device.setCompoundDrawablePadding(g.dp(5));device.setContentDescription("设备与设置，"+device.getText());
         }
-        LinearLayout section=add(items,box(true),-1,0,7);pad(section,16,1);
+        add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
+        add(hdr,icon("more","手帐、同步与设置",this::more),-2,0,0);
+        if(timer.active())focusStrip();
         if(today){
-            add(section,text(day.equals(LocalDate.now())?"今天":"当日记录",18,ink,true),0,1,0);
-            if(day.equals(LocalDate.now()))add(section,action("新建待办",false,()->create(3)),-2,0,0);
-            if(!day.equals(LocalDate.now()))add(section,action("回今天",false,()->select(0)),-2,0,0);
-            add(section,icon("back","上周",()->setDay(day.minusWeeks(1))),-2,0,0);
-            add(section,icon("next","下周",()->setDay(day.plusWeeks(1))),-2,0,0);
+            LinearLayout picker=add(items,box(true),-1,0,0);pad(picker,9,0);
+            TextView date=add(picker,action(day.format(DateTimeFormatter.ofPattern("yyyy年 M月",Locale.CHINA)),false,
+                ()->pick(day,s->setDay(LocalDate.parse(s)))),-2,0,0);
+            date.setTextColor(hue(6));date.setTextSize(17);
+            add(picker,new View(this),0,1,0);
+            if(!day.equals(LocalDate.now()))add(picker,action("今天",false,()->select(0)),-2,0,0);
+            add(picker,icon("back","上周",()->setDay(day.minusWeeks(1))),-2,0,0);
+            add(picker,icon("next","下周",()->setDay(day.plusWeeks(1))),-2,0,0);
+            week();
+            if(offset==0)focusCard();
+            LinearLayout section=add(items,box(true),-1,0,8);pad(section,18,0);
+            String[] totals=store.record("homeTotals",day.toString(),LocalDate.now().toString());
+            add(section,text("安排与记录",18,ink,true),0,1,0);
+            if(!totals[0].equals("0"))add(section,text("待办 "+totals[1]+"/"+totals[0],13,muted,false),-2,0,0);
+            add(section,icon("plus","新建待办",()->create(3)),-2,0,0);
         }else if(!query.isEmpty()){
-            add(section,text(query,15,muted,false),0,1,0).setMaxLines(1);add(section,action("清除",false,this::goBack),-2,0,0);
-        }else if(tab==5){
-            add(section,text(p==null?"目标":p[1].equals("4")?"里程碑":"关联待办",16,muted,true),0,1,0);
+            LinearLayout section=add(items,box(true),-1,0,0);pad(section,16,0);
+            add(section,text(query,15,muted,false),0,1,0).setMaxLines(1);
+            add(section,action("清除",false,this::goBack),-2,0,0);
+        }else{
+            LinearLayout group=add(items,box(true),-1,0,0);pad(group,16,6);
+            group.setBackground(g.fill(paper,0,0));
+            for(int ix:tab<=3?new int[]{1,2,3}:new int[]{4,6,5}){
+                TextView t=add(group,action(ix==5?"目标":TABS[ix],false,()->select(ix)),0,1,0);
+                pad(t,2,2);t.setSelected(ix==tab);t.setTextColor(ix==tab?accent:muted);
+                t.setBackground(g.touch(ix==tab?surface:0,12));t.setTag("filter"+ix);
+            }
+            LinearLayout section=add(items,box(true),-1,0,2);pad(section,16,0);
             if(p!=null)add(section,action("上一级",false,this::goBack),-2,0,0);
+            if(tab==4||tab<=3)add(section,action(filterName(),false,this::pickFilter),-2,0,0);
+            add(section,new View(this),0,1,0);
+            int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
+            if(tab==1)add(section,action("批量排期",false,this::scheduleInbox),-2,0,0);
+            add(section,icon("plus","新建"+LifeStore.TYPES[k],()->create(k)),-2,0,0);
         }
         int count=0;
         String pos=""+offset;
         try(Cursor c=!query.isEmpty()?store.read("search",query,pos):tab==0?store.read("today",day.toString(),LocalDate.now().toString(),pos):
+            tab==4?store.read("androidTasks",taskFilter,LocalDate.now().toString(),pos):
+            tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
             tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
             while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
         }
@@ -312,31 +304,278 @@ public class LifeActivity extends Activity {
         }
         if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
         if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
-        separator(root);
-        LinearLayout nav=add(root,box(true),-1,0,5);pad(nav,6,1);
-        for(int ix:new int[]{0,2,-1,4,-2}){
-            if(ix==-2){
-                TextView chat=add(nav,action("陪伴",false,()->journal(true)),0,1,0);
-                chat.setTextSize(12);chat.setTextColor(muted);pad(chat,0,5);chat.setTag("companion");
-                chat.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("chat",muted,21),null,null);
-                chat.setCompoundDrawablePadding(g.dp(3));chat.setContentDescription("继续陪伴聊天");
-                continue;
-            }
+        if(lastCapture!=null){
+            LinearLayout undo=add(root,box(true),-1,0,0);pad(undo,16,0);undo.setBackground(g.fill(wash,0,0));
+            add(undo,text("已存入"+(lastCapture.get(0)[1].equals("3")?"待办":"收件箱")+" · "+lastCapture.size()+" 条",14,ink,true),0,1,0);
+            add(undo,action("撤销",false,this::undoQuick),-2,0,0);
+            add(undo,action("关闭",false,()->{lastCapture=null;root.removeView(undo);}),-2,0,0);
+        }
+        LinearLayout dock=add(root,box(false),-1,0,0);pad(dock,12,5);
+        LinearLayout nav=add(dock,box(true),-1,0,0);pad(nav,5,4);
+        nav.setBackground(g.fill(surface,33,rule));nav.setElevation(g.dp(3));
+        for(int ix:new int[]{0,1,-1,4,-2}){
             if(ix==-1){
-                int kind=p==null?KINDS[tab]:p[1].equals("4")?5:3;
-                TextView plus=add(nav,icon("plus","新建"+LifeStore.TYPES[kind],()->create(kind)),g.dp(50),0,0);
-                plus.setMinHeight(g.dp(50));plus.setTag("create");plus.setBackground(g.touch(accent,20));
+                TextView plus=add(nav,icon("plus","快记，长按选择类型",this::quickCapture),g.dp(52),0,0);
+                plus.setMinHeight(g.dp(52));plus.setTag("create");plus.setBackground(g.touch(accent,26));
                 plus.setCompoundDrawablesWithIntrinsicBounds(new Mark("plus",paper,26),null,null,null);
                 plus.setOnLongClickListener(v->{chooseKind();return true;});
                 continue;
             }
-            boolean on=ix==tab||ix==2&&(tab==1||tab==3)||ix==4&&(tab==6||tab==5);
-            String n=ix==0?"day":ix==2?"book":ix==4?"task":"plan";
-            TextView t=add(nav,action(ix==2?"记录":ix==4?"计划":TABS[ix],false,()->select(ix)),0,1,0);
-            t.setTag("nav"+ix);t.setTextSize(12);t.setTextColor(on?accent:muted);pad(t,0,5);
-            t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark(n,on?accent:muted,21),null,null);
-            t.setCompoundDrawablePadding(g.dp(3));
+            boolean on=ix==0?tab==0:ix==1?tab>=1&&tab<=3:ix==4&&tab>=4;
+            String label=ix==0?"今天":ix==1?"记录":ix==4?"计划":"陪伴";
+            String symbol=ix==0?"day":ix==1?"book":ix==4?"task":"chat";
+            LinearLayout cell=add(nav,box(false),0,1,0);cell.setGravity(Gravity.CENTER);
+            cell.setMinimumHeight(g.dp(56));cell.setSelected(on);cell.setTag(ix==-2?"companion":"nav"+ix);
+            cell.setContentDescription(ix==-2?"继续陪伴聊天":label);
+            cell.setBackground(g.touch(0,16));
+            cell.setOnClickListener(v->{if(ix==-2)journal(true);else select(ix==1?recordsPage:ix==4?plansPage:0);});
+            ImageView mark=add(cell,new ImageView(this),g.dp(50),0,0);mark.getLayoutParams().height=g.dp(28);
+            mark.setImageDrawable(new Mark(symbol,on?accent:muted,21));
+            mark.setScaleType(ImageView.ScaleType.CENTER);
+            if(on)mark.setBackground(g.fill(wash,14,0));
+            add(cell,text(label,12,on?accent:muted,on),-2,0,2);
         }
+    }
+    private void devices(){
+        startActivity(new Intent(this,MainActivity.class).putExtra("fromToday",true));
+    }
+    private void more(){
+        LinearLayout options=box(false);pad(options,16,12);
+        AlertDialog menu=new AlertDialog.Builder(this).setTitle("更多").setView(options).create();
+        menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        add(options,action("手帐 · 日历、习惯与复盘",false,()->{menu.dismiss();journal(false);}),-1,0,0);
+        add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
+        add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
+        syncBadge=add(options,text("",13,muted,false),-1,0,0);syncBadge.setGravity(Gravity.CENTER);badge();
+        menu.setOnDismissListener(d->syncBadge=null);menu.show();
+    }
+    private void focusCard(){
+        LocalDate now=LocalDate.now();
+        String clock=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm",Locale.ROOT));
+        String[] event=day.isBefore(now)?null:store.record("homeNext",day.toString(),day.equals(now)?clock:"00:00");
+        String[] task=event==null?store.record("homeTask",day.toString(),now.toString()):null;
+        String hint,title,info;
+        if(event!=null){
+            hint=day.equals(now)&&event[2].compareTo(clock)<=0?"进行中":"下一项日程";
+            title=event[1];info=event[2]+" – "+event[3];
+        }else if(task!=null){
+            String due=metadata(task[0])[2];
+            hint="待办";title=task[1];info=!due.isEmpty()?(due.compareTo(now.toString())<0?"逾期 · ":"截止 ")+due:
+                task[2].isEmpty()?"未排期":task[2].compareTo(now.toString())<0?"逾期 · "+task[2]:
+                task[3].isEmpty()?"查看详情":task[3];
+        }else{hint="陪伴";title="想聊点什么？";info="继续上次的对话";}
+        LinearLayout margin=add(items,box(false),-1,0,13);pad(margin,16,0);
+        LinearLayout panel=add(margin,box(true),-1,0,0);panel.setBackground(g.touch(surface,21));pad(panel,16,16);
+        int color=event!=null?hue(6):accent;
+        View stroke=add(panel,new View(this),g.dp(5),0,0);
+        stroke.getLayoutParams().height=g.dp(58);stroke.setBackground(g.fill(color,3,0));
+        LinearLayout content=add(panel,box(false),0,1,0);pad(content,13,0);
+        add(content,text(hint,13,color,true),-1,0,0);
+        TextView name=add(content,text(title,21,ink,true),-1,0,3);
+        name.setMaxLines(2);name.setEllipsize(TextUtils.TruncateAt.END);
+        add(content,text(info,14,muted,false),-1,0,3);
+        ImageView arrow=add(panel,new ImageView(this),g.dp(20),0,0);arrow.setImageDrawable(new Mark("next",muted,18));
+        panel.setOnClickListener(v->{
+            if(event==null&&task==null){journal(true);return;}
+            String[] row=store.one(event!=null?event[0]:task[0]);
+            if(row!=null)edit(row,true);else draw();
+        });
+    }
+    private static final String[] TASK_KEYS={"all","today","upcoming","unscheduled","late","done"};
+    private static final String[] TASK_NAMES={"全部待办","今天","即将到来","未排期","已逾期","已完成"};
+    private static final String[] NOTE_KEYS={"all","pinned","mood"};
+    private static final String[] NOTE_NAMES={"全部记录","已置顶","有心情"};
+    private String filterName(){
+        int i=Arrays.asList(tab==4?TASK_KEYS:NOTE_KEYS).indexOf(tab==4?taskFilter:noteFilter);
+        return (tab==4?TASK_NAMES:NOTE_NAMES)[Math.max(0,i)]+"  ⌄";
+    }
+    private void pickFilter(){
+        boolean tasks=tab==4;
+        show(new AlertDialog.Builder(this).setTitle("选择列表").setItems(tasks?TASK_NAMES:NOTE_NAMES,(d,i)->{
+            if(tasks)taskFilter=TASK_KEYS[i];else noteFilter=NOTE_KEYS[i];
+            offset=pages[tab]=positions[tab]=0;draw();
+        }));
+    }
+    private void scheduleInbox(){
+        List<String[]> rows=new ArrayList<>();
+        List<String> labels=new ArrayList<>();
+        try(Cursor c=store.read("androidNotes","0",noteFilter,""+offset)){
+            while(rows.size()<40&&c.moveToNext()){
+                String[] row=store.one(c.getString(0));
+                if(row==null||!"0".equals(row[1]))continue;
+                rows.add(row);labels.add(row[2]+"\n"+row[4]);
+            }
+        }
+        if(rows.isEmpty()){note("当前页没有可排期的记录");return;}
+        boolean[] checked=new boolean[rows.size()];
+        AlertDialog sheet=show(new AlertDialog.Builder(this).setTitle("转为待办 · 当前页")
+            .setMultiChoiceItems(labels.toArray(new String[0]),checked,(d,i,on)->checked[i]=on)
+            .setNegativeButton("取消",null).setPositiveButton("选日期",null));
+        sheet.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+            List<String[]> chosen=new ArrayList<>();
+            for(int i=0;i<checked.length;i++)if(checked[i])chosen.add(rows.get(i));
+            if(chosen.isEmpty()){note("请选择要排期的记录");return;}
+            pick(LocalDate.now(),date->{
+                List<String[]> changes=new ArrayList<>();
+                for(String[] old:chosen){
+                    String[] next=old.clone();next[1]="3";next[4]=date;
+                    if(!old[9].isEmpty()){
+                        long days=java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(old[4]),LocalDate.parse(date));
+                        next[9]=LocalDate.parse(old[9].substring(0,10)).plusDays(days)+old[9].substring(10);
+                    }
+                    changes.add(next);
+                }
+                show(new AlertDialog.Builder(this).setTitle("安排在 "+date+"？")
+                    .setMessage("把 "+changes.size()+" 条收件箱记录转为待办，保留原有文字，已有提醒一起移动。")
+                    .setNegativeButton("返回",null).setPositiveButton("确认排期",(d,i)->{
+                        try{store.atomic(()->{
+                            for(int j=0;j<changes.size();j++){
+                                String[] next=changes.get(j);
+                                if(!Arrays.equals(store.one(next[0]),chosen.get(j)))throw new IllegalStateException();
+                                store.save(next);
+                            }
+                        });}catch(RuntimeException e){sheet.dismiss();draw();note("未排期，请核对记录和提醒后重试");return;}
+                        sheet.dismiss();
+                        if(lastCapture!=null)for(String[] old:lastCapture)
+                            if(changes.stream().anyMatch(row->row[0].equals(old[0]))){lastCapture=null;break;}
+                        tab=0;parent=query="";day=LocalDate.parse(date);refresh();
+                        note("已安排 "+changes.size()+" 项待办");
+                    }));
+            });
+        });
+    }
+    private void completeFocus(String id){
+        try{store.atomic(()->{
+            String[] row=store.one(id);
+            if(row==null||!"3".equals(row[1]))throw new IllegalStateException();
+            if("0".equals(row[8]))store.change("toggle",id);
+        });}catch(RuntimeException e){note("待办已变更，请重新打开");draw();return;}
+        refresh();note("已完成待办");
+    }
+    private void focusStrip(){
+        String[] task=store.one(timer.task());
+        LinearLayout strip=add(items,box(true),-1,0,0);pad(strip,16,4);
+        strip.setBackground(g.touch(wash,16));
+        TextView name=add(strip,text(task==null?"专注":task[2],15,accent,true),0,1,0);
+        name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);
+        Runnable open=()->timer.show(store,this::draw,this::openFocusedTask);
+        TextView countdown=add(strip,action(timer.label(),false,open),-2,0,0);
+        strip.setOnClickListener(v->open.run());
+        countdown.post(new Runnable(){
+            public void run(){
+                if(!visible||!countdown.isAttachedToWindow()||!timer.active())return;
+                countdown.setText(timer.label());
+                if(timer.running())countdown.postDelayed(this,1000);
+            }
+        });
+    }
+    private void openFocusedTask(String id){
+        String[] row=store.one(id);
+        if(row!=null&&row[1].equals("3"))edit(row,true);
+        else note("这项待办已移除");
+    }
+    private void taskMenu(String id){
+        String[] row=store.one(id);
+        if(row==null||!"3".equals(row[1])){draw();return;}
+        show(new AlertDialog.Builder(this).setTitle(row[2]).setItems(
+          new String[]{"开始专注","移到今天","移到明天","选择日期","编辑待办"},(d,i)->{
+            if(i==0){timer.choose(id,store,this::draw,this::openFocusedTask);return;}
+            if(i==4){edit(row,true);return;}
+            if(i==3)pick(row[4].isEmpty()?LocalDate.now():LocalDate.parse(row[4]),date->reschedule(row,date));
+            else reschedule(row,LocalDate.now().plusDays(i-1).toString());
+        }));
+    }
+    private void reschedule(String[] old,String date){
+        if(date.equals(old[4]))return;
+        String[] next=old.clone();next[4]=date;
+        if(!old[4].isEmpty()&&!old[9].isEmpty()){
+            long days=java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(old[4]),LocalDate.parse(date));
+            next[9]=LocalDate.parse(old[9].substring(0,10)).plusDays(days)+old[9].substring(10);
+        }
+        Runnable apply=()->{
+            try{store.atomic(()->{
+                if(!Arrays.equals(store.one(old[0]),old))throw new IllegalStateException();
+                store.save(next);
+            });}catch(RuntimeException e){note("待办已有变化，请重新打开");draw();return;}
+            refresh();note("已改到 "+date);
+        };
+        if(next[9].isEmpty())apply.run();
+        else show(new AlertDialog.Builder(this).setTitle("一起移动提醒？")
+            .setMessage("新提醒时间 "+next[9]+"，截止日保持不变。")
+            .setNegativeButton("取消",null).setNeutralButton("保留原提醒",(d,i)->{next[9]=old[9];apply.run();})
+            .setPositiveButton("一起移动",(d,i)->apply.run()));
+    }
+    private void quickCapture(){
+        if(editor!=null&&editor.isShowing())return;
+        Dialog sheet=new Dialog(this,g.dark?android.R.style.Theme_Material_Dialog_NoActionBar:
+            android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        editor=sheet;
+        Window w=sheet.getWindow();w.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        w.setGravity(Gravity.BOTTOM);w.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE|WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_VISIBLE);
+        ScrollView scroll=new ScrollView(this);scroll.setBackground(g.fill(paper,23,0));
+        LinearLayout form=box(false);pad(form,20,16);scroll.addView(form);
+        LinearLayout header=add(form,box(true),-1,0,0);
+        add(header,text("快记",21,ink,true),0,1,0);
+        add(header,action("收起",false,sheet::dismiss),-2,0,0);
+        EditText input=field(form,"写下想法，或每行一件事",quickDraft,8192,true);
+        input.setSelection(input.length());input.setGravity(Gravity.TOP);input.setTextColor(ink);
+        input.setHintTextColor(muted);input.setTextSize(17);input.setMinLines(2);input.setMaxLines(5);
+        input.setBackground(g.fill(wash,14,0));pad(input,14,12);
+        LinearLayout targets=add(form,box(true),-1,0,8);
+        TextView inbox=add(targets,action("收件箱",false,()->{}),0,1,0);
+        TextView task=add(targets,action("今日待办",false,()->{}),0,1,0);
+        Runnable tint=()->{
+            inbox.setSelected(!quickTask);task.setSelected(quickTask);
+            inbox.setBackground(g.touch(quickTask?0:wash,14));task.setBackground(g.touch(quickTask?wash:0,14));
+            inbox.setTextColor(quickTask?muted:accent);task.setTextColor(quickTask?accent:muted);
+        };
+        inbox.setOnClickListener(v->{quickTask=false;tint.run();});
+        task.setOnClickListener(v->{quickTask=true;tint.run();});tint.run();
+        add(form,text("多行可逐条勾选，段落间有空行时合为一条。",13,muted,false),-1,0,8);
+        add(form,action("保存快记",true,()->{
+            List<String> lines=QuickCapture.lines(input.getText().toString());
+            if(lines.isEmpty()){input.setError("请先写下内容");return;}
+            if(lines.size()>50){input.setError("每次最多 50 条");return;}
+            boolean[] keep=new boolean[lines.size()];Arrays.fill(keep,true);
+            Runnable save=()->{
+                List<String[]> rows=new ArrayList<>();List<String> left=new ArrayList<>();
+                for(int i=0;i<lines.size();i++){
+                    String content=lines.get(i);
+                    if(!keep[i]){left.add(content);continue;}
+                    String[] row=LifeStore.fresh(quickTask?3:0,LocalDate.now().toString(),"");
+                    row[2]=QuickCapture.title(content);
+                    if(!content.equals(row[2]))row[3]=content;
+                    rows.add(row);
+                }
+                if(rows.isEmpty()){note("请至少选中一条");return;}
+                try{store.atomic(()->{for(String[] r:rows)store.save(r);});}
+                catch(RuntimeException ex){note("未保存，请检查存储空间后重试");return;}
+                lastCapture=rows;input.setText(String.join("\n",left));sheet.dismiss();
+                quickTask=false;tab=0;parent=query="";day=LocalDate.now();refresh();
+                if(!left.isEmpty())note("未选内容留在快记中");
+            };
+            if(lines.size()==1)save.run();
+            else show(new AlertDialog.Builder(this).setTitle("选择要保存的内容")
+                .setMultiChoiceItems(lines.toArray(new String[0]),keep,(d,i,on)->keep[i]=on)
+                .setNegativeButton("返回编辑",null).setPositiveButton("确认保存",(d,i)->save.run()));
+        }),-1,0,12);
+        add(form,action("其他类型",false,()->{sheet.dismiss();chooseKind();}),-1,0,2);
+        sheet.setOnDismissListener(d->{quickDraft=input.getText().toString();if(again&&!isDestroyed())queue(750);});
+        sheet.setContentView(scroll);sheet.show();w.setLayout(Math.min(g.dp(620),getResources().getDisplayMetrics().widthPixels),-2);
+        input.requestFocus();
+    }
+    private void undoQuick(){
+        List<String[]> rows=lastCapture;
+        if(rows==null)return;
+        try{
+            store.atomic(()->{
+                for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
+                    store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                for(String[] row:rows)store.execute("delete",row[0]);
+            });
+        }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
+        lastCapture=null;refresh();note("已撤销本次快记");
     }
     private void chooseKind(){
         show(new AlertDialog.Builder(this).setTitle("新建").setItems(LifeStore.TYPES,(d,k)->create(k)));
@@ -348,27 +587,33 @@ public class LifeActivity extends Activity {
     private void card(String[] r){
         int k=Integer.parseInt(r[1]);boolean task=k==3,done=r[8].equals("1"),tree=k==4||k==5;
         boolean late=task && !done && !r[4].isEmpty() && r[4].compareTo(LocalDate.now().toString())<0;
-        LinearLayout line=add(items,box(true),-1,0,0);line.setGravity(Gravity.TOP);pad(line,10,8);
-        Runnable open=()->edit(store.one(r[0]),true);
-        line.setBackground(g.touch(0,14));line.setOnClickListener(v->open.run());
+        String[] extra=task||k<3?store.record("androidDetail",r[0]):null;
+        if(extra!=null&&!extra[2].isEmpty())late=task&&!done&&extra[2].compareTo(LocalDate.now().toString())<0;
+        LinearLayout line=add(items,box(true),-1,0,0);line.setGravity(Gravity.CENTER_VERTICAL);pad(line,12,8);
+        Runnable open=()->{String[] current=store.one(r[0]);if(current!=null)edit(current,true);else draw();};
+        line.setBackground(g.touch(surface,0));line.setOnClickListener(v->open.run());
         TextView mark=add(line,icon("",task?(done?"撤销完成":"完成待办"):"打开"+LifeStore.TYPES[k],
             task?()->{store.change("toggle",r[0]);refresh();}:open),-2,0,0);
         String symbol=task?(done?"done":"todo"):new String[]{"edit","book","note","task","plan","plan","clock"}[k];
         mark.setCompoundDrawablesWithIntrinsicBounds(new Mark(symbol,hue(k),20),null,null,null);
         if(!task)mark.setBackground(g.touch((hue(k)&0xffffff)|0x19000000,16));
         LinearLayout body=add(line,box(false),0,1,0);body.setPadding(g.dp(12),0,g.dp(9),g.dp(6));
-        LinearLayout top=add(body,box(true),-1,0,2);
-        add(top,text(LifeStore.TYPES[k]+(done?"  ·  已完成":late?"  ·  逾期":""),13,late?g.warning:hue(k),true),0,1,0);
+        TextView title=add(body,text(r[2],17,done?muted:ink,!task),-1,0,4);
+        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
+        if(done)title.setPaintFlags(title.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
         String when=tab==0 && query.isEmpty() && !late?"":r[4]+" ";
         when+=r[5]+(r[6].isEmpty()?"":" – "+r[6]);
         if(tree)when=r[11]+" / "+r[10]+" 已完成";
-        if(!when.trim().isEmpty())add(top,text(when.trim(),12,muted,false),-2,0,0);
-        TextView title=add(body,text(r[2],17,done?muted:ink,true),-1,0,4);
-        title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
-        if(done)title.setPaintFlags(title.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
+        String meta=(tab==0||!query.isEmpty()?LifeStore.TYPES[k]+"  ":"")+when.trim();
+        if(late)meta+="  逾期";
+        if(extra!=null&&task&&!extra[2].isEmpty())meta+="  截止 "+extra[2];
+        if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
+        if(!meta.trim().isEmpty())add(body,text(meta.trim(),13,late?g.warning:muted,false),-1,0,2);
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
         if(tree)add(line,icon("next","展开",()->{parent=r[0];query="";tab=5;offset=0;draw();}),-2,0,0);
+        if(task&&!done)add(line,icon("more","专注和改期",()->taskMenu(r[0])),-2,0,0);
+        if(k<3)add(line,icon("more","整理记录",()->noteActions(r[0])),-2,0,0);
         View div=new View(this);div.setBackgroundColor(rule);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.65f)));
         params.leftMargin=g.dp(66);params.rightMargin=g.dp(18);items.addView(div,params);
     }
@@ -382,14 +627,48 @@ public class LifeActivity extends Activity {
         TimePickerDialog dialog=new TimePickerDialog(this,(d,h,m)->assign.accept(String.format(Locale.ROOT,"%02d:%02d",h,m)),t.getHour(),t.getMinute(),true);
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
+    private String[] metadata(String id){
+        String[] detail=store.record("androidDetail",id);
+        return detail==null?new String[]{"","0","","0",""}:detail;
+    }
+    private void writeMetadata(String id,String[] info){
+        store.execute("androidDetailSave",id,info[0],info[1],info[2],info[3],info[4]);
+    }
+    private void noteActions(String id){
+        String[] row=store.one(id);
+        if(row==null)return;
+        String[] info=metadata(id);
+        show(new AlertDialog.Builder(this).setTitle(row[2]).setItems(
+            new String[]{info[3].equals("1")?"取消置顶":"置顶","标记心情","从原文创建待办"},(d,i)->{
+                if(i==0){info[3]=info[3].equals("1")?"0":"1";writeMetadata(id,info);draw();}
+                else if(i==1){
+                    String[] moods={"开心","平静","疲惫","焦虑","难过","清除心情"};
+                    show(new AlertDialog.Builder(this).setTitle("此刻的心情").setItems(moods,(m,n)->{
+                        info[4]=n==5?"":moods[n];writeMetadata(id,info);draw();
+                    }));
+                }else fromNote(row,row[3],0,false);
+            }));
+    }
+    private void fromNote(String[] source,String content,int pos,boolean selection){
+        String[] task=LifeStore.fresh(3,LocalDate.now().toString(),"");
+        task[2]=selection?QuickCapture.title(content.trim().replace('\n',' ')):source[2];
+        task[3]=content;
+        edit(task,false,source[0],pos);
+    }
     private void edit(String[] r,boolean exists){
+        edit(r,exists,"",0);
+    }
+    private void edit(String[] r,boolean exists,String source,int sourcePosition){
+        if(r==null){note("原记录已不存在");return;}
+        String[] info=metadata(r[0]);
+        if(!source.isEmpty()){info[0]=source;info[1]=""+sourcePosition;}
         LinearLayout page=box(false);page.setBackgroundColor(paper);pad(page,12,10);
         LinearLayout bar=add(page,box(true),-1,0,0);
         TextView close=add(bar,action("取消",false,()->{}),-2,0,0);
         Spinner kind=add(bar,new Spinner(this),0,1,0);
         kind.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,LifeStore.TYPES));
         kind.setSelection(Integer.parseInt(r[1]));
-        TextView save=add(bar,action("保存",true,()->{}),-2,0,0);save.setTag("save");
+        TextView save=add(bar,action("完成",true,()->{}),-2,0,0);save.setTag("save");save.setBackground(g.touch(accent,24));
         separator(page);
         ScrollView scroll=new ScrollView(this);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         LinearLayout form=box(false);scroll.addView(form);pad(form,10,10);
@@ -402,14 +681,18 @@ public class LifeActivity extends Activity {
         TextView expand=action("日期与提醒",false,()->{});
         form.addView(expand,1,new LinearLayout.LayoutParams(-1,-2));expand.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);pad(expand,0,0);
         form.removeView(details);form.addView(details,2);
-        details.setBackground(g.fill(wash,16,0));pad(details,10,8);
+        details.setBackground(g.fill(surface,18,0));pad(details,12,10);
+        TextView due=add(details,action("",false,()->{}),-1,0,0);
+        Runnable showDue=()->due.setText(info[2].isEmpty()?"添加截止日":"截止日   "+info[2]);
+        showDue.run();
+        due.setOnClickListener(v->show(new AlertDialog.Builder(this).setTitle("截止日 · 仅本机")
+            .setItems(new String[]{"选择截止日","清除截止日"},(dialog,i)->{
+                if(i==1){info[2]="";showDue.run();}
+                else pick(info[2].isEmpty()?LocalDate.now():LocalDate.parse(info[2]),s->{info[2]=s;showDue.run();});
+            })));
         LinearLayout row=add(details,box(true),-1,0,4);
         EditText date=field(row,"日期",r[4],10,false);
         date.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
-        add(row,action("选日期",false,()->{
-            LocalDate current=day;try{current=LocalDate.parse(date.getText());}catch(Exception ignored){}
-            pick(current,date::setText);
-        }),-2,0,0);
         LinearLayout times=add(details,box(true),-1,0,2);
         EditText start=field(times,"开始时间",r[5],5,false),end=field(times,"结束时间",r[6],5,false);
         for(EditText e:new EditText[]{start,end}){
@@ -418,6 +701,22 @@ public class LifeActivity extends Activity {
         }
         LinearLayout reminders=add(details,box(true),-1,0,2);
         EditText alarm=field(reminders,"不提醒",r[9],16,false);alarm.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
+        add(row,action("选日期",false,()->{
+            LocalDate current=day;try{current=LocalDate.parse(date.getText());}catch(Exception ignored){}
+            LocalDate before=current;
+            pick(current,s->{
+                String previous=date.getText().toString().trim(),oldAlarm=alarm.getText().toString().trim();
+                date.setText(s);
+                if(!oldAlarm.isEmpty()&&before.toString().equals(previous)&&!s.equals(previous)){
+                    try{
+                        long delta=java.time.temporal.ChronoUnit.DAYS.between(before,LocalDate.parse(s));
+                        String shifted=LocalDate.parse(oldAlarm.substring(0,10)).plusDays(delta)+oldAlarm.substring(10);
+                        show(new AlertDialog.Builder(this).setTitle("同步调整提醒？").setMessage(shifted)
+                            .setNegativeButton("保持原时间",null).setPositiveButton("一起调整",(d,i)->alarm.setText(shifted)));
+                    }catch(RuntimeException invalid){note("请核对提醒格式");}
+                }
+            });
+        }),-2,0,0);
         add(reminders,action("设提醒",false,()->{
             LocalDate current=day;try{current=LocalDate.parse(date.getText());}catch(Exception ignored){}
             pick(current,d->time(start.getText().toString(),t->alarm.setText(d+" "+t)));
@@ -437,6 +736,7 @@ public class LifeActivity extends Activity {
         kind.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> v){}
             public void onItemSelected(AdapterView<?> v,View item,int at,long id){
+                due.setVisibility(at==3?View.VISIBLE:View.GONE);
                 if(at==6){details.setVisibility(View.VISIBLE);describe.run();}
                 title.setHint(at<3?"标题（选填）":LifeStore.TYPES[at]+"名称");
                 ids.clear();link.setVisibility(at==3||at==5?View.VISIBLE:View.GONE);
@@ -449,11 +749,40 @@ public class LifeActivity extends Activity {
                 link.setSelection(Math.max(0,ids.indexOf(r[7])));
             }
         });
-        if(exists && Integer.parseInt(r[1])<3)add(form,action("保留原文，另建待办",false,()->{
-            String[] copy=LifeStore.fresh(3,LocalDate.now().toString(),"");
-            copy[2]=title.getText().toString();copy[3]=body.getText().toString();editor.dismiss();edit(copy,false);
-        }),-1,0,12);
-        TextView delete=exists?add(form,action("删除记录",false,()->{}),-1,0,6):null;
+        java.util.function.BooleanSupplier unchanged=()->
+            title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&info[2].equals(metadata(r[0])[2])&&
+               date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
+               alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
+               (ids.isEmpty() || (link.getSelectedItemPosition()>=0&&ids.get(link.getSelectedItemPosition()).equals(r[7])));
+        if(exists && Integer.parseInt(r[1])<3){
+            Runnable convert=()->{
+                if(!unchanged.getAsBoolean()){
+                    note("请先保存原文的修改");return;
+                }
+                int a=Math.min(body.getSelectionStart(),body.getSelectionEnd());
+                int b=Math.max(body.getSelectionStart(),body.getSelectionEnd());
+                boolean selected=a>=0&&b>a;
+                String content=selected?r[3].substring(a,b):r[3];
+                editor.dismiss();fromNote(r,content,selected?a:0,selected);
+            };
+            body.setCustomSelectionActionModeCallback(new ActionMode.Callback(){
+                public boolean onCreateActionMode(ActionMode mode,Menu menu){menu.add(0,9467,0,"转为待办");return true;}
+                public boolean onPrepareActionMode(ActionMode mode,Menu menu){return false;}
+                public boolean onActionItemClicked(ActionMode mode,MenuItem item){
+                    if(item.getItemId()!=9467)return false;
+                    convert.run();mode.finish();return true;
+                }
+                public void onDestroyActionMode(ActionMode mode){}
+            });
+            add(form,action("保留原文，另建待办",false,convert),-1,0,12);
+        }
+        if(exists&&r[1].equals("3")&&r[8].equals("0")){
+            add(form,action(timer.active()?"查看当前专注":"开始专注",false,()->{
+                if(!unchanged.getAsBoolean()){note("请先保存当前修改");return;}
+                editor.dismiss();timer.choose(r[0],store,this::draw,this::openFocusedTask);
+            }),-1,0,8);
+        }
+        TextView delete=exists?add(form,action("移到回收站",false,()->{}),-1,0,6):null;
         if(delete!=null)delete.setTextColor(g.warning);
         editor=new Dialog(this,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         editor.setCancelable(false);
@@ -471,11 +800,19 @@ public class LifeActivity extends Activity {
             });
         }
         editor.setContentView(page);editor.show();win.setLayout(-1,-1);
+        if(exists&&r[1].equals("3")&&!info[0].isEmpty())add(form,action("查看原文",false,()->{
+            if(!unchanged.getAsBoolean()){note("请先保存当前修改");return;}
+            String[] original=store.one(info[0]);
+            if(original==null||Integer.parseInt(original[1])>2){note("原文已移除");return;}
+            editor.dismiss();edit(original,true,"",Integer.parseInt(info[1]));
+        }),-1,0,0);
+        if(exists&&sourcePosition>0)body.post(()->{
+            int position=Math.min(sourcePosition,body.length());
+            body.requestFocus();body.setSelection(position);
+            if(body.getLayout()!=null)scroll.smoothScrollTo(0,body.getTop()+body.getLayout().getLineTop(body.getLayout().getLineForOffset(position)));
+        });
         Runnable cancel=()->{
-            if(title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&
-               date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
-               alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
-               (ids.isEmpty() || (link.getSelectedItemPosition()>=0&&ids.get(link.getSelectedItemPosition()).equals(r[7])))){
+            if(unchanged.getAsBoolean()){
                 editor.dismiss();return;
             }
             show(new AlertDialog.Builder(this).setTitle("放弃未保存的更改？").setNegativeButton("继续写",null)
@@ -492,8 +829,8 @@ public class LifeActivity extends Activity {
             EditText first=Integer.parseInt(r[1])<3?body:title;first.requestFocus();
             first.post(()->getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(first,0));
         }
-        if(exists)delete.setOnClickListener(v->show(new AlertDialog.Builder(this).setTitle("永久删除这条记录？")
-            .setNegativeButton("取消",null).setPositiveButton("删除",(d,w)->{
+        if(exists)delete.setOnClickListener(v->show(new AlertDialog.Builder(this).setTitle("将这条记录移到回收站？")
+            .setNegativeButton("取消",null).setPositiveButton("移到回收站",(d,w)->{
                 try{store.change("delete",r[0]);}catch(RuntimeException e){note("请先移走下级内容，再删除计划");return;}
                 editor.dismiss();refresh();
             })));
@@ -511,7 +848,12 @@ public class LifeActivity extends Activity {
             if(k==5 && a[7].isEmpty()){note("请先创建并选择一个目标");return;}
             if(k==6 && (a[5].isEmpty()||a[6].isEmpty())){note("日程需要日期和起止时间");return;}
             if(k<=1 && a[4].isEmpty())a[4]=LocalDate.now().toString();
-            try{store.save(a);}catch(RuntimeException e){details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后和计划层级");return;}
+            try{store.atomic(()->{
+                store.save(a);
+                if(k!=3){info[0]="";info[1]="0";info[2]="";}
+                if(k>=3){info[3]="0";info[4]="";}
+                writeMetadata(a[0],info);
+            });}catch(RuntimeException e){details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后和计划层级");return;}
             editor.dismiss();refresh();
             if(!a[9].isEmpty() && Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);

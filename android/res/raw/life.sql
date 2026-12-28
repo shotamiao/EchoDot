@@ -15,6 +15,16 @@
 /*initSummary*/CREATE VIEW IF NOT EXISTS cards AS SELECT a.id,kind,title,substr(body,1,88) AS brief,day,start,end,parent,done,alarm,(SELECT count(*) FROM entries b WHERE b.kind=3 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS total,(SELECT count(*) FROM entries b WHERE b.kind=3 AND b.done=1 AND (b.parent=a.id OR b.parent IN (SELECT id FROM entries WHERE parent=a.id AND kind=5))) AS finished,a.rowid AS seq FROM entries a
 /*week*/SELECT DISTINCT day FROM studio_cards WHERE day BETWEEN ?1 AND ?2
 /*homeNext*/SELECT id,title,start,end FROM studio_cards WHERE day=?1 AND kind=6 AND end>?2 ORDER BY start,end,seq LIMIT 1
+/*homeTask*/SELECT id,title,day,start FROM studio_cards WHERE kind=3 AND done=0 AND (day=?1 OR (?1=?2 AND day<?1)) ORDER BY day='',day,start='',start,seq DESC LIMIT 1
+/*homeTotals*/SELECT count(*),coalesce(sum(done),0) FROM studio_cards WHERE kind=3 AND (day=?1 OR (?1=?2 AND day<?1 AND done=0))
+-- Private Android presentation metadata. No note text, assistant context or device data.
+/*androidDetails*/CREATE TABLE IF NOT EXISTS android_details(id TEXT PRIMARY KEY,source TEXT NOT NULL DEFAULT '',pos INTEGER NOT NULL DEFAULT 0,due TEXT NOT NULL DEFAULT '',pinned INTEGER NOT NULL DEFAULT 0,mood TEXT NOT NULL DEFAULT '')
+/*androidDetail*/SELECT source,pos,due,pinned,mood FROM android_details WHERE id=?
+/*androidAnnotated*/SELECT 1 FROM android_details WHERE id=? AND (source<>'' OR due<>'' OR pinned<>0 OR mood<>'')
+/*studioGoals*/SELECT g.id,g.title,count(*),sum(t.done) FROM entries g JOIN entries m ON m.parent=g.id AND m.kind=5 JOIN entries t ON t.parent=m.id AND t.kind=3 WHERE g.kind=4 AND t.day BETWEEN ? AND ? GROUP BY g.id,g.title ORDER BY sum(t.done) DESC,count(*) DESC,g.title,g.id LIMIT 41 OFFSET ?
+/*androidDetailSave*/INSERT OR REPLACE INTO android_details(id,source,pos,due,pinned,mood) VALUES(?,?,?,?,?,?)
+/*androidTasks*/SELECT c.* FROM studio_cards c LEFT JOIN android_details d ON c.id=d.id WHERE c.kind=3 AND CASE ?1 WHEN 'today' THEN c.day=?2 AND c.done=0 WHEN 'upcoming' THEN c.day>?2 AND c.done=0 WHEN 'unscheduled' THEN c.day='' AND c.done=0 WHEN 'late' THEN c.done=0 AND coalesce(nullif(d.due,''),nullif(c.day,''))<?2 WHEN 'done' THEN c.done=1 ELSE 1 END ORDER BY c.done,c.day='',c.day,c.start='',c.start,c.seq DESC LIMIT 41 OFFSET ?3
+/*androidNotes*/SELECT c.* FROM studio_cards c LEFT JOIN android_details d ON c.id=d.id WHERE c.kind=?1 AND (?2='all' OR (?2='pinned' AND d.pinned=1) OR (?2='mood' AND d.mood<>'')) ORDER BY coalesce(d.pinned,0) DESC,c.seq DESC LIMIT 41 OFFSET ?3
 /*today*/SELECT * FROM studio_cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
 /*kind*/SELECT * FROM studio_cards WHERE kind=?1 ORDER BY done,CASE WHEN kind IN (3,6) THEN nullif(day,'') IS NULL ELSE 0 END,CASE WHEN kind IN (3,6) THEN day END,start,seq DESC LIMIT 41 OFFSET ?2
 /*children*/SELECT * FROM cards WHERE parent=?1 AND kind IN(3,4,5) AND (parent<>'' OR kind=4) ORDER BY done,seq LIMIT 41 OFFSET ?2

@@ -54,6 +54,22 @@ class OfflineLife(unittest.TestCase):
                 self.assertEqual(event and event[1],title)
             self.check_local(db)
 
+    def test_focus_and_daily_count(self):
+        with closing(self.open_store()) as db:
+            for i, date in enumerate(['', DAY, '2026-12-20','2026-12-27'], 3):
+                db.execute(self.sql['save'], (str(i)*32,3,'待办'+str(i),'',date,'','','',0,''))
+            def get(key,day=DAY):
+                return db.execute(self.sql[key],(day,DAY)).fetchone()
+            self.assertEqual(get('homeTask')[1],'待办5')
+            self.assertEqual(get('homeTotals'),(3,0))
+            self.assertEqual(get('homeTask','2026-12-27')[1],'待办6')
+            db.execute(self.sql['toggle'],('5'*32,))
+            self.assertEqual(get('homeTask')[1],'待办4')
+            db.execute(self.sql['toggle'],('4'*32,))
+            self.assertEqual(get('homeTotals'),(2,1))
+            self.assertEqual(get('homeTask')[1],'待办3')
+            self.check_local(db)
+
     def test_reopen_and_complete(self):
         with closing(self.open_store()) as db:
             for item in (TASK, DIARY):

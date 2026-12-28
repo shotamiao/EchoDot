@@ -1,0 +1,108 @@
+/* Scoped to the Android journal and conversation. */
+.pocket,.mobile-journal{--bg:#fff;--paper:#fff;--ink:#19191d;--accent:#0064d7;--on:white;--muted:#65656e;--line:#dedee3;--warm:#c23127;--tint:#e9f2ff;--t2:#bfdbff;--bubble:#eeeef1;--group:#f3f3f7;--blue:#0767da;--edge:#c6c6cd;--gold:#996000;font-family:system-ui,sans-serif}
+@media(prefers-color-scheme:dark){
+ .pocket,.mobile-journal{--bg:#050506;--paper:#1c1c1e;--ink:#fafafd;--accent:#71b7ff;--on:#061627;--muted:#afafb9;--line:#36363b;--warm:#ff8178;--tint:#142d47;--t2:#295179;--bubble:#27272a;--group:#101012;--blue:#0868d9;--edge:#494950;--gold:#ffcb53}
+}
+.pocket main{padding-inline:14px;overflow:hidden}
+.pocket header{min-height:72px;gap:0;border-bottom:1px solid var(--line);margin-inline:-14px;padding:4px 8px;background:var(--bg)}
+.pocket header h1{flex:1;margin:0;letter-spacing:0}
+.pocket #tools{gap:0}
+.pocket header #up,.pocket #tools button{margin:0;padding:8px;min-width:48px;min-height:48px;color:var(--accent);border-radius:24px}
+.pocket #tools button svg{display:block;width:23px;height:23px}
+.pocket #up svg{width:27px;height:27px}
+.pocket header .role-link{display:flex;gap:9px;justify-content:center;padding:2px 0;width:100%;opacity:1}
+.pocket header .role-link img,.pocket header .role-avatar{width:40px;height:40px;border-radius:50%;flex:none;font-size:14px;object-fit:cover}
+.pocket .identity{display:grid;min-width:0;line-height:1.4}
+.pocket .identity strong,.pocket .identity .status-line{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.pocket .identity strong{font-size:17px;font-weight:600}
+.pocket .identity .status-line{font-size:12px;font-weight:400;color:var(--muted)}
+.pocket .ai{gap:0}
+.pocket .conversation{padding:16px 2px;gap:10px;scroll-padding-block:16px}
+.pocket .conversation .question,.pocket .reply .prose{font-size:16px;line-height:1.55}
+.pocket .conversation .question{background:var(--blue);color:white;padding:10px 15px;max-width:83%;border-radius:21px 21px 5px 21px}
+.pocket .conversation .reply.stack{align-self:flex-start;max-width:94%;padding:0 15px 13px;gap:4px;background:var(--group);border-radius:20px;margin-top:0}
+.pocket .conversation .reply.life-card{width:min(96%,440px);background:var(--paper);border:1px solid var(--line)}
+.pocket .reply>.row{gap:8px;margin:0 -10px 0 0;min-height:40px}
+.pocket .reply>.row h2{font-size:14px;overflow-wrap:anywhere}
+.pocket .reply>.row .sub{font-size:12px;font-variant-numeric:tabular-nums}
+.pocket .reply>.row button.chip{margin-left:auto;min-width:48px;min-height:48px;padding:0;border-radius:50%}
+.pocket .reply>.row button.chip svg path{stroke-width:3.5;stroke:var(--muted)}
+.pocket .reply .prose{padding:0}
+.pocket .conversation .reply.chat-reply{position:relative;max-width:min(83%,calc(100% - 50px));padding:10px 15px;background:var(--bubble);border-radius:21px 21px 21px 5px}
+.pocket .chat-reply>.row{position:absolute;left:100%;top:-2px;margin:0}
+.pocket .chat-reply>.row h2,.pocket .chat-reply>.row .sub{position:absolute;clip-path:inset(50%);width:1px;height:1px;overflow:hidden}
+.pocket .chat-reply.starred>.row button.chip svg path{stroke:var(--gold)}
+.pocket .chat-reply.starred>.row:after{content:"★";position:absolute;right:2px;top:0;font-size:12px;color:var(--gold);pointer-events:none}
+.pocket .chat-date{text-align:center;font-size:12px;font-weight:500;margin-block:5px;white-space:pre;font-variant-numeric:tabular-nums}
+.pocket .welcome{max-width:90%;padding-block:12px}
+.pocket .welcome img,.pocket .welcome .role-avatar{width:88px;height:88px;margin:auto;border-radius:50%}
+.pocket .welcome h2{font-weight:600;margin-top:16px}
+.pocket .welcome button{margin-top:16px;border-radius:24px;padding-inline:22px}
+.pocket .chat-dock{padding:7px 0 10px;gap:6px}
+.pocket .ai .composer{display:flex;align-items:flex-end;gap:7px;padding:0;border:0;background:none;box-shadow:none}
+.pocket .chat-field{min-width:0;flex:1;display:flex;align-items:flex-end;box-shadow:inset 0 0 0 1px var(--edge);border-radius:25px}
+.pocket .chat-field:focus-within{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.pocket .ai .composer textarea{flex:1;min-width:0;min-height:48px;line-height:24px;margin:0;padding:12px 0 12px 16px;resize:none;font-size:16px;caret-color:var(--accent);background:none;border:0;box-shadow:none;outline:none}
+.pocket .composer textarea::placeholder{white-space:nowrap;text-overflow:ellipsis}
+.pocket .composer textarea::selection{background:var(--t2)}
+.pocket .composer .chat-plus,.pocket .composer .send{flex:none;width:48px;height:48px;border-radius:50%;padding:0;color:var(--ink);background:none}
+.pocket .composer button svg{width:42px;height:42px;padding:8px;border-radius:50%;background:var(--bubble)}
+.pocket .composer .send svg{width:36px;height:36px;padding:6px;background:var(--blue);color:white}
+.pocket .composer .send path{stroke-width:2.5}
+.pocket .composer button:active svg{filter:brightness(.85)}
+.pocket .mode-info{gap:4px}
+.pocket .mode-info button{padding:6px 10px;font-size:14px;border-radius:24px}
+.pocket .mode-info svg{width:16px;height:16px}
+.pocket #toast{pointer-events:none}
+.pocket #shade section,.pocket #panel-header{background:var(--group)}
+.pocket #panel-header{padding:10px 12px 10px 20px}
+.pocket #panel-title{font-size:19px}
+.pocket #panel input::placeholder,.pocket #panel textarea::placeholder{color:var(--muted);opacity:1}
+.pocket #panel .memory-item{background:var(--paper);border:0;border-radius:16px}
+.pocket #panel .memory-item button{min-width:48px;min-height:48px}
+.pocket #panel .memory-item .line{gap:8px;flex-wrap:wrap}
+.pocket .sheet-tools{display:grid;background:var(--paper);border-radius:18px;overflow:hidden;gap:1px}
+.pocket .sheet-tools button,.pocket .sheet-action{justify-content:flex-start;gap:14px;padding:9px 14px;font-size:16px;font-weight:500;min-height:54px}
+.pocket .sheet-tools button{border-radius:0}
+.pocket .sheet-tools button+button{border-top:1px solid var(--line)}
+.pocket .sheet-tools svg,.pocket .sheet-action svg{width:34px;height:34px;padding:7px;border-radius:50%;color:white;background:var(--blue)}
+.pocket .sheet-tools button:nth-child(2) svg{background:#ad6200}
+.pocket .sheet-tools button:nth-child(3) svg{background:#694aca}
+.pocket .sheet-tools button:nth-child(4) svg{background:#067766}
+.pocket .sheet-action svg{background:#c23e65}
+.pocket #panel .sheet-action{background:var(--paper);border-radius:16px}
+.pocket .thread-list .thread-open{padding-top:8px}
+.pocket .thread-list h3{font-weight:500;color:var(--muted);font-size:14px}
+.pocket .thread-snippet{line-height:1.55}
+@media(max-height:480px){
+ .pocket header{min-height:52px;padding-block:0}
+ .pocket .chat-dock{padding-block:2px}
+ .pocket .welcome img,.pocket .welcome .role-avatar{display:none}
+}
+@media(max-width:355px){
+ .pocket main{padding-inline:10px}
+ .pocket header{margin-inline:-10px;padding-inline:3px}
+ .pocket header .role-link{gap:5px}
+ .pocket header .role-link img,.pocket header .role-avatar{width:32px;height:32px}
+}
+@media(prefers-reduced-motion:no-preference){
+ .pocket #shade:not([hidden]) section{animation:chat-sheet .19s cubic-bezier(.16,1,.3,1)}
+ @keyframes chat-sheet{from{transform:translateY(16px)}to{transform:none}}
+}
+.mobile-journal{background:var(--group);--haze:var(--paper);--rail:var(--paper)}
+.mobile-journal .card{background:var(--paper);border:0;box-shadow:none;border-radius:21px}
+.mobile-journal header h1{letter-spacing:0;font-size:clamp(21px,6vw,28px)}
+.mobile-journal #up,.mobile-journal .grid .today,.mobile-journal .calendar .row button{color:var(--accent)}
+.mobile-journal .calendar .today.chosen{color:var(--on)}
+.mobile-journal .grid .chosen{border-radius:16px}
+.mobile-journal .segment{border:0;background:var(--line)}
+.mobile-journal .segment .selected{background:var(--paper);color:var(--ink);box-shadow:0 1px 4px #0001}
+.mobile-journal .primary,.mobile-journal .soft{border-radius:24px}
+.mobile-journal .goal-open{border:0;padding-bottom:0;align-items:center}
+.mobile-journal .goal-open svg{color:var(--muted);width:16px;height:16px}
+.mobile-journal .bar{height:7px}
+.mobile-journal .bar i{border-radius:7px}
+.mobile-journal #pages button.selected{color:var(--accent);background:var(--tint);border-radius:20px}
+.mobile-journal .metrics b{font-weight:600}
+.mobile-journal .chart button{border-radius:7px 7px 1px 1px}
+.mobile-journal .habit .dot.active{background:#13775c;color:white}

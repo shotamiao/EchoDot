@@ -40,10 +40,11 @@ final class LifeAssistant {
                 }else{
                     if(!op.equals("lifeUndo")||status==null||!status[0].equals("saved")||
                        !status[1].equals(ids.toString()))throw new Changed();
+                    db.execute("androidDetails");
                     for(String[] row:rows){
                         String[] expected=Arrays.copyOf(row,10);
                         expected[7]="";expected[8]="0";expected[9]="";
-                        if(!Arrays.equals(expected,db.one(row[0])))throw new Changed();
+                        if(!Arrays.equals(expected,db.one(row[0]))||db.record("androidAnnotated",row[0])!=null)throw new Changed();
                     }
                     for(String[] row:rows)db.execute("delete",row[0]);
                     db.execute("lifeRevoke",ticket);

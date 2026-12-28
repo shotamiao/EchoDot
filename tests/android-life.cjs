@@ -57,7 +57,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await button('历史').waitFor();
   const response=data=>p.evaluate(raw=>window.reply=JSON.stringify(raw),data);
   const batches=()=>p.evaluate(()=>Object.values(JSON.parse(sessionStorage.batches||'{}')));
-  await button('生活助手').waitFor();
+  await click('聊天工具');await button('生活助手').waitFor();await fit();
+  await p.screenshot({path:dir+'mobile-tools.png'});await click('关闭');
   await send('不用帮我记下，我想聊聊心事');
   assert.equal(await button('核对并添加').count(),0);
   await response({items:[
@@ -93,10 +94,10 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   assert.equal((await batches())[0].state,'saved');await click('关闭');
   await p.evaluate(()=>window.changed=false);await click('撤销本次添加');await click('确认撤销');
   await p.locator('.conversation').getByText('已撤销 3 项',{exact:true}).waitFor();assert.equal((await batches())[0].state,'undone');
-  await click('生活助手');await response({items:[{kind:'task',title:'异常',id:'bad'}]});await send('测试错误');
+  await click('聊天工具');await click('生活助手');await response({items:[{kind:'task',title:'异常',id:'bad'}]});await send('测试错误');
   assert.equal(await button('核对并添加').count(),0);assert.equal((await batches()).length,1);
   await click('角色');await click('新建角色');await p.getByLabel('角色名称').fill('仅聊天');await click('创建并切换');
-  await input.waitFor();assert.equal(await button('生活助手').count(),0);
+  await input.waitFor();await click('聊天工具');assert.equal(await button('生活助手').count(),0);await click('关闭');
   await response({items:[{kind:'task',title:'不应生效'}]});await send('帮我记下这件事');
   assert.equal(await button('核对并添加').count(),0);
   assert.deepEqual(errors,[]);console.log('Android assistant: opt-in, preview, editable batch, reload, undo conflicts and role isolation OK');

@@ -1,5 +1,10 @@
 const $=s=>document.querySelector(s),view=$('#view'),tools=$('#tools'),shade=$('#shade'),panel=$('#panel');
 const paths={
+ history:'M4 10A8.5 8.5 0 1 1 5 17 M4 4v6h6 M12 7v5l3 2',
+ send:'M12 19V5 M5 12l7-7 7 7',stop:'M6 6h12v12H6z',
+ memory:'M12 21S2 15 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 7-10 13-10 13z',
+ pen:'M4 16L16 4l4 4L8 20l-5 1z M14 6l4 4',
+ task:'M5 5h14v14H5z M8 12l3 3 5-6',
  calendar:'M5 5h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V7q0-2 2-2M7 3v4m10-4v4M3 10h18M8 14h1m5 0h1m-7 3h1',
  habit:'M20 9a9 9 0 1 1-6-6M8 11l4 4 9-11',
  review:'M4 4v16h17M9 15v-4m5 4V5m5 10V9',
@@ -205,6 +210,25 @@ async function review(root){
     lines.push(name+' '+count+' 天');
   }
   if(!lines.length)sub(habit,'这一期还没有习惯。');
+  if(companion){
+    // Goals stay in the local review, outside the summary sent to the composer.
+    const goals=div(left,'card');
+    el('h2',goals,'','目标进展');
+    sub(goals,'按本期排到的待办统计，点目标可打开原记录。');
+    async function goalPage(offset){
+      const rows=await rpc('goals',start,end,offset);
+      if(!offset&&!rows.length)sub(goals,'这一期还没有排入目标的待办。');
+      for(const [id,name,total,done] of rows.slice(0,40)){
+        const row=btn(goals,'',()=>{keepCompanion();return rpc('open',id);},'item goal-open');
+        el('strong',row,'flex',name);
+        el('small',row,'',done+' / '+total);
+        icon(row,'next');
+        el('i',div(goals,'bar')).style.width=(100*Number(done)/Number(total))+'%';
+      }
+      if(rows.length>40)btn(goals,'更多目标',async b=>{await goalPage(offset+40);b.remove();});
+    }
+    await goalPage(0);
+  }
   el('h2',notes,'','回看这段时间');
   const summary=start+' 至 '+end+'\n有记录 '+data.length+' 天，共 '+sum(1)+' 条，日记 '+sum(2)+' 篇，备忘 '+sum(6)+' 条，日程 '+sum(5)+' 项，待办完成 '+sum(4)+' / '+sum(3)+'，习惯打卡 '+marks.length+' 次。';
   sub(notes,summary.split('\n')[1]);
@@ -212,8 +236,11 @@ async function review(root){
   btn(notes,'让小铃帮我回顾',()=>useText(summary,'review'),'soft');
 }
 async function render(){
+  mobileComposer.detach?.();
   const seq=++generation;
   document.body.classList.toggle('chatting',page==='ai');
+  document.body.classList.toggle('pocket',page==='ai'&&!!companion);
+  document.body.classList.toggle('mobile-journal',page!=='ai'&&!!companion);
   document.body.classList.toggle('direct-chat',directChat && page==='ai');
   hide();tools.replaceChildren();view.replaceChildren();
   $('h1').textContent=pages[page]+(demo && page!=='ai'?' · 预览':'');

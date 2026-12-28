@@ -155,6 +155,7 @@ public final class MainActivity extends Activity {
         g=new Glass(this,choice);
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
+        if(state==null&&openSharedText(getIntent())){finish();return;}
         // Keep notification and update intents on the original device routes.
         if(state==null && Intent.ACTION_MAIN.equals(getIntent().getAction())){
             startActivity(new Intent(this,LifeActivity.class));
@@ -1008,7 +1009,20 @@ public final class MainActivity extends Activity {
         state.putInt("requestedParts",pendingParts);
     }
 
-    @Override protected void onNewIntent(Intent intent){super.onNewIntent(intent);setIntent(intent);}
+    private boolean openSharedText(Intent intent){
+        if(!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return false;
+        // Forward only bounded text. Never forward attachments, grants or caller extras.
+        CharSequence value;
+        try{value=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);}catch(RuntimeException bad){value=null;}
+        if(value==null||value.length()>8192||value.toString().trim().isEmpty()||value.toString().indexOf(0)>=0){
+            android.widget.Toast.makeText(this,"请分享 1 到 8192 字的文字或链接",android.widget.Toast.LENGTH_SHORT).show();
+        }else startActivity(new Intent(this,LifeActivity.class).putExtra("quickText",value.toString()));
+        return true;
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(!openSharedText(intent))setIntent(intent);
+    }
     @Override protected void onResume() {
         super.onResume();
         visible=true;
