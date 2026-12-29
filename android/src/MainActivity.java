@@ -17,7 +17,7 @@ import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 
-public final class MainActivity extends Activity {
+public final class MainActivity extends PrivateActivity {
     private static final String PROJECT = "https://github.com/shotamiao/EchoDot";
     private SharedPreferences prefs;
     private LocalMonitor local;
@@ -33,6 +33,8 @@ public final class MainActivity extends Activity {
     private int pendingParts,page,choice,range=7;
     private final int[] positions=new int[4];
     private TextView notificationStatus,usageStatus,fleetSummary;
+    private Button lockAction,lockShortcut;
+    private Switch quietAlerts;
     private ProgressBar chargeBar;
     private LinearLayout legacy;
     private static final int[] options={Beacon.UPTIME,Beacon.SCREEN,Beacon.LOCK,Beacon.SYNC,
@@ -149,14 +151,16 @@ public final class MainActivity extends Activity {
 
     @Override protected void onCreate(Bundle state){
         prefs=getSharedPreferences("device",0);
-        if(prefs.contains("key"))PrivateDevice.load(prefs);
         local=LocalMonitor.get(this);
         choice=local.prefs.getInt("theme",0);
         if(choice<0 || choice>2)choice=0;
         g=new Glass(this,choice);
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    @Override protected void createPrivate(Bundle state){
+        if(prefs.contains("key"))PrivateDevice.load(prefs);
+        if(state!=null&&!state.containsKey("page"))state=null;
         if(state==null&&openSharedText(getIntent())){finish();return;}
         // Keep notification and update intents on the original device routes.
         if(state==null && Intent.ACTION_MAIN.equals(getIntent().getAction())){
@@ -303,6 +307,7 @@ public final class MainActivity extends Activity {
     private void searchOptions(){
         // Index fixed destinations only. Never index private names, values, keys or messages.
         String[][] destinations={
+            {"应用锁与立即锁定","2","appLock"},{"隐藏通知与桌面组件预览","2","quietAlerts"},
             {"应用用量、排行与每日预算","0","usage"},{"蓝牙耳机与电量","0","headsetState"},
             {"设备组、同步密码与低电提醒","3","fleetPanel"},{"私人空间与后台在线","3","space9"},
             {"旧版互联与只读密钥","3","legacy"},{"隐身与自动暂离","1","invisible"},
@@ -470,6 +475,15 @@ public final class MainActivity extends Activity {
             });
             option.setSelected(i==choice);option.setBackground(g.touch(i==choice?g.quiet:0,14));grow(modes,option);
         }
+        LinearLayout security=panel(p,"私人空间","lock",14);
+        lockAction=shortcut(security,"appLock","应用锁","lock",this::changeLock);
+        lockShortcut=shortcut(security,"lockNow","立即锁定","shield",this::lockNow);
+        rule(security,0);
+        quietAlerts=option(security,"quietAlerts","隐藏通知和组件详情",v->{
+            quiet(this,quietAlerts.isChecked());privacyChanged();
+        });
+        label(security,"开启应用锁时始终隐藏详情。生活提醒只显示通用提示。",13,g.secondary,4);
+        privacyChanged();
         LinearLayout controls=panel(p,"通知与权限","shield",14);
         notificationStatus=shortcut(controls,"notifications","通知", "settings",this::notifications);
         rule(controls,0);
@@ -625,8 +639,7 @@ public final class MainActivity extends Activity {
         try{startActivityForResult(i,save?601:602);}catch(RuntimeException e){message("无法打开系统文件选择器");}
     }
     private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
-    @Override protected void onActivityResult(int code,int result,Intent intent){
-        super.onActivityResult(code,result,intent);
+    @Override protected void resultPrivate(int code,int result,Intent intent){
         if(code==PICK_PORTRAIT){
             if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
             android.net.Uri target=intent.getData();
@@ -1054,6 +1067,13 @@ public final class MainActivity extends Activity {
             });
         }
     }
+    @Override protected void privacyChanged(){
+        if(lockAction==null)return;
+        boolean on=enabled(this);
+        lockAction.setText(on?"应用锁  ·  已开启":"应用锁  ·  未开启");
+        lockShortcut.setVisibility(on?View.VISIBLE:View.GONE);
+        quietAlerts.setChecked(concealPreviews(this));quietAlerts.setEnabled(!on);
+    }
     private void render(){
         if(page==0){
             currentState();
@@ -1093,6 +1113,7 @@ public final class MainActivity extends Activity {
             privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。按规则分享，不读取页面内容。");
             return;
         }
+        privacyChanged();
         notificationStatus.setText(getSystemService(NotificationManager.class).areNotificationsEnabled()?"通知  ·  已允许":"通知  ·  未允许");
         usageStatus.setText(Foreground.allowed(this)?"使用情况访问  ·  已授权":"使用情况访问  ·  未授权");
         String found=Updater.prefs(this).getString("found","");
@@ -1115,6 +1136,7 @@ public final class MainActivity extends Activity {
 
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
+        if(scroller==null)return;
         state.putInt("page",page);
         state.putInt("scroll",scroller.getScrollY());
         state.putString("draft",url.getText().toString());
@@ -1134,10 +1156,10 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        if(!openSharedText(intent))setIntent(intent);
+        if(Intent.ACTION_SEND.equals(intent.getAction()))whenAccessible(()->openSharedText(intent));
+        else setIntent(intent);
     }
-    @Override protected void onResume() {
-        super.onResume();
+    @Override protected void resumePrivate() {
         if(isFinishing())return;
         if(!Foreground.allowed(this))UsageLedger.revoke(this);
         visible=true;
@@ -1169,7 +1191,7 @@ public final class MainActivity extends Activity {
         if(page==0)timer.run();else render();
     }
 
-    @Override protected void onPause() {
+    @Override protected void pausePrivate() {
         visible=false;
         main.removeCallbacks(fleetClock);
         main.removeCallbacks(refreshPolicy);
@@ -1183,7 +1205,6 @@ public final class MainActivity extends Activity {
             try { startService(new Intent(this,Pulse.class).setAction(Pulse.LEAVE)); }
             catch (IllegalStateException ignored) { /* The periodic update still runs. */ }
         }
-        super.onPause();
     }
 
     @Override protected void onDestroy(){
@@ -1201,6 +1222,9 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(request,permissions,results);
+        whenAccessible(()->permissionResult(request,results));
+    }
+    private void permissionResult(int request,int[] results){
         if(request==1){render();return;}
         if(request==4){
             lastAudio=0;

@@ -98,6 +98,17 @@ function createCompanion(port){
     }
     return render();
   }
+  function openFound(link){
+    init();
+    const [roleId,sessionId,turnId]=link.split(':');
+    const role=book.roles.find(r=>r.id===roleId&&!r.archived);
+    const session=role?.sessions.find(t=>t.id===sessionId);
+    if(!session||(turnId&&!session.ids.includes(turnId)))throw Error('原会话或消息已移除。');
+    return activate((r,w,next)=>{
+      next.active=roleId;
+      next.roles.find(x=>x.id===roleId).current=sessionId;
+    },turnId);
+  }
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
@@ -437,6 +448,6 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }

@@ -13,22 +13,25 @@ public final class DeskWidget extends AppWidgetProvider {
     private static final String REFRESH="me.echodot.widget.REFRESH";
     static RemoteViews views(Context c){
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.echodot_widget);
-        v.setImageViewBitmap(R.id.widget_icon,AppPortrait.rounded(AppPortrait.read(c),80));
+        boolean hidden=PrivateActivity.concealPreviews(c);
+        if(hidden)v.setImageViewResource(R.id.widget_icon,R.drawable.echo_suzu);
+        else v.setImageViewBitmap(R.id.widget_icon,AppPortrait.rounded(AppPortrait.read(c),80));
         String label="状态未知";
         try{
             ConnectivityManager cm=c.getSystemService(ConnectivityManager.class);
             NetworkCapabilities cap=cm.getNetworkCapabilities(cm.getActiveNetwork());
             label=cap!=null && cap.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)?"已联网":"未联网";
         }catch(RuntimeException ignored){}
-        v.setTextViewText(R.id.widget_net,label);
+        v.setTextViewText(R.id.widget_net,hidden?"回响":label);
         Intent b=c.registerReceiver(null,new IntentFilter(Intent.ACTION_BATTERY_CHANGED));
         int n=b==null?-1:b.getIntExtra("level",-1),total=b==null?0:b.getIntExtra("scale",0);
         boolean charging=b!=null && b.getIntExtra("status",0)==BatteryManager.BATTERY_STATUS_CHARGING;
-        v.setTextViewText(R.id.widget_power,total>0 && n>=0 && n<=total?(charging?"⚡":"")+(int)(100L*n/total)+"%":"—");
-        v.setTextViewText(R.id.widget_refresh,String.format(Locale.ROOT,"%tR 更新   ·   点此刷新",new Date()));
+        v.setTextViewText(R.id.widget_power,hidden?"已隐藏":total>0 && n>=0 && n<=total?(charging?"⚡":"")+(int)(100L*n/total)+"%":"—");
+        v.setTextViewText(R.id.widget_refresh,hidden?"点此打开回响":String.format(Locale.ROOT,"%tR 更新   ·   点此刷新",new Date()));
         int flags=PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT;
         v.setOnClickPendingIntent(R.id.widget_open,PendingIntent.getActivity(c,61,new Intent(c,MainActivity.class),flags));
-        v.setOnClickPendingIntent(R.id.widget_refresh,PendingIntent.getBroadcast(c,62,new Intent(c,DeskWidget.class).setAction(REFRESH),flags));
+        v.setOnClickPendingIntent(R.id.widget_refresh,hidden?PendingIntent.getActivity(c,61,new Intent(c,MainActivity.class),flags):
+            PendingIntent.getBroadcast(c,62,new Intent(c,DeskWidget.class).setAction(REFRESH),flags));
         return v;
     }
     static void refresh(Context c,boolean force){

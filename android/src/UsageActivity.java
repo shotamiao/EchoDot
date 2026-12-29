@@ -12,7 +12,7 @@ import android.widget.*;
 import java.util.*;
 import static me.echodot.presence.UsageLedger.*;
 
-public final class UsageActivity extends Activity {
+public final class UsageActivity extends PrivateActivity {
     private Glass g;
     private LinearLayout body,list;
     private ScrollView scroll;
@@ -63,7 +63,8 @@ public final class UsageActivity extends Activity {
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         setTheme(g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         super.onCreate(state);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    }
+    @Override protected void createPrivate(Bundle state){
         range=getSharedPreferences("local_monitor",0).getInt("range",7)==30?30:7;
         grantPending=state!=null&&state.getBoolean("pending");
         LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);
@@ -87,8 +88,8 @@ public final class UsageActivity extends Activity {
         catch(RuntimeException ignored){} // Access is also checked before each read.
     }
     @Override protected void onSaveInstanceState(Bundle b){b.putBoolean("pending",grantPending);super.onSaveInstanceState(b);}
-    @Override protected void onResume(){
-        super.onResume();visible=true;
+    @Override protected void resumePrivate(){
+        visible=true;
         boolean start=grantPending&&Foreground.allowed(this);grantPending=false;
         load(start?Action.START:Action.READ);
     }
@@ -96,7 +97,7 @@ public final class UsageActivity extends Activity {
         request++;data=null;plot=null;list=null;body.removeAllViews();
         if(dialog!=null){dialog.dismiss();dialog=null;}
     }
-    @Override protected void onPause(){visible=false;conceal();super.onPause();}
+    @Override protected void pausePrivate(){visible=false;conceal();}
     @Override protected void onDestroy(){
         try{getSystemService(AppOpsManager.class).stopWatchingMode(permissions);}catch(RuntimeException ignored){}
         super.onDestroy();

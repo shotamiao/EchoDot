@@ -19,6 +19,12 @@ public final class Pulse extends Service {
     static String status = "尚未连接";
     static String detail = "填入服务地址和手机密钥即可开始。";
     static Runnable listener;
+    private static Pulse runningService;
+    static void refreshPrivacy(){
+        Pulse service=runningService;
+        if(service!=null&&active&&!stopping)
+            service.getSystemService(NotificationManager.class).notify(1,service.notification());
+    }
 
     private static final String CHANNEL = "presence";
     private static final int FLAGS = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
@@ -121,6 +127,7 @@ public final class Pulse extends Service {
 
     @Override public void onCreate() {
         super.onCreate();
+        runningService=this;
         prefs = getSharedPreferences("device", 0);
         power=new DevicePower(this,this::powerEvent);
         NotificationChannel channel = new NotificationChannel(CHANNEL,"在线同步",NotificationManager.IMPORTANCE_LOW);
@@ -132,9 +139,11 @@ public final class Pulse extends Service {
     private Notification notification() {
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class), FLAGS);
         PendingIntent pause = PendingIntent.getService(this, 1, new Intent(this, Pulse.class).setAction(PAUSE), FLAGS);
+        boolean quiet=PrivateActivity.concealPreviews(this);
         return new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.status).setContentTitle("EchoDot · " + status)
-            .setContentText(detail).setContentIntent(open).setOngoing(true)
+            .setSmallIcon(R.drawable.status).setContentTitle(quiet?"EchoDot":"EchoDot · " + status)
+            .setVisibility(Notification.VISIBILITY_SECRET)
+            .setContentText(quiet?"后台服务运行中":detail).setContentIntent(open).setOngoing(true)
             .setShowWhen(false).setOnlyAlertOnce(true)
             .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(
                 this, android.R.drawable.ic_media_pause), "暂停同步", pause).build()).build();
@@ -377,6 +386,7 @@ public final class Pulse extends Service {
     }
 
     @Override public void onDestroy() {
+        if(runningService==this)runningService=null;
         destroyed = true;
         LocalMonitor.get(this).detach(LocalMonitor.SYNC);
         cancel();

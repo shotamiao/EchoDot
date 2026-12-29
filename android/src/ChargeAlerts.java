@@ -88,9 +88,11 @@ final class ChargeAlerts {
         for(String msg:messages)style.addLine(msg);
         PendingIntent open=PendingIntent.getActivity(c,64,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
         try{
-            nm.notify(61,new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.status).setAutoCancel(true)
-                .setContentTitle("EchoDot · 电量提醒").setContentText(messages.get(0)).setStyle(style)
-                .setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open).build());
+            Notification.Builder builder=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.status).setAutoCancel(true)
+                .setContentTitle("EchoDot · 电量提醒").setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open);
+            if(PrivateActivity.concealPreviews(c))builder.setContentText("打开回响查看设备状态");
+            else builder.setContentText(messages.get(0)).setStyle(style);
+            nm.notify(61,builder.build());
         }catch(SecurityException ignored){}
     }
 }

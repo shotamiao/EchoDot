@@ -23,7 +23,7 @@ public final class LocalStandby extends Service {
         PendingIntent open=PendingIntent.getActivity(this,3,new Intent(this,MainActivity.class),options);
         PendingIntent stop=PendingIntent.getService(this,4,new Intent(this,LocalStandby.class).setAction(STOP),options);
         startForeground(2,new Notification.Builder(this,CHANNEL).setSmallIcon(R.drawable.status)
-            .setContentTitle("EchoDot · 仅在本机统计").setContentText("正在累计联网时长，未开启网站同步。")
+            .setContentTitle("EchoDot").setContentText("本机统计服务运行中").setVisibility(Notification.VISIBILITY_SECRET)
             .setShowWhen(false).setOnlyAlertOnce(true).setOngoing(true).setContentIntent(open)
             .addAction(new Notification.Action.Builder(android.graphics.drawable.Icon.createWithResource(
                 this,android.R.drawable.ic_media_pause),"停止后台统计",stop).build()).build());

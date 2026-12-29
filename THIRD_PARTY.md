@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 搜索和应用锁
+
+2026-12-29 更新。[LocalSearch.java](android/src/LocalSearch.java) 参考 Google [Now in Android · SearchViewModel](https://github.com/android/nowinandroid/blob/2982e63cb691ad49cd009aab43dc206fee6699c2/feature/search/impl/src/main/kotlin/com/google/samples/apps/nowinandroid/feature/search/impl/SearchViewModel.kt#L51-L83) 的最新查询优先、结果分组和减少加载闪烁的交互。使用 Java 任务取消和请求编号自行实现，未复制 Kotlin 代码，也未引入搜索历史或分析服务。
+
+[PrivateActivity.java](android/src/PrivateActivity.java) 使用 Android 系统凭据验证。Android 11 起通过 [BiometricPrompt.Builder](https://developer.android.com/reference/android/hardware/biometrics/BiometricPrompt.Builder#setAllowedAuthenticators(int)) 指定设备凭据，旧系统使用 [KeyguardManager](https://developer.android.com/reference/android/app/KeyguardManager#createConfirmDeviceCredentialIntent(java.lang.CharSequence,java.lang.CharSequence)) 的系统确认页面。
+
 ## 其他交互与功能参考
 
 以下项目用于设计对照，本次重构没有复制其源码。

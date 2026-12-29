@@ -28,6 +28,7 @@
 /*today*/SELECT * FROM studio_cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
 /*kind*/SELECT * FROM studio_cards WHERE kind=?1 ORDER BY done,CASE WHEN kind IN (3,6) THEN nullif(day,'') IS NULL ELSE 0 END,CASE WHEN kind IN (3,6) THEN day END,start,seq DESC LIMIT 41 OFFSET ?2
 /*children*/SELECT * FROM cards WHERE parent=?1 AND kind IN(3,4,5) AND (parent<>'' OR kind=4) ORDER BY done,seq LIMIT 41 OFFSET ?2
+/*globalSearch*/SELECT c.id,c.kind,c.title,e.body,c.day,c.start FROM studio_cards c JOIN entries e ON e.id=c.id WHERE (?2='-1' OR c.kind=CAST(?2 AS INTEGER)) AND (?3='' OR c.day BETWEEN ?3 AND ?4) AND (?1='' OR instr(lower(c.title),lower(?1))>0 OR instr(lower(e.body),lower(?1))>0) ORDER BY c.seq DESC LIMIT ?5
 /*search*/SELECT * FROM studio_cards WHERE instr(lower(title),lower(?1))>0 OR id IN (SELECT id FROM entries WHERE instr(lower(body),lower(?1))>0) ORDER BY seq DESC LIMIT 41 OFFSET ?2
 /*parents*/SELECT a.id,CASE WHEN a.kind=5 THEN b.title||'  /  ' ELSE '' END||a.title FROM entries a LEFT JOIN entries b ON b.id=a.parent WHERE a.kind=?1 ORDER BY a.id=?2 DESC,a.rowid DESC LIMIT 200
 /*count*/SELECT count(*) FROM entries

@@ -13,14 +13,15 @@ import java.time.*;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
-public class LifeActivity extends Activity {
+public class LifeActivity extends PrivateActivity {
     private Glass g;
     private LifeStore store;
     private LocalDate day=LocalDate.now();
     private static final String[] TABS={"今天","收件箱","日记","备忘","待办","计划","日程"};
     private static final int[] KINDS={0,0,1,2,3,4,6};
     private int tab,offset;
-    private String parent="",query="";
+    private String parent="";
+    private LocalSearch searchPanel;
     private boolean transferring;
     private LinearLayout root,items;
     private ScrollView viewport;
@@ -64,7 +65,9 @@ public class LifeActivity extends Activity {
     @Override public void onCreate(Bundle state){
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
-        super.onCreate(state);getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        super.onCreate(state);
+    }
+    @Override protected void createPrivate(Bundle state){
         try{store=openStore();store.execute("androidDetails");timer=new FocusTimer(this,this::completeFocus);}
         catch(RuntimeException e){
             note("无法读取本机资料，原文件已保留");
@@ -88,6 +91,7 @@ public class LifeActivity extends Activity {
         b.putInt("tab",tab);b.putString("day",day.toString());b.putString("parent",parent);super.onSaveInstanceState(b);
     }
     @Override protected void onDestroy(){
+        if(searchPanel!=null)searchPanel.dismiss();
         if(timer!=null)timer.close();
         if(editor!=null)editor.dismiss();
         if(store!=null)store.close();super.onDestroy();
@@ -95,13 +99,13 @@ public class LifeActivity extends Activity {
     private final int[] positions=new int[TABS.length],pages=new int[TABS.length];
     private int recordsPage=1,plansPage=4;
     private void select(int page){
-        if(viewport!=null&&query.isEmpty()&&parent.isEmpty()){
+        if(viewport!=null&&parent.isEmpty()){
             positions[tab]=viewport.getScrollY();pages[tab]=offset;
         }
         boolean resume=page!=tab&&page!=0;
         if(page>0&&page<=3)recordsPage=page;
         if(page>=4)plansPage=page;
-        tab=page;offset=resume?pages[page]:0;parent=query="";
+        tab=page;offset=resume?pages[page]:0;parent="";
         if(page==0)day=LocalDate.now();
         draw();
         if(resume){
@@ -110,20 +114,20 @@ public class LifeActivity extends Activity {
         }
     }
     private void goBack(){
-        if(!query.isEmpty()){query="";offset=0;draw();}
-        else if(!parent.isEmpty()){
+        if(!parent.isEmpty()){
             String[] p=store.one(parent);parent=p==null?"":p[7];offset=0;draw();
         }else if(tab!=0 || !day.equals(LocalDate.now()))select(0);
         else finish();
     }
-    @Override public void onBackPressed(){goBack();}
+    @Override public void onBackPressed(){if(accessible())goBack();}
     private void pick(LocalDate d,java.util.function.Consumer<String> assign){
         DatePickerDialog dialog=new DatePickerDialog(this,(v,y,m,n)->assign.accept(LocalDate.of(y,m+1,n).toString()),
             d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
-    @Override protected void onResume(){
-        super.onResume();visible=true;
+    @Override protected void resumePrivate(){
+        visible=true;
+        if(searchPanel!=null)searchPanel.refresh();
         UsageLedger.refreshIfEnabled(this);
         if(store!=null){
             queue(600);PrivateDevice.tick(this);
@@ -144,11 +148,20 @@ public class LifeActivity extends Activity {
         }
     }
     private void search(){
-        LinearLayout l=box(false);l.setPadding(g.dp(20),0,g.dp(20),0);
-        EditText e=field(l,"标题或正文",query,96,false);
-        show(new AlertDialog.Builder(this).setTitle("搜索本机记录").setView(l).setPositiveButton("搜索",(d,w)->{
-            query=e.getText().toString().trim();offset=0;draw();
-        }).setNegativeButton("取消",null));
+        if(!accessible()||searchPanel!=null&&searchPanel.isShowing())return;
+        searchPanel=new LocalSearch(this,g);searchPanel.open();
+    }
+    void releaseSearch(LocalSearch panel){if(panel==searchPanel)searchPanel=null;}
+    void openFoundEntry(String id,int position){
+        if(!accessible())return;
+        String[] found=store.one(id);
+        if(found==null){note("原记录已移除");if(searchPanel!=null)searchPanel.refresh();return;}
+        edit(found,true,"",position);
+    }
+    void openFoundChat(String role,String session,String turn){
+        if(!accessible())return;
+        startActivityForResult(new Intent(this,JournalActivity.class).putExtra("companion",true)
+            .putExtra("target",role+":"+session+":"+turn),80);
     }
     // The journal has its own quiet paper palette. No image downloads or animation loop.
     private int paper,ink,muted,accent,wash,rule;
@@ -234,12 +247,12 @@ public class LifeActivity extends Activity {
         root.removeAllViews();
         ScrollView scroll=viewport=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         items=box(false);scroll.addView(items);
-        boolean today=tab==0 && query.isEmpty();
+        boolean today=tab==0;
         String[] p=parent.isEmpty()?null:store.one(parent);
         LinearLayout hdr=add(items,box(true),-1,0,0);pad(hdr,10,5);
         if(!today)add(hdr,icon("back","返回",this::goBack),-2,0,0);
         String heading=today?(day.equals(LocalDate.now())?"今天":day.format(DateTimeFormatter.ofPattern("M月d日",Locale.CHINA))):
-            !query.isEmpty()?"搜索结果":p==null?TABS[tab]:p[2];
+            p==null?TABS[tab]:p[2];
         TextView title=add(hdr,text(heading,today?32:26,ink,true),0,1,0);
         pad(title,8,0);title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
         if(today){
@@ -268,10 +281,6 @@ public class LifeActivity extends Activity {
             add(section,text("安排与记录",18,ink,true),0,1,0);
             if(!totals[0].equals("0"))add(section,text("待办 "+totals[1]+"/"+totals[0],13,muted,false),-2,0,0);
             add(section,icon("plus","新建待办",()->create(3)),-2,0,0);
-        }else if(!query.isEmpty()){
-            LinearLayout section=add(items,box(true),-1,0,0);pad(section,16,0);
-            add(section,text(query,15,muted,false),0,1,0).setMaxLines(1);
-            add(section,action("清除",false,this::goBack),-2,0,0);
         }else{
             LinearLayout group=add(items,box(true),-1,0,0);pad(group,16,6);
             group.setBackground(g.fill(paper,0,0));
@@ -290,7 +299,7 @@ public class LifeActivity extends Activity {
         }
         int count=0;
         String pos=""+offset;
-        try(Cursor c=!query.isEmpty()?store.read("search",query,pos):tab==0?store.read("today",day.toString(),LocalDate.now().toString(),pos):
+        try(Cursor c=tab==0?store.read("today",day.toString(),LocalDate.now().toString(),pos):
             tab==4?store.read("androidTasks",taskFilter,LocalDate.now().toString(),pos):
             tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
             tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
@@ -299,9 +308,9 @@ public class LifeActivity extends Activity {
         if(count==0){
             LinearLayout empty=add(items,box(false),-1,0,18);pad(empty,24,14);empty.setGravity(Gravity.CENTER);
             int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
-            TextView t=add(empty,text(!query.isEmpty()?"没有找到相关记录":offset>0?"已到最后一页":today?"这一天，留一点给自己":"还没有"+LifeStore.TYPES[k],18,ink,true),-2,0,0);
+            TextView t=add(empty,text(offset>0?"已到最后一页":today?"这一天，留一点给自己":"还没有"+LifeStore.TYPES[k],18,ink,true),-2,0,0);
             t.setGravity(Gravity.CENTER);t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("book",accent,32),null,null);t.setCompoundDrawablePadding(g.dp(14));
-            if(query.isEmpty()&&offset==0)add(empty,action(today?"写一篇日记":"新建"+LifeStore.TYPES[k],false,()->create(today?1:k)),-2,0,10);
+            if(offset==0)add(empty,action(today?"写一篇日记":"新建"+LifeStore.TYPES[k],false,()->create(today?1:k)),-2,0,10);
         }
         if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
         if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
@@ -347,6 +356,7 @@ public class LifeActivity extends Activity {
         add(options,action("手帐 · 日历、习惯与复盘",false,()->{menu.dismiss();journal(false);}),-1,0,0);
         add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
         add(options,action("应用用量与预算",false,()->{menu.dismiss();startActivity(new Intent(this,UsageActivity.class));}),-1,0,0);
+        if(enabled(this))add(options,action("立即锁定",false,()->{menu.dismiss();lockNow();}),-1,0,0);
         add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
         syncBadge=add(options,text("",13,muted,false),-1,0,0);syncBadge.setGravity(Gravity.CENTER);badge();
         menu.setOnDismissListener(d->syncBadge=null);menu.show();
@@ -440,7 +450,7 @@ public class LifeActivity extends Activity {
                         sheet.dismiss();
                         if(lastCapture!=null)for(String[] old:lastCapture)
                             if(changes.stream().anyMatch(row->row[0].equals(old[0]))){lastCapture=null;break;}
-                        tab=0;parent=query="";day=LocalDate.parse(date);refresh();
+                        tab=0;parent="";day=LocalDate.parse(date);refresh();
                         note("已安排 "+changes.size()+" 项待办");
                     }));
             });
@@ -554,7 +564,7 @@ public class LifeActivity extends Activity {
                 try{store.atomic(()->{for(String[] r:rows)store.save(r);});}
                 catch(RuntimeException ex){note("未保存，请检查存储空间后重试");return;}
                 lastCapture=rows;input.setText(String.join("\n",left));sheet.dismiss();
-                quickTask=false;tab=0;parent=query="";day=LocalDate.now();refresh();
+                quickTask=false;tab=0;parent="";day=LocalDate.now();refresh();
                 if(!left.isEmpty())note("未选内容留在快记中");
             };
             if(lines.size()==1)save.run();
@@ -603,17 +613,17 @@ public class LifeActivity extends Activity {
         TextView title=add(body,text(r[2],17,done?muted:ink,!task),-1,0,4);
         title.setMaxLines(2);title.setEllipsize(TextUtils.TruncateAt.END);
         if(done)title.setPaintFlags(title.getPaintFlags()|Paint.STRIKE_THRU_TEXT_FLAG);
-        String when=tab==0 && query.isEmpty() && !late?"":r[4]+" ";
+        String when=tab==0 && !late?"":r[4]+" ";
         when+=r[5]+(r[6].isEmpty()?"":" – "+r[6]);
         if(tree)when=r[11]+" / "+r[10]+" 已完成";
-        String meta=(tab==0||!query.isEmpty()?LifeStore.TYPES[k]+"  ":"")+when.trim();
+        String meta=(tab==0?LifeStore.TYPES[k]+"  ":"")+when.trim();
         if(late)meta+="  逾期";
         if(extra!=null&&task&&!extra[2].isEmpty())meta+="  截止 "+extra[2];
         if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
         if(!meta.trim().isEmpty())add(body,text(meta.trim(),13,late?g.warning:muted,false),-1,0,2);
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
-        if(tree)add(line,icon("next","展开",()->{parent=r[0];query="";tab=5;offset=0;draw();}),-2,0,0);
+        if(tree)add(line,icon("next","展开",()->{parent=r[0];tab=5;offset=0;draw();}),-2,0,0);
         if(task&&!done)add(line,icon("more","专注和改期",()->taskMenu(r[0])),-2,0,0);
         if(k<3)add(line,icon("more","整理记录",()->noteActions(r[0])),-2,0,0);
         View div=new View(this);div.setBackgroundColor(rule);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.65f)));
@@ -788,7 +798,10 @@ public class LifeActivity extends Activity {
         if(delete!=null)delete.setTextColor(g.warning);
         editor=new Dialog(this,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         editor.setCancelable(false);
-        editor.setOnDismissListener(d->{if(again&&!isDestroyed())queue(750);});
+        editor.setOnDismissListener(d->{
+            if(again&&!isDestroyed())queue(750);
+            if(searchPanel!=null&&!isDestroyed())searchPanel.refresh();
+        });
         Window win=editor.getWindow();
         win.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         win.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
@@ -891,9 +904,10 @@ public class LifeActivity extends Activity {
             watch(true);syncHandler.postDelayed(scheduled,delay);
         }
     }
-    @Override protected void onPause(){
+    @Override protected void pausePrivate(){
+        if(searchPanel!=null)searchPanel.pause();
         if(viewport!=null)resumeY=viewport.getScrollY();
-        visible=false;watch(false);syncHandler.removeCallbacksAndMessages(null);super.onPause();
+        visible=false;watch(false);syncHandler.removeCallbacksAndMessages(null);
     }
     private void syncPage(int left){
         if(!visible||transferring||!paired())return;
@@ -918,7 +932,10 @@ public class LifeActivity extends Activity {
                 if(transferring || editor!=null&&editor.isShowing()){again=true;badge();return;}
                 try{
                     b.apply(store);
-                    if(b.pull){LifeReminder.schedule(this,store);draw();}
+                    if(b.pull){
+                        LifeReminder.schedule(this,store);draw();
+                        if(searchPanel!=null&&accessible())searchPanel.refresh();
+                    }
                     badge();
                     if(visible && (again||b.pull||!store.record("state")[3].equals("0")))
                         syncHandler.postDelayed(()->syncPage(left-1),150);
@@ -1134,8 +1151,7 @@ public class LifeActivity extends Activity {
                 }));
         }));
     }
-    @Override protected void onActivityResult(int req,int code,Intent data){
-        super.onActivityResult(req,code,data);
+    @Override protected void resultPrivate(int req,int code,Intent data){
         if(req==80){
             if(code==RESULT_OK&&data!=null){
                 String id=data.getStringExtra("entry");

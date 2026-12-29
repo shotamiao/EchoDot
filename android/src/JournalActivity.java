@@ -18,19 +18,23 @@ import javax.crypto.spec.GCMParameterSpec;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** One bundled, offline document. It can only submit the operations listed here. */
-public final class JournalActivity extends Activity {
+public final class JournalActivity extends PrivateActivity {
     private static final String ORIGIN="https://journal.invalid/",ALIAS="EchoDot.Journal.Provider.10";
     private WebView web;
     private ChatVault chats;
     private boolean companion;
+    private volatile String target="";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     private volatile HttpsURLConnection active;
 
-    @Override public void onCreate(Bundle state){
-        super.onCreate(state);
+    @Override protected void createPrivate(Bundle state){
         chats=new ChatVault(getApplicationContext());
         companion=getIntent().getBooleanExtra("companion",false);
+        String link=getIntent().getStringExtra("target");
+        if(companion&&link!=null&&link.matches("[0-9a-f]{32}:[0-9a-f]{32}:([0-9a-f]{32})?")){
+            target=link;getIntent().removeExtra("target");
+        }
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         try{
             web=new WebView(this);web.setSaveEnabled(false);
@@ -64,7 +68,11 @@ public final class JournalActivity extends Activity {
             android.widget.Toast.makeText(this,"请检查系统 WebView 组件。",android.widget.Toast.LENGTH_LONG).show();finish();
         }
     }
-    @Override public void onBackPressed(){if(web!=null)web.evaluateJavascript("window.studioBack?studioBack():Journal.post('0|back')",null);else finish();}
+    @Override public void onBackPressed(){if(!accessible())return;if(web!=null)web.evaluateJavascript("window.studioBack?studioBack():Journal.post('0|back')",null);else finish();}
+    @Override protected void pausePrivate(){
+        if(web!=null){web.evaluateJavascript("if(window.flushJournal)flushJournal()",null);web.onPause();}
+    }
+    @Override protected void resumePrivate(){if(web!=null)web.onResume();}
     @Override public void onDestroy(){
         stopped=true;worker.shutdownNow();
         HttpsURLConnection c=active;if(c!=null)new Thread(c::disconnect).start();
@@ -82,6 +90,9 @@ public final class JournalActivity extends Activity {
     }
     private final class Port {
         @JavascriptInterface public boolean openChat(){return companion;}
+        @JavascriptInterface public String searchTarget(){
+            String link=target;target="";return link;
+        }
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
         @JavascriptInterface public String chatRead(String key){return stopped?null:chats.read(key);}

@@ -251,6 +251,7 @@ async function render(){
 }
 function go(p){page=p;window.scrollTo(0,0);return render();}
 function start(){
+  window.flushJournal=()=>companion?.flush();
   resumeCompanion();
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
@@ -260,5 +261,12 @@ function start(){
   };
   window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();window.studioBack();}});
+  if(directChat&&companion){
+    const link=window.Journal.searchTarget?.();
+    if(link){
+      try{return companion.openFound(link);}
+      catch(error){render().then(()=>fail(error));return;}
+    }
+  }
   render();
 }
