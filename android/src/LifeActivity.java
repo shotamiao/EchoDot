@@ -22,6 +22,43 @@ public class LifeActivity extends PrivateActivity {
     private int tab,offset;
     private String parent="";
     private LocalSearch searchPanel;
+    private NoticeCenter center;
+    private TextView inboxBell;
+    private final Runnable updateInbox=()->{
+        if(!accessible()||store==null||isDestroyed())return;
+        updateBell();
+        if(center!=null&&center.isShowing())center.render();
+    };
+    private void updateBell(){
+        if(inboxBell==null)return;
+        String pending=store.record("mobileBadge")[0];
+        inboxBell.setContentDescription("通知中心，"+pending+" 条到期");
+        inboxBell.setCompoundDrawablesWithIntrinsicBounds(new Mark("0".equals(pending)?"bell":"ring",ink,21),null,null,null);
+    }
+    @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results){
+        super.onRequestPermissionsResult(request,permissions,results);
+        if(request==7&&store!=null&&accessible()){
+            try{LifeReminder.schedule(this,store);}catch(RuntimeException ignored){}
+            updateInbox.run();
+        }
+    }
+    private void notices(){
+        if(!accessible()||store==null||transferring||editor!=null&&editor.isShowing())return;
+        if(LifeReminder.OPEN.equals(getIntent().getAction()))getIntent().setAction(null);
+        try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
+        if(center==null){
+            center=new NoticeCenter(this,store,g);
+            center.setOnDismissListener(d->{center=null;if(!isDestroyed()&&accessible())draw();});
+        }
+        center.render();if(!center.isShowing())center.show();
+    }
+    @Override protected void onNewIntent(Intent intent){
+        super.onNewIntent(intent);
+        if(LifeReminder.OPEN.equals(intent.getAction())){
+            getIntent().setAction(LifeReminder.OPEN);
+            whenAccessible(this::notices);
+        }
+    }
     private boolean transferring;
     private LinearLayout root,items;
     private ScrollView viewport;
@@ -68,13 +105,12 @@ public class LifeActivity extends PrivateActivity {
         super.onCreate(state);
     }
     @Override protected void createPrivate(Bundle state){
-        try{store=openStore();store.execute("androidDetails");timer=new FocusTimer(this,this::completeFocus);}
+        try{store=openStore();timer=new FocusTimer(this,this::completeFocus);}
         catch(RuntimeException e){
             note("无法读取本机资料，原文件已保留");
             if(isTaskRoot())startActivity(new Intent(this,MainActivity.class));
             finish();return;
         }
-        try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
         colors();root=box(false);root.setGravity(Gravity.TOP);root.setBackgroundColor(paper);
         root.setOnApplyWindowInsetsListener((v,i)->{
             int x=Math.max(0,(v.getWidth()-g.dp(620))/2);
@@ -93,6 +129,7 @@ public class LifeActivity extends PrivateActivity {
     @Override protected void onDestroy(){
         if(searchPanel!=null)searchPanel.dismiss();
         if(timer!=null)timer.close();
+        if(center!=null){center.setOnDismissListener(null);center.dismiss();}
         if(editor!=null)editor.dismiss();
         if(store!=null)store.close();super.onDestroy();
     }
@@ -126,11 +163,13 @@ public class LifeActivity extends PrivateActivity {
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
     @Override protected void resumePrivate(){
-        visible=true;
+        visible=true;LifeReminder.listen(updateInbox);
         if(searchPanel!=null)searchPanel.refresh();
         UsageLedger.refreshIfEnabled(this);
         if(store!=null){
             queue(600);PrivateDevice.tick(this);
+            if(LifeReminder.OPEN.equals(getIntent().getAction())||center!=null)notices();
+            else try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
             if(getIntent().getBooleanExtra("space9",false)){getIntent().removeExtra("space9");account();}
         }
         if(store!=null && !transferring && (editor==null || !editor.isShowing())){
@@ -191,6 +230,12 @@ public class LifeActivity extends PrivateActivity {
                 case "back":c.drawLines(new float[]{15,5,8,12,8,12,15,19},p);break;
                 case "next":c.drawLines(new float[]{9,5,16,12,16,12,9,19},p);break;
                 case "more":p.setStyle(Paint.Style.FILL);for(int i=5;i<20;i+=7)c.drawCircle(i,12,1.6f,p);break;
+                case "bell":case "ring":
+                    Path bell=new Path();bell.moveTo(4,17);bell.quadTo(6,15,6,10);bell.cubicTo(6,1,18,1,18,10);
+                    bell.quadTo(18,15,20,17);bell.close();c.drawPath(bell,p);
+                    c.drawLine(10,20.5f,14,20.5f,p);
+                    if(name.equals("ring")){p.setStyle(Paint.Style.FILL);p.setColor(g.warning);c.drawCircle(19,5,3.6f,p);}
+                    break;
                 case "search":c.drawCircle(10,10,7,p);c.drawLine(15,15,21,21,p);break;
                 case "plus":c.drawLine(4,12,20,12,p);c.drawLine(12,4,12,20,p);break;
                 case "battery":c.drawRoundRect(2,6,20,18,3,3,p);c.drawLine(22,10,22,14,p);break;
@@ -238,13 +283,13 @@ public class LifeActivity extends PrivateActivity {
             if(active.contains(d.toString()))point.setBackground(g.fill(on?paper:accent,4,0));
         }
     }
-    private void journal(boolean chat){
+    void journal(boolean chat){
         Bundle args=new Bundle();
         args.putBoolean("companion",chat);
         startActivityForResult(new Intent(this,JournalActivity.class).putExtras(args),80);
     }
     private void draw(){
-        root.removeAllViews();
+        inboxBell=null;root.removeAllViews();
         ScrollView scroll=viewport=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         items=box(false);scroll.addView(items);
         boolean today=tab==0;
@@ -261,6 +306,7 @@ public class LifeActivity extends PrivateActivity {
             device.setTextSize(13);device.setTextColor(muted);pad(device,6,0);
             device.setCompoundDrawablesWithIntrinsicBounds(new Mark("battery",muted,20),null,null,null);
             device.setCompoundDrawablePadding(g.dp(5));device.setContentDescription("设备与设置，"+device.getText());
+            inboxBell=add(hdr,icon("bell","通知中心",this::notices),-2,0,0);updateBell();
         }
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
         add(hdr,icon("more","手帐、同步与设置",this::more),-2,0,0);
@@ -346,7 +392,7 @@ public class LifeActivity extends PrivateActivity {
             add(cell,text(label,12,on?accent:muted,on),-2,0,2);
         }
     }
-    private void devices(){
+    void devices(){
         startActivity(new Intent(this,MainActivity.class).putExtra("fromToday",true));
     }
     private void more(){
@@ -355,6 +401,7 @@ public class LifeActivity extends PrivateActivity {
         menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         add(options,action("手帐 · 日历、习惯与复盘",false,()->{menu.dismiss();journal(false);}),-1,0,0);
         add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
+        add(options,action("通知中心与免打扰",false,()->{menu.dismiss();notices();}),-1,0,0);
         add(options,action("应用用量与预算",false,()->{menu.dismiss();startActivity(new Intent(this,UsageActivity.class));}),-1,0,0);
         if(enabled(this))add(options,action("立即锁定",false,()->{menu.dismiss();lockNow();}),-1,0,0);
         add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
@@ -583,7 +630,7 @@ public class LifeActivity extends PrivateActivity {
         try{
             store.atomic(()->{
                 for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
-                    store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                    store.flags(row[0])!=0||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
                 for(String[] row:rows)store.execute("delete",row[0]);
             });
         }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
@@ -620,6 +667,8 @@ public class LifeActivity extends PrivateActivity {
         if(late)meta+="  逾期";
         if(extra!=null&&task&&!extra[2].isEmpty())meta+="  截止 "+extra[2];
         if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
+        int privacy=store.flags(r[0]);
+        if(privacy!=0)meta+="  "+LifeStore.label(privacy);
         if(!meta.trim().isEmpty())add(body,text(meta.trim(),13,late?g.warning:muted,false),-1,0,2);
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
@@ -629,11 +678,11 @@ public class LifeActivity extends PrivateActivity {
         View div=new View(this);div.setBackgroundColor(rule);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.65f)));
         params.leftMargin=g.dp(66);params.rightMargin=g.dp(18);items.addView(div,params);
     }
-    private void refresh(){
+    void refresh(){
         try{LifeReminder.schedule(this,store);}catch(RuntimeException ignored){note("已保存，系统暂时无法安排提醒");}
         offset=0;draw();queue(1800);
     }
-    private void time(String current,java.util.function.Consumer<String> assign){
+    void time(String current,java.util.function.Consumer<String> assign){
         LocalTime t=LocalTime.of(9,0);
         try{t=LocalTime.parse(current);}catch(Exception ignored){}
         TimePickerDialog dialog=new TimePickerDialog(this,(d,h,m)->assign.accept(String.format(Locale.ROOT,"%02d:%02d",h,m)),t.getHour(),t.getMinute(),true);
@@ -761,7 +810,29 @@ public class LifeActivity extends PrivateActivity {
                 link.setSelection(Math.max(0,ids.indexOf(r[7])));
             }
         });
-        java.util.function.BooleanSupplier unchanged=()->
+        int originalFlags=store.flags(r[0]),inherited=store.inherited(r,info[0]);
+        int initial=originalFlags|inherited;
+        LinearLayout privacy=add(form,box(false),-1,0,12);
+        privacy.setBackground(g.fill(surface,18,0));pad(privacy,14,5);
+        TextView scope=add(privacy,action("",false,()->{}),-1,0,0);
+        scope.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);pad(scope,0,0);
+        LinearLayout choices=add(privacy,box(false),-1,0,0);
+        choices.setVisibility(View.GONE);
+        Switch local=add(choices,new Switch(this),-1,0,0),noAI=add(choices,new Switch(this),-1,0,0);
+        local.setText("仅本机");noAI.setText("禁止 AI 读取");
+        local.setChecked((initial&1)!=0);noAI.setChecked((initial&2)!=0);
+        local.setEnabled((inherited&1)==0);noAI.setEnabled((inherited&2)==0);
+        java.util.function.IntSupplier mask=()->(local.isChecked()?1:0)|(noAI.isChecked()?2:0);
+        Runnable describePrivacy=()->scope.setText("隐私    "+(mask.getAsInt()==0?"默认":LifeStore.label(mask.getAsInt()))+"  ›");
+        for(Switch option:new Switch[]{local,noAI}){
+            option.setTextColor(ink);option.setMinHeight(g.dp(48));
+            option.setOnCheckedChangeListener((b,checked)->describePrivacy.run());
+        }
+        add(choices,text("启用任一限制后，不再同步、导出或提供给 AI。派生待办和下级计划继承限制。已发送和传输中的副本无法收回。"+
+            (inherited!=0?" 灰色选项由来源或上级决定。":""),13,muted,false),-1,0,6);
+        scope.setOnClickListener(v->choices.setVisibility(choices.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
+        describePrivacy.run();
+        java.util.function.BooleanSupplier unchanged=()->mask.getAsInt()==initial&&
             title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&info[2].equals(metadata(r[0])[2])&&
                date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
                alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
@@ -800,6 +871,7 @@ public class LifeActivity extends PrivateActivity {
         editor.setCancelable(false);
         editor.setOnDismissListener(d->{
             if(again&&!isDestroyed())queue(750);
+            if(!isDestroyed()&&LifeReminder.OPEN.equals(getIntent().getAction()))root.post(this::notices);
             if(searchPanel!=null&&!isDestroyed())searchPanel.refresh();
         });
         Window win=editor.getWindow();
@@ -849,7 +921,7 @@ public class LifeActivity extends PrivateActivity {
                 try{store.change("delete",r[0]);}catch(RuntimeException e){note("请先移走下级内容，再删除计划");return;}
                 editor.dismiss();refresh();
             })));
-        save.setOnClickListener(v->{
+        Runnable commitEdit=()->{
             int k=kind.getSelectedItemPosition();String[] a=r.clone();
             a[1]=""+k;a[2]=title.getText().toString().trim();a[3]=body.getText().toString();
             a[4]=date.getText().toString().trim();a[5]=start.getText().toString().trim();a[6]=end.getText().toString().trim();
@@ -864,6 +936,7 @@ public class LifeActivity extends PrivateActivity {
             if(k==6 && (a[5].isEmpty()||a[6].isEmpty())){note("日程需要日期和起止时间");return;}
             if(k<=1 && a[4].isEmpty())a[4]=LocalDate.now().toString();
             try{store.atomic(()->{
+                store.protect(a,info[0],mask.getAsInt());
                 store.save(a);
                 if(k!=3){info[0]="";info[1]="0";info[2]="";}
                 if(k>=3){info[3]="0";info[4]="";}
@@ -872,6 +945,12 @@ public class LifeActivity extends PrivateActivity {
             editor.dismiss();refresh();
             if(!a[9].isEmpty() && Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
                 requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
+        };
+        save.setOnClickListener(v->{
+            if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
+                .setMessage("保存后，这条记录可以参与同步、备份和 AI 引用。下级记录保留原限制。")
+                .setNegativeButton("取消",null).setPositiveButton("移除并保存",(d,i)->commitEdit.run()));
+            else commitEdit.run();
         });
     }
     private final Handler syncHandler=new Handler(Looper.getMainLooper());
@@ -907,6 +986,7 @@ public class LifeActivity extends PrivateActivity {
     @Override protected void pausePrivate(){
         if(searchPanel!=null)searchPanel.pause();
         if(viewport!=null)resumeY=viewport.getScrollY();
+        LifeReminder.unlisten(updateInbox);
         visible=false;watch(false);syncHandler.removeCallbacksAndMessages(null);
     }
     private void syncPage(int left){
@@ -934,6 +1014,7 @@ public class LifeActivity extends PrivateActivity {
                     b.apply(store);
                     if(b.pull){
                         LifeReminder.schedule(this,store);draw();
+                        if(center!=null)center.render();
                         if(searchPanel!=null&&accessible())searchPanel.refresh();
                     }
                     badge();
@@ -985,7 +1066,7 @@ public class LifeActivity extends PrivateActivity {
         kind.setSelection(getResources().getConfiguration().smallestScreenWidthDp>=600?1:0);
         add(form,kind,-1,0,6);
         CheckBox life=new CheckBox(this),power=new CheckBox(this);
-        life.setText("同步本机已有 "+store.record("count")[0]+" 条及后续生活记录");
+        life.setText("同步本机已有 "+store.record("mobileCount")[0]+" 条及后续非受限生活记录");
         power.setText("允许我的其他设备查看电量和充电状态");
         add(form,life,-1,0,3);add(form,power,-1,0,0);
         add(form,text("生活同步默认关闭。开启后请仅在一台设备上打开提醒。",13,muted,false),-1,0,3);
@@ -1067,7 +1148,7 @@ public class LifeActivity extends PrivateActivity {
             String value=code.getText().toString().trim();
             try{
                 LifeWire w=new LifeWire(value);if(w.deviceKey!=null)throw new IllegalArgumentException();
-                show(new AlertDialog.Builder(this).setTitle("确认开启加密同步？").setMessage(w.host+"\n\n将加入本机已有 "+store.record("count")[0]+" 条及后续记录。初次连接后，请在一台设备上开启生活提醒。")
+                show(new AlertDialog.Builder(this).setTitle("确认开启加密同步？").setMessage(w.host+"\n\n将加入本机已有 "+store.record("mobileCount")[0]+" 条及后续非受限记录。初次连接后，请在一台设备上开启生活提醒。")
                     .setNegativeButton("取消",null).setPositiveButton("确认开启",(a,i)->{
                         try{
                             LifeSync.pair(store,value);code.setText("");d.dismiss();
@@ -1130,7 +1211,7 @@ public class LifeActivity extends PrivateActivity {
                 message.append("\n").append(r[j+1]);
             }
             show(new AlertDialog.Builder(this).setTitle("对比记录").setMessage(message)
-                .setPositiveButton("恢复为副本",(a,j)->{store.execute("recover",id);refresh();})
+                .setPositiveButton("恢复为副本",(a,j)->{store.recover(id);refresh();})
                 .setNeutralButton("清除副本",(a,j)->show(new AlertDialog.Builder(this).setTitle("永久清除本机副本？")
                     .setNegativeButton("取消",null).setPositiveButton("清除",(x,y)->{store.execute("purge",id);badge();})))
                 .setNegativeButton("关闭",null));
@@ -1140,9 +1221,10 @@ public class LifeActivity extends PrivateActivity {
         boolean locked=paired();
         show(new AlertDialog.Builder(this).setTitle("本机备份 · 含私人正文").setItems(new String[]{locked?"导出加密备份":"导出未加密备份","恢复加密备份","恢复旧版明文备份"},(d,i)->{
             boolean export=i==0;
+            if(export&&"0".equals(store.record("mobileCount")[0])){note("没有可导出的非受限记录");return;}
             if(!export && !store.record("state")[0].isEmpty()){note("恢复前，请先暂停并解除资料库关联");return;}
-            show(new AlertDialog.Builder(this).setTitle(export?"导出全部私人记录？":"用备份替换本机记录？")
-                .setMessage(export?locked?"备份用资料库恢复密钥加密，请离线保管密钥。":"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"恢复会覆盖现有生活资料。请先另行备份，只选择自己的文件。")
+            show(new AlertDialog.Builder(this).setTitle(export?"导出非受限记录？":"用备份替换本机记录？")
+                .setMessage("受限记录不导出，恢复时保留。若编号冲突或缺少上级，整次恢复将取消。\n\n"+(export?locked?"备份用资料库恢复密钥加密，请离线保管密钥。":"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"恢复会覆盖现有生活资料。请先另行备份，只选择自己的文件。"))
                 .setNegativeButton("取消",null).setPositiveButton("选文件",(dialog,w)->{
                     Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/octet-stream":"*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true);

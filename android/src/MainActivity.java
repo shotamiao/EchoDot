@@ -883,6 +883,7 @@ public final class MainActivity extends PrivateActivity {
             else{
                 NotificationManager nm=getSystemService(NotificationManager.class);
                 for(FleetData device:Fleet.rows)nm.cancel("fleet",device.id);
+                LifeReminder.clearDevice(this,"fleet:");
                 drawFleet();
             }
         });notify.setChecked(group.getBoolean("notify",false));

@@ -23,7 +23,7 @@ function mobileComposer(stack,conversation,life,temp){
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
     if(draft||mem.size||target)btn(p,'清空输入',()=>{
-      draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+      draftSources=[];draft=answerText=target=lastPrompt=answerMode=answerTarget='';
       mem.clear();companion.schedule();keepCompanion();return render();
     },'sheet-action','close');
   }
@@ -47,7 +47,7 @@ function mobileComposer(stack,conversation,life,temp){
     input.style.height=Math.min(input.scrollHeight,Math.max(48,window.innerHeight*0.22))+'px';
     if(nearEnd)conversation.scrollTop=conversation.scrollHeight;
   }
-  input.oninput=()=>{draft=input.value;companion.schedule();fit();};
+  input.oninput=()=>{draft=input.value;if(!draft&&!target)draftSources=[];companion.schedule();fit();};
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   requestAnimationFrame(fit);
   let lastHeight=conversation.clientHeight;

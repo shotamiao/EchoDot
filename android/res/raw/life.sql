@@ -126,3 +126,52 @@
 /*androidUse*/INSERT OR REPLACE INTO studio_keys SELECT 1,provider,endpoint,model,sealed FROM android_profiles WHERE id=?
 /*androidUnset*/DELETE FROM studio_keys WHERE sealed=(SELECT sealed FROM android_profiles WHERE id=?)
 /*androidDelete*/DELETE FROM android_profiles WHERE id=?
+
+-- Android-only metadata. No fields are added to the shared ED1 wire format.
+/*mobileInitPrivacy*/CREATE TABLE IF NOT EXISTS entry_privacy(id TEXT PRIMARY KEY,flags INTEGER NOT NULL CHECK(flags BETWEEN 1 AND 3))
+/*mobileInitLinks*/CREATE TABLE IF NOT EXISTS mobile_links(source TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(source,id))
+/*mobileInitTargets*/CREATE INDEX IF NOT EXISTS mobile_targets ON mobile_links(id)
+/*mobileLink*/INSERT OR IGNORE INTO mobile_links VALUES(?,?)
+/*mobileOrigins*/SELECT flags FROM entry_privacy JOIN mobile_links ON source=entry_privacy.id WHERE mobile_links.id=?
+/*mobileCopyLinks*/INSERT OR IGNORE INTO mobile_links SELECT source,? FROM mobile_links WHERE id=?
+/*mobileInitSources*/CREATE INDEX IF NOT EXISTS derived_tasks ON android_details(source) WHERE source<>''
+/*mobileInitBlock*/CREATE TRIGGER IF NOT EXISTS block_private AFTER INSERT ON changes WHEN EXISTS(SELECT 1 FROM entry_privacy WHERE id=new.id) BEGIN DELETE FROM changes WHERE num=new.num; END
+/*mobileInitProtect*/CREATE TRIGGER IF NOT EXISTS cancel_private AFTER INSERT ON entry_privacy BEGIN DELETE FROM changes WHERE id=new.id; END
+/*mobileInitReadable*/CREATE VIEW IF NOT EXISTS readable_entries AS SELECT rowid AS rowid,* FROM entries WHERE id NOT IN (SELECT id FROM entry_privacy)
+/*mobileInitCards*/CREATE VIEW IF NOT EXISTS readable_cards AS SELECT * FROM studio_cards WHERE id NOT IN (SELECT id FROM entry_privacy)
+/*mobileBlockedParent*/SELECT 1 FROM synced_parents WHERE id=? AND parent IN (SELECT id FROM entry_privacy)
+/*mobileFlags*/SELECT flags FROM entry_privacy WHERE id=?
+/*mobilePrivate*/INSERT OR REPLACE INTO entry_privacy VALUES(?,?)
+/*mobilePublic*/DELETE FROM entry_privacy WHERE id=?
+/*mobileDerived*/SELECT id FROM entries WHERE parent=?1 UNION SELECT id FROM android_details WHERE source=?1 UNION SELECT id FROM mobile_links WHERE source=?1
+/*mobileChildren*/SELECT 1 FROM entry_privacy WHERE id IN (SELECT id FROM entries WHERE parent=?1 OR parent IN (SELECT id FROM entries WHERE parent=?1)) LIMIT 1
+/*mobileCount*/SELECT count(*) FROM readable_entries
+/*mobileRecover*/SELECT id,kind,title,body,day,start,end,parent,done,alarm FROM recycle WHERE ticket=?
+-- Local delivery states: 0 snoozed, 1 waiting for delivery, 2 delivered, 3 dismissed, 4 inbox only.
+/*mobileInitNotices*/CREATE TABLE IF NOT EXISTS mobile_notices(id TEXT PRIMARY KEY,at TEXT NOT NULL,state INTEGER NOT NULL,day TEXT NOT NULL DEFAULT '',start TEXT NOT NULL DEFAULT '',alarm TEXT NOT NULL DEFAULT '')
+/*mobileInitMute*/CREATE TABLE IF NOT EXISTS mobile_silent(id TEXT PRIMARY KEY)
+/*mobileInitRemove*/CREATE TRIGGER IF NOT EXISTS remove_notice AFTER DELETE ON entries BEGIN DELETE FROM mobile_notices WHERE id=old.id; DELETE FROM mobile_silent WHERE id=old.id; END
+/*mobileInitEdit*/CREATE TRIGGER IF NOT EXISTS revise_notice AFTER INSERT ON entries BEGIN DELETE FROM mobile_notices WHERE id=new.id AND (new.done=1 OR day<>new.day OR start<>new.start OR alarm<>new.alarm); END
+/*mobileInitDone*/CREATE TRIGGER IF NOT EXISTS finish_notice AFTER UPDATE OF done ON entries WHEN new.done=1 BEGIN DELETE FROM mobile_notices WHERE id=new.id; END
+/*mobileInitFuture*/CREATE VIEW IF NOT EXISTS mobile_future AS SELECT e.id,e.alarm AS at FROM entries e WHERE done=0 AND alarm<>'' AND NOT EXISTS(SELECT 1 FROM mobile_notices n WHERE n.id=e.id) AND ((SELECT primaryAlarm FROM sync_state)=1 OR id IN (SELECT id FROM entry_privacy)) UNION ALL SELECT id,at FROM mobile_notices WHERE state=0
+/*mobileNext*/SELECT min(at) FROM mobile_future
+/*mobileArrive*/INSERT OR IGNORE INTO mobile_notices SELECT e.id,e.alarm,1,e.day,e.start,e.alarm FROM entries e JOIN mobile_future f ON f.id=e.id WHERE f.at<=?
+/*mobileWake*/UPDATE mobile_notices SET state=1 WHERE state=0 AND at<=?
+/*mobilePending*/SELECT count(*) FROM mobile_notices WHERE state=1 AND id NOT IN (SELECT id FROM mobile_silent)
+/*mobileQuietItems*/UPDATE mobile_notices SET state=4 WHERE state=1 AND id IN (SELECT id FROM mobile_silent)
+/*mobileRemoveGroup*/DELETE FROM mobile_notices WHERE id LIKE 'fleet:%'
+/*mobileSent*/UPDATE mobile_notices SET state=2 WHERE state=1
+/*mobileBadge*/SELECT count(*) FROM mobile_notices WHERE state IN (1,2,4)
+/*mobileList*/SELECT a.id,a.at,e.kind,e.title,s.id IS NOT NULL,p.flags FROM (SELECT id,at,0 AS future FROM mobile_notices WHERE state IN (1,2,4) UNION ALL SELECT id,at,1 FROM mobile_future) a LEFT JOIN entries e ON e.id=a.id LEFT JOIN mobile_silent s ON s.id=a.id LEFT JOIN entry_privacy p ON p.id=a.id WHERE future=CAST(?1 AS INTEGER) ORDER BY CASE WHEN future=0 THEN a.at END DESC,a.at,a.id LIMIT 41 OFFSET ?2
+/*mobileSnooze*/UPDATE mobile_notices SET state=0,at=? WHERE id=? AND state IN (1,2,4)
+/*mobileDismiss*/UPDATE mobile_notices SET state=3 WHERE id=?
+/*mobileComplete*/UPDATE entries SET done=1 WHERE id=? AND kind=3 AND done=0
+/*mobileQuietDevices*/UPDATE mobile_notices SET state=4 WHERE state=1 AND (id LIKE 'fleet:%' OR id='charge')
+/*mobileMute*/INSERT OR IGNORE INTO mobile_silent VALUES(?)
+/*mobileUnmute*/DELETE FROM mobile_silent WHERE id=?
+/*mobileExtra*/INSERT OR REPLACE INTO mobile_notices(id,at,state,day) VALUES(?,?,?,?)
+/*mobileExtraDay*/SELECT day FROM mobile_notices WHERE id=?
+/*mobileRemove*/DELETE FROM mobile_notices WHERE id=?
+/*mobileSecondary*/DELETE FROM mobile_notices WHERE id IN (SELECT id FROM readable_entries) AND state IN (0,1,2,4)
+/*mobileClear*/UPDATE mobile_notices SET state=3 WHERE state IN (1,2,4)
+/*mobileVisible*/SELECT count(*) FROM mobile_notices WHERE state=2 AND id NOT IN (SELECT id FROM mobile_silent)

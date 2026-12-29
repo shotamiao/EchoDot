@@ -72,6 +72,7 @@ final class Fleet {
                     try{wire=load(c);}finally{
                         List<FleetData> previous=rows;settings(c).edit().clear().commit();rows=Collections.emptyList();low.clear();
                         for(FleetData r:previous)c.getSystemService(NotificationManager.class).cancel("fleet",r.id);
+                        LifeReminder.clearDevice(c,"fleet:");
                         if(Pulse.privateOnly&&!background(c))c.stopService(new Intent(c,Pulse.class));
                     }
                     wire.signed("logout");status="已退出同步";return;
@@ -101,9 +102,15 @@ final class Fleet {
     private static void alerts(Context c,List<FleetData> snapshot){
         if(!settings(c).getBoolean("notify",false)||c.getSystemService(KeyguardManager.class).isDeviceLocked())return;
         NotificationManager nm=c.getSystemService(NotificationManager.class);
-        if(!nm.areNotificationsEnabled())return;
         for(FleetData r:snapshot){
-            if(!r.trigger(low))continue;
+            boolean known=low.containsKey(r.id);
+            if(!r.trigger(low)){
+                if(known&&!low.containsKey(r.id)){
+                    nm.cancel("fleet",r.id);LifeReminder.clearDevice(c,"fleet:"+r.id);
+                }
+                continue;
+            }
+            if(!LifeReminder.device(c,"fleet:"+r.id)||!nm.areNotificationsEnabled())continue;
             NotificationChannel channel=new NotificationChannel("fleet1","多设备低电量",NotificationManager.IMPORTANCE_HIGH);
             channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
             nm.createNotificationChannel(channel);

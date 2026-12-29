@@ -183,7 +183,9 @@ final class LocalSearch extends Dialog {
                             if(Thread.currentThread().isInterrupted())return;
                             Hit h=new Hit();h.id=c.getString(0);h.title=c.getString(2);
                             h.meta=LifeStore.TYPES[c.getInt(1)]+"  "+c.getString(4)+"  "+c.getString(5);
-                            h.body=excerpt(c.getString(3),match,h);found.life.add(h);
+                            int mask=db.flags(h.id);
+                            h.body=mask==0?excerpt(c.getString(3),match,h):LifeStore.label(mask)+" · 打开查看正文";
+                            found.life.add(h);
                         }
                     }catch(RuntimeException e){found.unavailable=true;}
                 }

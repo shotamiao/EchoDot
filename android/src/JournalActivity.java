@@ -106,7 +106,7 @@ public final class JournalActivity extends PrivateActivity {
     }
     private void dispatch(String raw){
         String[] parts=raw.split("\\|",-1);
-        if(parts.length<2||!parts[0].matches("[0-9]{1,9}")||parts.length>224||stopped)return;
+        if(parts.length<2||!parts[0].matches("[0-9]{1,9}")||parts.length>261||stopped)return;
         String op=parts[1],status="ok";
         StringBuilder result=new StringBuilder();
         try(LifeStore db=new LifeStore(getApplicationContext())){
@@ -135,10 +135,23 @@ public final class JournalActivity extends PrivateActivity {
         runOnUiThread(()->{if(!stopped&&web!=null)web.evaluateJavascript(js,null);});
     }
     static void local(LifeStore db,String op,String[] a,StringBuilder result){
-        if(op.equals("batch")||op.equals("insert")){
-            if(a.length==0||a.length%6!=0||a.length>222||op.equals("insert")&&a.length!=6)throw new IllegalArgumentException();
+        if(op.equals("derived")){
+            if(a.length<7||a.length%6!=1||!a[0].matches("(?:[0-9a-f]{32}){1,128}"))throw new IllegalArgumentException();
             db.atomic(()->{
-                for(int i=0;i<a.length;i+=6)db.execute("studioInsert",Arrays.copyOfRange(a,i,i+6));
+                for(int i=1;i<a.length;i+=6){
+                    for(int j=0;j<a[0].length();j+=32)db.link(a[i],a[0].substring(j,j+32));
+                    if(db.flags(a[i+5])!=0)throw new LifeAssistant.Changed();
+                    db.execute("studioInsert",Arrays.copyOfRange(a,i,i+6));
+                }
+            });return;
+        }
+        if(op.equals("batch")||op.equals("insert")){
+            if(a.length==0||a.length%6!=0||a.length>258||op.equals("insert")&&a.length!=6)throw new IllegalArgumentException();
+            db.atomic(()->{
+                for(int i=0;i<a.length;i+=6){
+                    if(db.flags(a[i+5])!=0)throw new LifeAssistant.Changed();
+                    db.execute("studioInsert",Arrays.copyOfRange(a,i,i+6));
+                }
             });return;
         }
         final boolean write;

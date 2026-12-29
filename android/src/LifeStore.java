@@ -29,7 +29,14 @@ final class LifeStore implements AutoCloseable {
         try {
             db.execSQL("PRAGMA temp_store=MEMORY");
             try(Cursor cur=db.rawQuery("PRAGMA secure_delete=ON",null)){cur.moveToFirst();}
-            for(String k:sql.keySet())if(k.startsWith("init"))db.execSQL(sql.get(k));
+            for(String k:sql.keySet())if(k.startsWith("init")||k.equals("androidDetails")||k.startsWith("mobileInit"))db.execSQL(sql.get(k));
+            // Keep Windows' SQL and wire format unchanged. Only the native editor sees all rows.
+            for(String k:Arrays.asList("backup","studioGoals","studioMemory","studioHabits","studioTicks",
+                    "studioEntry","studioNotes","studioMonth","studioDay")){
+                String query=sql.get(k);
+                if(query!=null)sql.put(k,query.replace("FROM entries","FROM readable_entries")
+                    .replace("JOIN entries","JOIN readable_entries").replace("FROM studio_cards","FROM readable_cards"));
+            }
         }catch(RuntimeException e){close();throw e;}
     }
     public void close(){db.close();}
@@ -45,7 +52,58 @@ final class LifeStore implements AutoCloseable {
     String[] one(String id){
         try(Cursor c=read("one",id)){return c.moveToFirst()?fields(c):null;}
     }
-    String next(){try(Cursor c=read("next")){return c.moveToFirst()?c.getString(0):null;}}
+    int flags(String id){
+        if(id==null||id.isEmpty())return 0;
+        String[] data=record("mobileFlags",id);
+        return data==null?0:Integer.parseInt(data[0]);
+    }
+    static String label(int flags){
+        return flags==3?"仅本机 · 禁止 AI":flags==1?"仅本机":flags==2?"禁止 AI":"";
+    }
+    int inherited(String[] row,String source){
+        int mask=flags(source)|flags(row[7]);
+        try(Cursor c=read("mobileOrigins",row[0])){while(c.moveToNext())mask|=c.getInt(0);}
+        return mask;
+    }
+    void link(String id,String source){
+        if(source.isEmpty())return;
+        if(!source.matches("[0-9a-f]{32}")||flags(source)!=0||one(source)==null)throw new LifeAssistant.Changed();
+        execute("mobileLink",source,id);
+    }
+    // Caller holds the same transaction as the save. Tightening propagates to existing
+    // derivatives. Relaxing a source never publishes its children automatically.
+    void protect(String[] row,String source,int chosen){
+        if(!source.isEmpty())execute("mobileLink",source,row[0]);
+        int mask=chosen|inherited(row,source);
+        if(mask==0){execute("mobilePublic",row[0]);return;}
+        ArrayDeque<String> pending=new ArrayDeque<>();
+        Set<String> seen=new HashSet<>();
+        pending.add(row[0]);
+        while(!pending.isEmpty()){
+            String id=pending.remove();
+            if(!seen.add(id))continue;
+            execute("mobilePrivate",id,""+(id.equals(row[0])?mask:mask|flags(id)));
+            try(Cursor cur=read("mobileDerived",id)){
+                while(cur.moveToNext())pending.add(cur.getString(0));
+            }
+        }
+    }
+    void recover(String ticket){
+        atomic(()->{
+            String[] a=record("mobileRecover",ticket);
+            if(a==null)return;
+            String old=a[0];a[0]=fresh(0,"","")[0];
+            String[] parent=one(a[7]),meta=record("androidDetail",old);
+            if(parent==null||!parent[1].equals(a[1].equals("3")?"5":"4")){
+                a[7]="";if(a[1].equals("5"))a[1]="4";
+            }
+            execute("mobileCopyLinks",a[0],old);
+            protect(a,meta==null?"":meta[0],flags(old));
+            save(a);
+            if(meta!=null)execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
+            execute("purge",ticket);
+        });
+    }
     void change(String key,String id){db.execSQL(sql.get(key),new String[]{id});}
     String[] record(String name,String... args){
         try(Cursor c=read(name,args)){return c.moveToFirst()?fields(c):null;}
@@ -96,9 +154,14 @@ final class LifeStore implements AutoCloseable {
         if(line.length()==64){
             String id=new String(LifeWire.unhex(line),StandardCharsets.US_ASCII);
             if(!id.matches("[0-9a-f]{32}"))throw new IOException();
-            execute("receiveDelete",id);return;
+            if(flags(id)==0&&record("mobileChildren",id)==null)execute("receiveDelete",id);
+            return;
         }
-        String[] a=unpack(line);validate(a);execute("receive",a);
+        String[] a=unpack(line);validate(a);
+        if(flags(a[0])!=0||flags(a[7])!=0||record("mobileBlockedParent",a[7])!=null)return;
+        String[] old=one(a[0]);
+        if(old!=null&&!a[1].equals(old[1])&&record("mobileChildren",a[0])!=null)return;
+        execute("receive",a);
     }
     static String[] unpack(String s)throws IOException{
         String[] parts=s.split("\\t",-1);
@@ -117,14 +180,35 @@ final class LifeStore implements AutoCloseable {
         db.beginTransaction();
         try{
             execute("mute");
+            // Preserve excluded rows in memory and check their parent links against the new hierarchy.
+            db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
+            db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
+            db.execSQL("CREATE TEMP TABLE retained_silent AS SELECT * FROM mobile_silent WHERE id IN (SELECT id FROM retained)");
             for(int i:new int[]{3,5,4,0,1,2,6})db.execSQL("DELETE FROM entries WHERE kind="+i);
             int n=0;
             for(;;){
                 String s=lockedLine(wire,file,n,line(r),false);
                 if(n>0 && s.equals("END "+n) && r.read()==-1)break;
-                save(unpack(s));n++;
+                String[] a=unpack(s);
+                if(flags(a[0])!=0||flags(a[7])!=0)throw new IOException();
+                save(a);n++;
             }
             try(Cursor c=read("count")){if(!c.moveToFirst() || c.getInt(0)!=n)throw new IOException();}
+            try(Cursor cur=db.rawQuery("SELECT * FROM retained ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END",null)){
+                while(cur.moveToNext()){
+                    String[] a=fields(cur);
+                    if(!a[7].isEmpty()){
+                        String[] parent=one(a[7]);
+                        if(parent==null||!parent[1].equals(a[1].equals("3")?"5":"4"))throw new IOException();
+                    }
+                    save(a);
+                }
+            }
+            db.execSQL("INSERT INTO mobile_notices SELECT * FROM retained_notices");
+            db.execSQL("INSERT INTO mobile_silent SELECT * FROM retained_silent");
+            db.execSQL("DROP TABLE retained_notices");
+            db.execSQL("DROP TABLE retained_silent");
+            db.execSQL("DROP TABLE retained");
             execute("unmute");
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}

@@ -97,15 +97,18 @@ async function openNote(id){
   const row=(await rpc('entry',id))[0];if(!row)return notify('这条记录已移除');
   const [title,body,k,d]=row,p=dialog(types[k]+(d?' · '+md(d):''));
   el('h2',p,'',title);el('p',p,'prose',body);
-  const actions=div(p,'line');btn(actions,'用小铃整理',()=>useText(title+'\n'+body,'sort'),'soft');
+  const actions=div(p,'line');btn(actions,'用小铃整理',()=>useText(title+'\n'+body,'sort','',[id]),'soft');
   if(+k===4)btn(actions,'拆分目标',()=>useText(title+'\n'+body,'plan',id),'soft');
   if(!demo)btn(actions,'打开原记录',()=>{keepCompanion();return rpc('open',id);},'primary');
 }
-function write(kind,title='',body='',d=day){
+function write(kind,title='',body='',d=day,sources=[]){
   const p=dialog('写'+types[kind]),n=field(p,'标题',title),t=field(p,'正文',body,8192,'area'),when=field(p,'日期',d,10,'date');
   btn(p,'保存到'+types[kind],async()=>{
     if(!n.value.trim()||!when.value)return notify('请填写标题和日期');
-    await rpc('insert',uuid(),kind,n.value.trim(),t.value,when.value,'');await saved();
+    const row=[uuid(),kind,n.value.trim(),t.value,when.value,''];
+    if(mobileLife&&sources.length)await rpc('derived',sources.join(''),...row);
+    else await rpc('insert',...row);
+    await saved();
   },'primary');
 }
 async function calendar(root){

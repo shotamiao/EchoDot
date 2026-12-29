@@ -29,6 +29,7 @@ final class ChargeAlerts {
         prefs(c).edit().clear().apply();
         try{store().deleteEntry(ALIAS);}catch(Exception ignored){}
         c.getSystemService(NotificationManager.class).cancel(61);
+        LifeReminder.clearDevice(c,"charge");
         states.clear();next=0;status="";
     }
     static synchronized boolean save(Context c,String host,String token){
@@ -79,7 +80,7 @@ final class ChargeAlerts {
             int type=Portable.event(states.computeIfAbsent(f[0],k->new int[1]),Integer.parseInt(f[1]),Integer.parseInt(f[2]));
             if(type!=0)messages.add(name+(type==1?" 电量仅剩 "+f[1]+"%":" 已充满"));
         }
-        if(messages.isEmpty())return;
+        if(messages.isEmpty()||!LifeReminder.device(c,"charge"))return;
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         NotificationChannel channel=new NotificationChannel(CHANNEL,"跨设备电量",NotificationManager.IMPORTANCE_DEFAULT);
         channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);

@@ -63,7 +63,7 @@ function createCompanion(port){
     if(!book||temp||!dirty)return;
     change((r,w)=>{
       const has=!!draft.trim(),t=has?ensure(r):thread(r);
-      w[key(r)]=has?{draft,mode,target}:null;
+      w[key(r)]=has?{draft,mode,target,sources:draftSources}:null;
       if(!t)return;
       t.draft=has;
       if(has)t.at=Date.now();
@@ -80,6 +80,7 @@ function createCompanion(port){
     const r=current();
     if(!temp&&thread()?.draft&&!record)throw Error('无法读取草稿，请重新打开。');
     clearTimeout(timer);dirty=false;mem.clear();cache.clear();offset=0;focusId='';
+    draftSources=record?.sources||(record?.target?[record.target]:[]);
     draft=record?.draft||'';mode=r.life&&record?.mode||'talk';target=r.life&&record?.target||'';
     answerText=lastPrompt=answerMode=answerTarget='';
     requestToken++;
@@ -118,8 +119,8 @@ function createCompanion(port){
     if(thread()?.draft&&!record)throw Error('无法读取原会话的草稿，请重试。');
     temp=null;restore(record);return render();
   }
-  function saveReply(question,reply,kind,parent){
-    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent};
+  function saveReply(question,reply,kind,parent,sources=[]){
+    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent,sources};
     if(kind==='life'){
       Object.assign(turn,lifeAssistant.parse(reply));
       mode='talk';
@@ -131,9 +132,9 @@ function createCompanion(port){
       t.ids.push(turn.id);t.at=turn.at;t.draft=false;
       w[key(r,t.id,turn.id)]=turn;w[key(r)]=null;
     });
-    clearTimeout(timer);dirty=false;draft=target='';mem.clear();offset=0;
+    clearTimeout(timer);dirty=false;draftSources=[];draft=target='';mem.clear();offset=0;
   }
-  function recent(){
+  function recent(sources=new Set()){
     if(mode!=='talk')return '';
     const t=thread(),lines=[];let remaining=5000;
     const ids=temp||t?.ids||[];
@@ -142,6 +143,7 @@ function createCompanion(port){
       if(item.kind!=='talk')continue;
       const line='我：'+item.question+'\n'+current().name+'：'+item.reply;
       if(line.length>remaining)break;
+      for(const id of item.sources||[])sources.add(id);
       lines.unshift(line);remaining-=line.length+2;
     }
     return lines.join('\n\n');
@@ -311,7 +313,7 @@ function createCompanion(port){
     const stamp=new Date(item.at);
     sub(p,dateLabel(item.at)+' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes())+' · '+item.question.slice(0,128));
     if(item.kind==='talk')btn(p,'编辑后重发',()=>{
-      const edit=()=>{mem.clear();return setText(item.question,'talk','');};
+      const edit=()=>{mem.clear();return setText(item.question,'talk','',item.sources);};
       if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，修改后再预览发送。',edit,'替换');
       return edit();
     },'soft','pen');
@@ -322,11 +324,12 @@ function createCompanion(port){
     btn(p,'引用回复',()=>{
       const text='> '+item.reply.replace(/\n/g,'\n> ')+'\n'+draft;
       if(text.length>16000)return notify('引用后超过 16000 字，请先缩短草稿。');
+      draftSources=[...new Set([...draftSources,...(item.sources||[])])];
       draft=text;mode='talk';target='';schedule();return render();
     });
     if(current().life&&item.reply.length<=8192){
       const diary=item.kind==='review';
-      btn(p,diary?'另存为日记':'另存为备忘',()=>write(diary?1:2,diary?current().name+'复盘':item.question.slice(0,65),item.reply,today()));
+      btn(p,diary?'另存为日记':'另存为备忘',()=>write(diary?1:2,diary?current().name+'复盘':item.question.slice(0,65),item.reply,today(),item.sources||[]));
     }
     if(item.kind==='talk')btn(p,'从这里另开分支',()=>confirmAction('另开分支','复制截至这条消息的聊天问答和当前草稿，跳过生活助手操作。之后两边独立编辑。',()=>{
       // As in NextChat forkSession, allocate new message IDs for the independent copy.
@@ -369,6 +372,7 @@ function createCompanion(port){
     try{
       if(!undo){
         // Never replace the encrypted undo snapshot if a previous call timed out.
+        await checkSources(item.sources||[]);
         const existing=await rpc('lifeStates',item.id);
         if(!p?.isConnected)return;
         if(existing.length)return saved('已处理过这份草稿。');
@@ -413,7 +417,7 @@ function createCompanion(port){
       el('p',result,'prose',item.reply);
       if(!temp&&current().life&&item.kind==='plan'&&!item.saved){
         const plan=parsePlan(item.reply);
-        if(plan)btn(result,'核对并选择待办',()=>planForm(plan,item.parent,item.id),'primary').disabled=pendingAI;
+        if(plan)btn(result,'核对并选择待办',()=>planForm(plan,item.parent,item.id,item.sources||[]),'primary').disabled=pendingAI;
       }
     }
     if(offset)btn(root,'较新的消息',()=>{

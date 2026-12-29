@@ -31,17 +31,25 @@ function resumeCompanion(){
     answerText=data.answerText;answerMode=data.answerMode;answerTarget=data.answerTarget||'';lastPrompt=data.lastPrompt||'';
   }
 }
-function useText(text,p,id=''){
+// Keep only stable local IDs alongside drafts. A user can tighten access while a draft is parked.
+let draftSources=[];
+async function checkSources(ids){
+  if(!ids.length||!mobileLife)return;
+  for(const id of new Set(ids)){
+    if(!(await rpc('entry',id)).length)throw Error('引用的记录已移除或受限。请清空输入并重新选择，或取消附带最近问答。');
+  }
+}
+function useText(text,p,id='',sources=id?[id]:[]){
   if(pendingAI)return notify('请先等待当前回复结束。');
   if(companion){
     companion.init();
     if(companion.temporary||!companion.current().life)return notify('请先切换到允许使用生活助手的普通会话。');
-    if(draft.trim())return confirmAction('替换当前草稿？','当前角色未发送的文字将被替换。',()=>setText(text,p,id),'替换');
+    if(draft.trim())return confirmAction('替换当前草稿？','当前角色未发送的文字将被替换。',()=>setText(text,p,id,sources),'替换');
   }
-  return setText(text,p,id);
+  return setText(text,p,id,sources);
 }
-function setText(text,p,id){
-  draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
+function setText(text,p,id,sources){
+  draftSources=sources||[];draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
 }
 function endpoint(kind,url,model){
   const full=url.replace('{model}',model);
@@ -141,11 +149,13 @@ async function pickNote(){
   const include=new Map();let seq=0;
   const use=btn(p,'加入输入框',async()=>{
     if(!include.size)return notify('请先选择记录');
-    const rows=await Promise.all([...include.keys()].map(id=>rpc('entry',id)));
+    const picked=[...include.keys()];
+    const rows=await Promise.all(picked.map(id=>rpc('entry',id)));
+    if(rows.some(r=>!r.length))return notify('记录已移除或受限，请重新选择');
     const text=[draft,...rows.map(r=>r[0]?.slice(0,2).join('\n'))].filter(Boolean).join('\n\n');
     if(text.length>16000)return notify('合计超过 16000 字，请减少所选记录');
     if(token!==requestToken||page!=='ai')return;
-    draft=text;companion?.schedule();await render();
+    draftSources=[...new Set([...draftSources,...picked])];draft=text;companion?.schedule();await render();
   },'primary');
   p.insertBefore(use,list);
   async function show(offset=0){
@@ -187,7 +197,11 @@ async function previewSend(){
     if(scope!==requestToken||page!=='ai')return;
     for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
-  const recent=kind==='life'?null:companion?.recent();
+  const sources=[...draftSources],recentSources=new Set();
+  if(sources.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用。请清空输入或切换角色。');
+  await checkSources(sources);
+  if(scope!==requestToken||page!=='ai')return;
+  const recent=kind==='life'?null:companion?.recent(recentSources);
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
@@ -214,9 +228,13 @@ async function previewSend(){
   btn(p,'确认发送',async()=>{
     if(pendingAI||scope!==requestToken)return;
     const prompt=preview.textContent;
+    const references=[...new Set(include?.checked?[...sources,...recentSources]:sources)];
+    if(references.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用，请取消附带最近问答。');
     const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
       await render();
+      if(token!==requestToken)return;
+      await checkSources(references);
       if(token!==requestToken)return;
       const body=JSON.stringify(payload(cfg,prompt));
       const [[raw]]=profile
@@ -225,13 +243,13 @@ async function previewSend(){
       if(token!==requestToken)return;
       let reply;
       try{reply=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
-      if(companion)companion.saveReply(question,reply,kind,parent);
+      if(companion)companion.saveReply(question,reply,kind,parent,references);
       else{answerText=reply;lastPrompt=question;answerMode=kind;answerTarget=parent;}
     }finally{if(token===requestToken){pendingAI=false;if(page==='ai')await render();}}
   },'primary');
   btn(p,'返回编辑',hide);
 }
-function planForm(data,parent='',turnId=''){
+function planForm(data,parent='',turnId='',sources=draftSources){
   const p=dialog('核对计划');
   sub(p,parent?'已选目标保持原样，只添加下方阶段和待办。':'保存后会在「计划」中创建一个目标，原记录保持不变。');
   const goal=field(p,'目标',String(data.goal||'').slice(0,96));goal.disabled=!!parent;
@@ -265,7 +283,10 @@ function planForm(data,parent='',turnId=''){
       for(const [s,d] of tasks){rows.push(uuid(),3,s,'',d,mid);count++;}
     }
     if(!count)return notify('请保留至少一条待办');
-    await rpc('batch',...rows);answerText='';target='';
+    const refs=[...new Set([...sources,...(parent?[parent]:[])])];
+    if(mobileLife&&refs.length)await rpc('derived',refs.join(''),...rows);
+    else await rpc('batch',...rows);
+    answerText='';target='';
     if(turnId)companion.markSaved(turnId);
     await saved('已保存到计划 · '+count+' 条待办');
   },'primary');
@@ -321,7 +342,7 @@ async function assistant(root){
   }
   const box=div(dock,'card composer'),t=el('textarea',box);t.setAttribute('aria-label','给'+(companion?.current().name||'小铃')+'的内容');t.value=draft;t.placeholder=modes[mode][1];t.maxLength=16000;
   t.readOnly=pendingAI;
-  t.oninput=()=>{draft=t.value;companion?.schedule();};
+  t.oninput=()=>{draft=t.value;if(!draft&&!target)draftSources=[];companion?.schedule();};
   t.onkeydown=e=>{if(e.ctrlKey && e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   const row=div(box,'line compose-tools');
   if(life&&!temp&&mode!=='life')btn(row,'引用记录',pickNote,'chip','add').disabled=pendingAI;
@@ -336,7 +357,7 @@ async function assistant(root){
   sub(local,model);
   div(local,'flex');
   if(mode==='plan'&&life&&!temp)btn(local,'手动拆分',()=>planForm({goal:draft.split('\n')[0],stages:[{name:'第一阶段',tasks:['']}]},target),'chip soft').disabled=pendingAI;
-  btn(local,companion?'清空输入':'清空',()=>{draft=answerText=target=lastPrompt=answerMode=answerTarget='';mem.clear();pendingAI=false;requestToken++;companion?.schedule();keepCompanion();return render();},'chip').disabled=pendingAI;
+  btn(local,companion?'清空输入':'清空',()=>{draftSources=[];draft=answerText=target=lastPrompt=answerMode=answerTarget='';mem.clear();pendingAI=false;requestToken++;companion?.schedule();keepCompanion();return render();},'chip').disabled=pendingAI;
   if(answerText){
     el('p',conversation,'question prose',lastPrompt);
     const result=div(conversation,'reply stack'),plan=answerMode==='plan'?parsePlan(answerText):null;
