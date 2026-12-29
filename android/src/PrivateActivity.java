@@ -13,24 +13,68 @@ abstract class PrivateActivity extends Activity {
     private static final int CONFIRM=3062;
     private static final java.util.Set<PrivateActivity> started=new java.util.HashSet<>();
     private static boolean granted;
+    static final int CHAT=1,NOTES=2,MEMORY=4,ARCHIVE=8;
+    static final int ALL=CHAT|NOTES|MEMORY|ARCHIVE;
+    private static volatile int grants;
+    private volatile int exposed;
+    private int requested,configuration;
+    private Runnable approved,declined;
+    static int configured(Context c){return c.getSharedPreferences("private_gate",0).getInt("modules",0)&ALL;}
+    static boolean anyLock(Context c){return enabled(c)||configured(c)!=0;}
+    protected int initialModules(){return 0;}
+    protected final boolean allowed(int mask){return (configured(this)&mask&~grants)==0;}
+    private int required(){return initialModules()|exposed;}
+    private boolean locked(){return enabled(this)&&!granted||!allowed(required());}
+    protected final void releaseModules(){exposed=0;}
+    protected final void launchModule(int mask,Runnable launch){
+        int prior=exposed;
+        requireModules(mask,()->{exposed=prior;launch.run();});
+    }
+    protected final void requireModules(int mask,Runnable action){requireModules(mask,action,()->{});}
+    protected final void requireModules(int mask,Runnable action,Runnable cancel){
+        if(!accessible()||waiting||approved!=null){cancel.run();return;}
+        if(allowed(mask)){exposed|=mask;action.run();return;}
+        requested=mask;approved=action;declined=cancel;
+        verify(Purpose.MODULE);
+    }
+    private static final String[] LABELS={"聊天与角色","日记、备忘与收件箱","角色记忆","备份与回收站"};
+    private static String names(int mask){
+        java.util.ArrayList<String> result=new java.util.ArrayList<>();
+        for(int i=0;i<LABELS.length;i++)if((mask&(1<<i))!=0)result.add(LABELS[i]);
+        return String.join("、",result);
+    }
+    protected final void moduleSettings(){
+        if(!accessible()||waiting)return;
+        int original=configured(this);
+        configuration=original;
+        boolean[] selected=new boolean[LABELS.length];
+        for(int i=0;i<selected.length;i++)selected[i]=(original&(1<<i))!=0;
+        AlertDialog d=new AlertDialog.Builder(this).setTitle("单独锁定")
+            .setMultiChoiceItems(LABELS,selected,(dialog,index,on)->{
+                if(on)configuration|=1<<index;else configuration&=~(1<<index);
+            }).setNegativeButton("取消",null).setPositiveButton("验证并保存",(dialog,i)->{
+                if(original!=configuration&&accessible())verify(Purpose.SETTINGS);
+            }).create();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
+    }
     private boolean ready,resumed,active,waiting,retry;
     private Bundle initial;
     private Dialog curtain;
     private TextView hint;
     private final ArrayDeque<Runnable> pending=new ArrayDeque<>();
-    private enum Purpose { OPEN, ENABLE, DISABLE }
+    private enum Purpose { OPEN, ENABLE, DISABLE, MODULE, SETTINGS }
     private Purpose purpose;
     private CancellationSignal signal;
     private final BroadcastReceiver screenOff=new BroadcastReceiver(){
         @Override public void onReceive(Context c,Intent i){
-            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())&&enabled(c))lockNow();
+            if(Intent.ACTION_SCREEN_OFF.equals(i.getAction())&&anyLock(c))lockNow();
         }
     };
     static boolean enabled(Context c){
         return c.getSharedPreferences("private_gate",0).getBoolean("enabled",false);
     }
     static boolean concealPreviews(Context c){
-        return enabled(c)||c.getSharedPreferences("private_gate",0).getBoolean("quiet",false);
+        return anyLock(c)||c.getSharedPreferences("private_gate",0).getBoolean("quiet",false);
     }
     static void quiet(Context c,boolean quiet){
         c.getSharedPreferences("private_gate",0).edit().putBoolean("quiet",quiet).apply();
@@ -54,7 +98,7 @@ abstract class PrivateActivity extends Activity {
     protected void resumePrivate(){}
     protected void pausePrivate(){}
     protected void resultPrivate(int request,int result,Intent data){}
-    protected final boolean accessible(){return active&&(!enabled(this)||granted);}
+    protected final boolean accessible(){return active&&!locked();}
     protected final void whenAccessible(Runnable run){
         if(accessible())run.run();else pending.add(run);
     }
@@ -62,7 +106,7 @@ abstract class PrivateActivity extends Activity {
         super.onCreate(state);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         initial=state;
-        if(!enabled(this)||granted)initialize();
+        if(!locked())initialize();
     }
     private void initialize(){
         if(ready)return;
@@ -73,50 +117,57 @@ abstract class PrivateActivity extends Activity {
         IntentFilter filter=new IntentFilter(Intent.ACTION_SCREEN_OFF);
         if(Build.VERSION.SDK_INT>=33)registerReceiver(screenOff,filter,Context.RECEIVER_NOT_EXPORTED);
         else registerReceiver(screenOff,filter);
-        if(enabled(this)&&!granted)cover();
+        if(locked())cover();
     }
     @Override protected final void onResume(){
         super.onResume();resumed=true;
         if(isFinishing())return;
-        if(enabled(this)&&!granted){
+        if(locked()){
             cover();
             if(!waiting&&!retry&&!getSystemService(KeyguardManager.class).isDeviceLocked())verify(Purpose.OPEN);
         }else reveal();
     }
     private void reveal(){
-        if(!resumed||isFinishing()||isDestroyed()||(enabled(this)&&!granted))return;
+        if(!resumed||isFinishing()||isDestroyed()||locked())return;
         initialize();
         if(isFinishing())return;
-        if(curtain!=null){curtain.dismiss();curtain=null;hint=null;}
         if(!active){active=true;resumePrivate();}
+        if(curtain!=null){curtain.dismiss();curtain=null;hint=null;}
         while(accessible()&&!pending.isEmpty()&&!isFinishing())pending.remove().run();
     }
     @Override protected final void onPause(){
         resumed=false;
         if(active){active=false;pausePrivate();}
-        if(enabled(this)&&!isFinishing())cover();
+        if(anyLock(this)&&!isFinishing())cover();
         super.onPause();
     }
     @Override protected void onStop(){
         unregisterReceiver(screenOff);
         started.remove(this);
-        if(started.isEmpty()&&!isChangingConfigurations())granted=false;
+        if(started.isEmpty()&&!isChangingConfigurations()){granted=false;grants=0;}
         super.onStop();
     }
     @Override protected void onDestroy(){
         if(signal!=null)signal.cancel();
-        waiting=false;pending.clear();
+        waiting=false;approved=declined=null;pending.clear();
         if(curtain!=null)curtain.dismiss();
         super.onDestroy();
     }
     protected final void lockNow(){
-        if(!enabled(this))return;
-        granted=false;
+        if(!anyLock(this))return;
+        granted=false;grants=0;
+        for(PrivateActivity a:new java.util.ArrayList<>(started)){
+            if(a.signal!=null)a.signal.cancel();
+            a.signal=null;a.waiting=false;
+            if(a.declined!=null)a.declined.run();
+            a.approved=a.declined=null;
+        }
         for(PrivateActivity activity:new java.util.ArrayList<>(started))activity.concealWindow();
     }
     private void concealWindow(){
         if(active){active=false;pausePrivate();}
         cover();
+        if(!locked()&&resumed)reveal();
     }
     private void cover(){
         if(curtain!=null||isFinishing()||isDestroyed())return;
@@ -128,7 +179,7 @@ abstract class PrivateActivity extends Activity {
         LinearLayout layout=new LinearLayout(this);layout.setOrientation(LinearLayout.VERTICAL);
         layout.setGravity(Gravity.CENTER);layout.setBackgroundColor(g.base);
         int space=g.dp(28);layout.setPadding(space,space,space,space);
-        TextView title=new TextView(this);title.setText("回响已锁定");title.setTextColor(g.ink);
+        TextView title=new TextView(this);title.setText(!enabled(this)&&required()!=0?"私人内容已锁定":"回响已锁定");title.setTextColor(g.ink);
         title.setTextSize(25);title.setTypeface(Typeface.DEFAULT_BOLD);title.setGravity(Gravity.CENTER);
         title.setCompoundDrawablesWithIntrinsicBounds(null,g.icon("lock",49,g.accent),null,null);
         title.setCompoundDrawablePadding(g.dp(18));layout.addView(title);
@@ -152,22 +203,27 @@ abstract class PrivateActivity extends Activity {
     private void verify(Purpose why){
         if(waiting||!resumed||isFinishing())return;
         KeyguardManager km=getSystemService(KeyguardManager.class);
-        if(!km.isDeviceSecure()){notice("请先在系统设置中设置锁屏密码");return;}
         waiting=true;purpose=why;
+        if(!km.isDeviceSecure()){verified(false);notice("请先在系统设置中设置锁屏密码");return;}
         try{
             if(Build.VERSION.SDK_INT>=30)modern();
             else {
-                Intent prompt=km.createConfirmDeviceCredentialIntent("回响 EchoDot","验证手机锁屏凭据");
+                Intent prompt=km.createConfirmDeviceCredentialIntent("回响 EchoDot",reason());
                 if(prompt==null){verified(false);return;}
                 startActivityForResult(prompt,CONFIRM);
             }
         }catch(RuntimeException unavailable){verified(false);}
     }
+    private String reason(){
+        if(purpose==Purpose.SETTINGS)return "修改模块锁";
+        int missing=(required()|(purpose==Purpose.MODULE?requested:0))&configured(this)&~grants;
+        return missing==0?"验证手机锁屏凭据":"解锁"+names(missing);
+    }
     @android.annotation.TargetApi(30)
     private void modern(){
         CancellationSignal current=signal=new CancellationSignal();
         new android.hardware.biometrics.BiometricPrompt.Builder(this)
-            .setTitle("回响 EchoDot").setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
+            .setTitle("回响 EchoDot").setSubtitle(reason()).setAllowedAuthenticators(android.hardware.biometrics.BiometricManager.Authenticators.DEVICE_CREDENTIAL)
             .build().authenticate(current,getMainExecutor(),new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback(){
                 @Override public void onAuthenticationSucceeded(android.hardware.biometrics.BiometricPrompt.AuthenticationResult r){
                     if(signal==current)verified(true);
@@ -183,9 +239,28 @@ abstract class PrivateActivity extends Activity {
     private void verified(boolean ok){
         if(!waiting||isDestroyed()||isFinishing())return;
         waiting=false;signal=null;
-        if(!ok){retry=true;notice("未通过验证，可重新尝试");return;}
+        Runnable next=approved,cancel=declined;approved=declined=null;
+        if(!ok){
+            retry=locked();
+            if(cancel!=null)cancel.run();
+            notice("未通过验证，可重新尝试");return;
+        }
         retry=false;
-        if(purpose!=Purpose.OPEN){
+        if(purpose==Purpose.SETTINGS){
+            getSharedPreferences("private_gate",0).edit().putInt("modules",configuration).apply();
+            grants=0;refreshSurfaces(this);notice("模块锁已更新");
+            for(PrivateActivity a:new java.util.ArrayList<>(started))
+                if(a!=this&&a.locked())a.concealWindow();
+        }else if(purpose==Purpose.MODULE){
+            exposed|=requested;
+            grants|=required()&configured(this);
+            if(next!=null){
+                int mask=requested;
+                pending.add(()->{if(allowed(mask))next.run();else if(cancel!=null)cancel.run();});
+            }
+        }else if(purpose==Purpose.OPEN){
+            grants|=required()&configured(this);
+        }else{
             boolean enable=purpose==Purpose.ENABLE;
             getSharedPreferences("private_gate",0).edit().putBoolean("enabled",enable).apply();
             refreshSurfaces(this);notice(enable?"应用锁已开启":"应用锁已关闭");

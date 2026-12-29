@@ -115,6 +115,11 @@ final class NoticeCenter extends Dialog {
     }
     private void item(String[] r){
         String id=r[0];boolean extra=r[2]==null,care=id.equals("care"),silent="1".equals(r[4]);
+        if(!extra&&Integer.parseInt(r[2])<3&&!host.allowed(PrivateActivity.NOTES)){
+            LinearLayout locked=group();
+            locked.addView(button("记录已锁定 · 验证后查看",()->host.requireModules(PrivateActivity.NOTES,this::render)));
+            return;
+        }
         String kind=extra?(care?"陪伴":"设备"):LifeStore.TYPES[Integer.parseInt(r[2])];
         String title=extra?(care?"今天过得怎么样？":"查看设备电量"):r[3];
         if(id.startsWith("fleet:"))for(FleetData device:Fleet.rows)

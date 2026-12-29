@@ -105,6 +105,7 @@ function write(kind,title='',body='',d=day,sources=[]){
   const p=dialog('写'+types[kind]),n=field(p,'标题',title),t=field(p,'正文',body,8192,'area'),when=field(p,'日期',d,10,'date');
   btn(p,'保存到'+types[kind],async()=>{
     if(!n.value.trim()||!when.value)return notify('请填写标题和日期');
+    await unlockModule('notes');
     const row=[uuid(),kind,n.value.trim(),t.value,when.value,''];
     if(mobileLife&&sources.length)await rpc('derived',sources.join(''),...row);
     else await rpc('insert',...row);
@@ -252,7 +253,13 @@ async function render(){
   try{await ({calendar,habit:habits,review,ai:assistant})[page](root);}
   catch(e){if(generation===seq){root.replaceChildren();empty(root,'暂时无法读取本机资料。','重试',render);fail(e);}}
 }
-function go(p){page=p;window.scrollTo(0,0);return render();}
+async function unlockModule(name){
+  if(window.Journal?.hasModuleLock?.())await rpc('unlock',name);
+}
+async function go(p){
+  await unlockModule(p==='ai'?'chat':'notes');
+  page=p;window.scrollTo(0,0);return render();
+}
 function start(){
   window.flushJournal=()=>companion?.flush();
   resumeCompanion();

@@ -341,6 +341,7 @@ function answer(raw){
     return job.reject(Error('HTTP '+code+' · '+(why[code]||'服务未接受此请求')));
   }
   if(status==='stale')return job.reject(Error('模型连接已变化，请刷新配置并重新预览。'));
+  if(status==='locked')return job.reject(Error('模块仍已锁定。'));
   if(status==='changed')return job.reject(Error('记录已有变化或已撤销，本次没有改动。'));
   if(status==='listing')return job.reject(Error('此接口无法推导模型列表地址。'));
   if(status!=='ok')return job.reject(Error(status==='network'?'服务请求失败，请核对地址、模型、密钥和网络。':'操作失败，原记录未改动。'));
@@ -354,7 +355,7 @@ function rpc(op,...args){
     if(args.some(s=>String(s).includes('\0')))return reject(Error('文本包含无效字符。'));
     const id=String(++serial),raw=[id,op,...args.map(s=>hex(String(s)))].join('|');
     if(raw.length>500000)return reject(Error('选中的文字太长，请减少内容。'));
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:16000);
+    const timer=setTimeout(()=>{pending.delete(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:op==='unlock'?120000:16000);
     pending.set(id,{resolve,reject,timer});
     if(edge)edge.postMessage(raw);else window.Journal.post(raw);
   });
@@ -466,6 +467,7 @@ function write(kind,title='',body='',d=day,sources=[]){
   const p=dialog('写'+types[kind]),n=field(p,'标题',title),t=field(p,'正文',body,8192,'area'),when=field(p,'日期',d,10,'date');
   btn(p,'保存到'+types[kind],async()=>{
     if(!n.value.trim()||!when.value)return notify('请填写标题和日期');
+    await unlockModule('notes');
     const row=[uuid(),kind,n.value.trim(),t.value,when.value,''];
     if(mobileLife&&sources.length)await rpc('derived',sources.join(''),...row);
     else await rpc('insert',...row);
@@ -613,7 +615,13 @@ async function render(){
   try{await ({calendar,habit:habits,review,ai:assistant})[page](root);}
   catch(e){if(generation===seq){root.replaceChildren();empty(root,'暂时无法读取本机资料。','重试',render);fail(e);}}
 }
-function go(p){page=p;window.scrollTo(0,0);return render();}
+async function unlockModule(name){
+  if(window.Journal?.hasModuleLock?.())await rpc('unlock',name);
+}
+async function go(p){
+  await unlockModule(p==='ai'?'chat':'notes');
+  page=p;window.scrollTo(0,0);return render();
+}
 function start(){
   window.flushJournal=()=>companion?.flush();
   resumeCompanion();
@@ -1073,7 +1081,19 @@ function createCompanion(port){
   }
   async function memory(op,...args){
     if(temp)throw Error('临时聊天不使用记忆。');
-    if(current().id===original)return rpc(op,...args);
+    const owner=current().id;
+    await unlockModule('memory');
+    if(temp||current().id!==owner)throw Error('角色已切换，请重新打开记忆库。');
+    if(owner===original)return rpc(op,...args);
+    if(!current().memories){
+      const latest=read('root');
+      if(!latest||latest.revision!==book.revision)throw Error('角色资料已更新，请重新打开陪伴。');
+      for(const role of book.roles){
+        const saved=latest.roles.find(x=>x.id===role.id);
+        if(!Array.isArray(saved?.memories))throw Error('请重新解锁记忆库。');
+        role.memories=saved.memories;
+      }
+    }
     if(op==='memory')return current().memories;
     change(r=>{
       const [id,value]=args;
@@ -1582,11 +1602,13 @@ function resumeCompanion(){
 let draftSources=[];
 async function checkSources(ids){
   if(!ids.length||!mobileLife)return;
+  await unlockModule('notes');
   for(const id of new Set(ids)){
     if(!(await rpc('entry',id)).length)throw Error('引用的记录已移除或受限。请清空输入并重新选择，或取消附带最近问答。');
   }
 }
-function useText(text,p,id='',sources=id?[id]:[]){
+async function useText(text,p,id='',sources=id?[id]:[]){
+  await unlockModule('chat');
   if(pendingAI)return notify('请先等待当前回复结束。');
   if(companion){
     companion.init();
@@ -1691,6 +1713,7 @@ async function memories(select=false){
   }),'danger');
 }
 async function pickNote(){
+  await unlockModule('notes');
   const token=requestToken;
   const p=dialog('引用生活记录'),search=field(p,'按标题查找','','96','search'),list=div(p);
   const include=new Map();let seq=0;
@@ -1830,6 +1853,7 @@ function planForm(data,parent='',turnId='',sources=draftSources){
       for(const [s,d] of tasks){rows.push(uuid(),3,s,'',d,mid);count++;}
     }
     if(!count)return notify('请保留至少一条待办');
+    await unlockModule('notes');
     const refs=[...new Set([...sources,...(parent?[parent]:[])])];
     if(mobileLife&&refs.length)await rpc('derived',refs.join(''),...rows);
     else await rpc('batch',...rows);

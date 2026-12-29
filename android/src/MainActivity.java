@@ -33,7 +33,7 @@ public final class MainActivity extends PrivateActivity {
     private int pendingParts,page,choice,range=7;
     private final int[] positions=new int[4];
     private TextView notificationStatus,usageStatus,fleetSummary;
-    private Button lockAction,lockShortcut;
+    private Button lockAction,lockShortcut,moduleAction;
     private Switch quietAlerts;
     private ProgressBar chargeBar;
     private LinearLayout legacy;
@@ -307,7 +307,7 @@ public final class MainActivity extends PrivateActivity {
     private void searchOptions(){
         // Index fixed destinations only. Never index private names, values, keys or messages.
         String[][] destinations={
-            {"应用锁与立即锁定","2","appLock"},{"隐藏通知与桌面组件预览","2","quietAlerts"},
+            {"应用锁与立即锁定","2","appLock"},{"模块锁、聊天、日记、记忆与备份","2","moduleLock"},{"隐藏通知与桌面组件预览","2","quietAlerts"},
             {"应用用量、排行与每日预算","0","usage"},{"蓝牙耳机与电量","0","headsetState"},
             {"设备组、同步密码与低电提醒","3","fleetPanel"},{"私人空间与后台在线","3","space9"},
             {"旧版互联与只读密钥","3","legacy"},{"隐身与自动暂离","1","invisible"},
@@ -477,12 +477,13 @@ public final class MainActivity extends PrivateActivity {
         }
         LinearLayout security=panel(p,"私人空间","lock",14);
         lockAction=shortcut(security,"appLock","应用锁","lock",this::changeLock);
+        moduleAction=shortcut(security,"moduleLock","单独锁定","lock",this::moduleSettings);
         lockShortcut=shortcut(security,"lockNow","立即锁定","shield",this::lockNow);
         rule(security,0);
         quietAlerts=option(security,"quietAlerts","隐藏通知和组件详情",v->{
             quiet(this,quietAlerts.isChecked());privacyChanged();
         });
-        label(security,"开启应用锁时始终隐藏详情。生活提醒只显示通用提示。",13,g.secondary,4);
+        label(security,"离开应用或熄屏后重新验证。启用任一锁后隐藏通知与组件详情。模块锁只限制本机访问，不会停止同步。",13,g.secondary,4);
         privacyChanged();
         LinearLayout controls=panel(p,"通知与权限","shield",14);
         notificationStatus=shortcut(controls,"notifications","通知", "settings",this::notifications);
@@ -1072,6 +1073,8 @@ public final class MainActivity extends PrivateActivity {
         if(lockAction==null)return;
         boolean on=enabled(this);
         lockAction.setText(on?"应用锁  ·  已开启":"应用锁  ·  未开启");
+        moduleAction.setText("单独锁定  ·  "+(configured(this)==0?"未开启":Integer.bitCount(configured(this))+" 项"));
+        on=anyLock(this);
         lockShortcut.setVisibility(on?View.VISIBLE:View.GONE);
         quietAlerts.setChecked(concealPreviews(this));quietAlerts.setEnabled(!on);
     }

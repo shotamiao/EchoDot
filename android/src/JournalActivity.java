@@ -28,6 +28,7 @@ public final class JournalActivity extends PrivateActivity {
     private volatile boolean stopped;
     private volatile HttpsURLConnection active;
 
+    @Override protected int initialModules(){return getIntent().getBooleanExtra("companion",false)?CHAT:NOTES;}
     @Override protected void createPrivate(Bundle state){
         chats=new ChatVault(getApplicationContext());
         companion=getIntent().getBooleanExtra("companion",false);
@@ -95,9 +96,10 @@ public final class JournalActivity extends PrivateActivity {
         }
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
-        @JavascriptInterface public String chatRead(String key){return stopped?null:chats.read(key);}
+        @JavascriptInterface public boolean hasModuleLock(){return configured(JournalActivity.this)!=0;}
+        @JavascriptInterface public String chatRead(String key){return stopped||!allowed(CHAT)?null:chats.visible(key,allowed(MEMORY));}
         @JavascriptInterface public boolean chatWrite(String revision,String changes){
-            return !stopped && chats.write(revision,changes);
+            return !stopped&&allowed(CHAT)&&chats.saveVisible(revision,changes,allowed(MEMORY));
         }
         @JavascriptInterface public void post(String raw){
             if(stopped||raw==null||raw.length()>500000)return;
@@ -115,6 +117,17 @@ public final class JournalActivity extends PrivateActivity {
                 a[i]=new String(LifeWire.unhex(parts[i+2]),UTF_8);
                 if(a[i].indexOf(0)>=0)throw new IllegalArgumentException();
             }
+            if(op.equals("unlock")&&a.length==1){
+                int scope="memory".equals(a[0])?MEMORY:"chat".equals(a[0])?CHAT:"notes".equals(a[0])?NOTES:0;
+                if(scope==0)throw new IllegalArgumentException();
+                runOnUiThread(()->{
+                    if(!stopped)requireModules(scope,()->answer(parts[0],"ok"),()->answer(parts[0],"locked"));
+                });return;
+            }
+            int needed=op.matches("pin|edit|unpin|clear|memory")?MEMORY:
+                op.matches("month|day|goals|notes|entry|habits|check|ticks|uncheck|archive|restore|insert|batch|derived")?NOTES:
+                op.equals("back")||op.equals("open")?0:CHAT;
+            if(!allowed(needed)){answer(parts[0],"locked");return;}
             if(op.equals("back")||op.equals("open")){
                 String id=op.equals("open")?a[0]:"";
                 if(!id.isEmpty()&&!id.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
@@ -131,7 +144,10 @@ public final class JournalActivity extends PrivateActivity {
         catch(HttpFailure e){status="http"+e.code;}
         catch(Exception e){status=op.matches("askProfile|probe|discover")?"network":"error";}
         if(!status.equals("ok"))result.setLength(0);
-        final String js="answer("+org.json.JSONObject.quote(parts[0]+"\n"+status+result)+")";
+        answer(parts[0],status+result);
+    }
+    private void answer(String serial,String body){
+        final String js="answer("+org.json.JSONObject.quote(serial+"\n"+body)+")";
         runOnUiThread(()->{if(!stopped&&web!=null)web.evaluateJavascript(js,null);});
     }
     static void local(LifeStore db,String op,String[] a,StringBuilder result){

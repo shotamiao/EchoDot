@@ -43,12 +43,13 @@ public class LifeActivity extends PrivateActivity {
         }
     }
     private void notices(){
-        if(!accessible()||store==null||transferring||editor!=null&&editor.isShowing())return;
+        if(!accessible()||store==null||transferring||preview!=null||
+            (backups!=null&&backups.isShowing())||(editor!=null&&editor.isShowing()))return;
         if(LifeReminder.OPEN.equals(getIntent().getAction()))getIntent().setAction(null);
         try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
         if(center==null){
             center=new NoticeCenter(this,store,g);
-            center.setOnDismissListener(d->{center=null;if(!isDestroyed()&&accessible())draw();});
+            center.setOnDismissListener(d->{center=null;if(!isDestroyed()&&accessible()){releaseHome();draw();}});
         }
         center.render();if(!center.isShowing())center.show();
     }
@@ -60,6 +61,9 @@ public class LifeActivity extends PrivateActivity {
         }
     }
     private boolean transferring;
+    private LocalBackups.Preview preview;
+    private BackupCenter backups;
+    private AlertDialog transferDialog;
     private LinearLayout root,items;
     private ScrollView viewport;
     private int resumeY;
@@ -129,6 +133,9 @@ public class LifeActivity extends PrivateActivity {
     @Override protected void onDestroy(){
         if(searchPanel!=null)searchPanel.dismiss();
         if(timer!=null)timer.close();
+        if(backups!=null)backups.dismiss();
+        if(transferDialog!=null)transferDialog.dismiss();
+        clearPreview();
         if(center!=null){center.setOnDismissListener(null);center.dismiss();}
         if(editor!=null)editor.dismiss();
         if(store!=null)store.close();super.onDestroy();
@@ -136,6 +143,11 @@ public class LifeActivity extends PrivateActivity {
     private final int[] positions=new int[TABS.length],pages=new int[TABS.length];
     private int recordsPage=1,plansPage=4;
     private void select(int page){
+        if(page>=1&&page<=3){requireModules(NOTES,()->navigate(page));return;}
+        if((editor==null||!editor.isShowing())&&center==null&&searchPanel==null&&preview==null)releaseModules();
+        navigate(page);
+    }
+    private void navigate(int page){
         if(viewport!=null&&parent.isEmpty()){
             positions[tab]=viewport.getScrollY();pages[tab]=offset;
         }
@@ -164,9 +176,11 @@ public class LifeActivity extends PrivateActivity {
     }
     @Override protected void resumePrivate(){
         visible=true;LifeReminder.listen(updateInbox);
+        if(tab>=1&&tab<=3&&!allowed(NOTES)){tab=offset=0;parent="";}
         if(searchPanel!=null)searchPanel.refresh();
         UsageLedger.refreshIfEnabled(this);
         if(store!=null){
+            if(!transferring&&preview==null)LocalBackups.due(this);
             queue(600);PrivateDevice.tick(this);
             if(LifeReminder.OPEN.equals(getIntent().getAction())||center!=null)notices();
             else try{LifeReminder.schedule(this,store);}catch(RuntimeException e){note("系统暂时无法安排提醒");}
@@ -190,7 +204,11 @@ public class LifeActivity extends PrivateActivity {
         if(!accessible()||searchPanel!=null&&searchPanel.isShowing())return;
         searchPanel=new LocalSearch(this,g);searchPanel.open();
     }
-    void releaseSearch(LocalSearch panel){if(panel==searchPanel)searchPanel=null;}
+    private void releaseHome(){
+        if((tab==0||tab>=4)&&searchPanel==null&&center==null&&(editor==null||!editor.isShowing())
+                &&!transferring&&preview==null&&(backups==null||!backups.isShowing()))releaseModules();
+    }
+    void releaseSearch(LocalSearch panel){if(panel==searchPanel){searchPanel=null;releaseHome();}}
     void openFoundEntry(String id,int position){
         if(!accessible())return;
         String[] found=store.one(id);
@@ -199,8 +217,8 @@ public class LifeActivity extends PrivateActivity {
     }
     void openFoundChat(String role,String session,String turn){
         if(!accessible())return;
-        startActivityForResult(new Intent(this,JournalActivity.class).putExtra("companion",true)
-            .putExtra("target",role+":"+session+":"+turn),80);
+        launchModule(CHAT,()->startActivityForResult(new Intent(this,JournalActivity.class).putExtra("companion",true)
+            .putExtra("target",role+":"+session+":"+turn),80));
     }
     // The journal has its own quiet paper palette. No image downloads or animation loop.
     private int paper,ink,muted,accent,wash,rule;
@@ -268,7 +286,7 @@ public class LifeActivity extends PrivateActivity {
         LinearLayout week=add(items,box(true),-1,0,0);pad(week,8,2);
         LocalDate monday=day.minusDays(day.getDayOfWeek().getValue()-1);
         Set<String> active=new HashSet<>();
-        try(Cursor c=store.read("week",monday.toString(),monday.plusDays(6).toString())){
+        try(Cursor c=store.read(allowed(NOTES)?"week":"plannerWeek",monday.toString(),monday.plusDays(6).toString())){
             while(c.moveToNext())active.add(c.getString(0));
         }
         for(int i=0;i<7;i++){
@@ -286,7 +304,7 @@ public class LifeActivity extends PrivateActivity {
     void journal(boolean chat){
         Bundle args=new Bundle();
         args.putBoolean("companion",chat);
-        startActivityForResult(new Intent(this,JournalActivity.class).putExtras(args),80);
+        launchModule(chat?CHAT:NOTES,()->startActivityForResult(new Intent(this,JournalActivity.class).putExtras(args),80));
     }
     private void draw(){
         inboxBell=null;root.removeAllViews();
@@ -324,7 +342,7 @@ public class LifeActivity extends PrivateActivity {
             if(offset==0)focusCard();
             LinearLayout section=add(items,box(true),-1,0,8);pad(section,18,0);
             String[] totals=store.record("homeTotals",day.toString(),LocalDate.now().toString());
-            add(section,text("安排与记录",18,ink,true),0,1,0);
+            add(section,text(allowed(NOTES)?"安排与记录":"今日安排",18,ink,true),0,1,0);
             if(!totals[0].equals("0"))add(section,text("待办 "+totals[1]+"/"+totals[0],13,muted,false),-2,0,0);
             add(section,icon("plus","新建待办",()->create(3)),-2,0,0);
         }else{
@@ -345,7 +363,7 @@ public class LifeActivity extends PrivateActivity {
         }
         int count=0;
         String pos=""+offset;
-        try(Cursor c=tab==0?store.read("today",day.toString(),LocalDate.now().toString(),pos):
+        try(Cursor c=tab==0?store.read(allowed(NOTES)?"today":"plannerToday",day.toString(),LocalDate.now().toString(),pos):
             tab==4?store.read("androidTasks",taskFilter,LocalDate.now().toString(),pos):
             tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
             tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
@@ -360,7 +378,7 @@ public class LifeActivity extends PrivateActivity {
         }
         if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
         if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
-        if(lastCapture!=null){
+        if(lastCapture!=null&&allowed(NOTES)){
             LinearLayout undo=add(root,box(true),-1,0,0);pad(undo,16,0);undo.setBackground(g.fill(wash,0,0));
             add(undo,text("已存入"+(lastCapture.get(0)[1].equals("3")?"待办":"收件箱")+" · "+lastCapture.size()+" 条",14,ink,true),0,1,0);
             add(undo,action("撤销",false,this::undoQuick),-2,0,0);
@@ -403,7 +421,10 @@ public class LifeActivity extends PrivateActivity {
         add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
         add(options,action("通知中心与免打扰",false,()->{menu.dismiss();notices();}),-1,0,0);
         add(options,action("应用用量与预算",false,()->{menu.dismiss();startActivity(new Intent(this,UsageActivity.class));}),-1,0,0);
-        if(enabled(this))add(options,action("立即锁定",false,()->{menu.dismiss();lockNow();}),-1,0,0);
+        if(anyLock(this))add(options,action("立即锁定",false,()->{
+            menu.dismiss();releaseModules();tab=offset=0;parent="";lockNow();
+            if(!enabled(this))note("私人模块已锁定");
+        }),-1,0,0);
         add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
         syncBadge=add(options,text("",13,muted,false),-1,0,0);syncBadge.setGravity(Gravity.CENTER);badge();
         menu.setOnDismissListener(d->syncBadge=null);menu.show();
@@ -564,7 +585,8 @@ public class LifeActivity extends PrivateActivity {
             .setNegativeButton("取消",null).setNeutralButton("保留原提醒",(d,i)->{next[9]=old[9];apply.run();})
             .setPositiveButton("一起移动",(d,i)->apply.run()));
     }
-    private void quickCapture(){
+    private void quickCapture(){requireModules(NOTES,this::openCapture);}
+    private void openCapture(){
         if(editor!=null&&editor.isShowing())return;
         Dialog sheet=new Dialog(this,g.dark?android.R.style.Theme_Material_Dialog_NoActionBar:
             android.R.style.Theme_Material_Light_Dialog_NoActionBar);
@@ -620,11 +642,12 @@ public class LifeActivity extends PrivateActivity {
                 .setNegativeButton("返回编辑",null).setPositiveButton("确认保存",(d,i)->save.run()));
         }),-1,0,12);
         add(form,action("其他类型",false,()->{sheet.dismiss();chooseKind();}),-1,0,2);
-        sheet.setOnDismissListener(d->{quickDraft=input.getText().toString();if(again&&!isDestroyed())queue(750);});
+        sheet.setOnDismissListener(d->{releaseHome();quickDraft=input.getText().toString();if(again&&!isDestroyed())queue(750);});
         sheet.setContentView(scroll);sheet.show();w.setLayout(Math.min(g.dp(620),getResources().getDisplayMetrics().widthPixels),-2);
         input.requestFocus();
     }
-    private void undoQuick(){
+    private void undoQuick(){requireModules(NOTES,this::undoCapture);}
+    private void undoCapture(){
         List<String[]> rows=lastCapture;
         if(rows==null)return;
         try{
@@ -720,6 +743,12 @@ public class LifeActivity extends PrivateActivity {
         edit(r,exists,"",0);
     }
     private void edit(String[] r,boolean exists,String source,int sourcePosition){
+        if(r!=null&&(Integer.parseInt(r[1])<3||!source.isEmpty())){
+            requireModules(NOTES,()->showEditor(r,exists,source,sourcePosition));return;
+        }
+        showEditor(r,exists,source,sourcePosition);
+    }
+    private void showEditor(String[] r,boolean exists,String source,int sourcePosition){
         if(r==null){note("原记录已不存在");return;}
         String[] info=metadata(r[0]);
         if(!source.isEmpty()){info[0]=source;info[1]=""+sourcePosition;}
@@ -870,6 +899,7 @@ public class LifeActivity extends PrivateActivity {
         editor=new Dialog(this,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         editor.setCancelable(false);
         editor.setOnDismissListener(d->{
+            releaseHome();
             if(again&&!isDestroyed())queue(750);
             if(!isDestroyed()&&LifeReminder.OPEN.equals(getIntent().getAction()))root.post(this::notices);
             if(searchPanel!=null&&!isDestroyed())searchPanel.refresh();
@@ -949,7 +979,8 @@ public class LifeActivity extends PrivateActivity {
         save.setOnClickListener(v->{
             if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
                 .setMessage("保存后，这条记录可以参与同步、备份和 AI 引用。下级记录保留原限制。")
-                .setNegativeButton("取消",null).setPositiveButton("移除并保存",(d,i)->commitEdit.run()));
+                .setNegativeButton("取消",null).setPositiveButton("移除并保存",(d,i)->requireModules(kind.getSelectedItemPosition()<3?NOTES:0,commitEdit)));
+            else if(kind.getSelectedItemPosition()<3)requireModules(NOTES,commitEdit);
             else commitEdit.run();
         });
     }
@@ -1051,7 +1082,8 @@ public class LifeActivity extends PrivateActivity {
         d.setOnDismissListener(v->{h.removeCallbacksAndMessages(null);value.setText("");});
         generate.run();
     }
-    private void account(){
+    private void account(){requireModules(NOTES|MEMORY,this::openAccount);}
+    private void openAccount(){
         if(store.record("spaceGet")!=null){deviceList();return;}
         if(paired()){note("请先暂停旧版同步，再登录私人空间");return;}
         LinearLayout form=box(false);pad(form,22,4);
@@ -1137,7 +1169,8 @@ public class LifeActivity extends PrivateActivity {
                 if(w!=null)new Thread(()->{try{w.signed("logout");}catch(Exception ignored){}},"space-logout").start();
             }));
     }
-    private void activation(){
+    private void activation(){requireModules(NOTES|MEMORY,this::pairDevice);}
+    private void pairDevice(){
         LinearLayout form=box(false);pad(form,22,8);
         add(form,text("确认后，已有及新增生活记录将加密同步至配对串中的私人服务。设备状态网站不参与。请仅使用自己的配对串。",14,muted,false),-1,0,0);
         EditText code=field(form,"粘贴本设备配对串","",368,false);
@@ -1176,8 +1209,8 @@ public class LifeActivity extends PrivateActivity {
             if(item.equals("我的设备")||item.equals("登录私人空间")){account();return;}
             if(item.equals("密码工具")){passwordTool();return;}
             if(item.equals("旧版配对设备")){activation();return;}
-            if(item.equals("冲突与回收站")){bin();return;}
-            if(item.equals("本机备份与恢复")){options();return;}
+            if(item.equals("冲突与回收站")){requireModules(ARCHIVE|NOTES|MEMORY,this::bin);return;}
+            if(item.equals("本机备份与恢复")){requireModules(ARCHIVE|NOTES|MEMORY,this::options);return;}
             if(item.endsWith("生活提醒")){
                 store.execute("alarmRole",primary?"0":"1");LifeReminder.schedule(this,store);
                 if(!primary&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
@@ -1218,13 +1251,19 @@ public class LifeActivity extends PrivateActivity {
         }));
     }
     private void options(){
+        if(transferring||backups!=null&&backups.isShowing())return;
+        backups=new BackupCenter(this,g,store);
+        backups.setOnDismissListener(d->{if(d==backups)backups=null;});
+        backups.show();backups.getWindow().setLayout(-1,-1);
+    }
+    void portable(){
         boolean locked=paired();
-        show(new AlertDialog.Builder(this).setTitle("本机备份 · 含私人正文").setItems(new String[]{locked?"导出加密备份":"导出未加密备份","恢复加密备份","恢复旧版明文备份"},(d,i)->{
+        show(new AlertDialog.Builder(this).setTitle("便携文件 · 含私人正文").setItems(new String[]{locked?"导出加密备份":"导出未加密备份","预览加密备份","预览明文备份"},(d,i)->{
             boolean export=i==0;
             if(export&&"0".equals(store.record("mobileCount")[0])){note("没有可导出的非受限记录");return;}
             if(!export && !store.record("state")[0].isEmpty()){note("恢复前，请先暂停并解除资料库关联");return;}
-            show(new AlertDialog.Builder(this).setTitle(export?"导出非受限记录？":"用备份替换本机记录？")
-                .setMessage("受限记录不导出，恢复时保留。若编号冲突或缺少上级，整次恢复将取消。\n\n"+(export?locked?"备份用资料库恢复密钥加密，请离线保管密钥。":"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"恢复会覆盖现有生活资料。请先另行备份，只选择自己的文件。"))
+            show(new AlertDialog.Builder(this).setTitle(export?"导出非受限记录？":"打开备份预览？")
+                .setMessage("受限记录不导出，恢复时保留。若编号冲突或缺少上级，整次恢复将取消。\n\n"+(export?locked?"备份用资料库恢复密钥加密，请离线保管密钥。":"文件未加密。请选择可信的本机文件夹，勿保存到公共或云端目录。":"先校验文件和条目数量，确认后才会写入。请选择自己的文件。"))
                 .setNegativeButton("取消",null).setPositiveButton("选文件",(dialog,w)->{
                     Intent intent=new Intent(export?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
                         .addCategory(Intent.CATEGORY_OPENABLE).setType(export?"application/octet-stream":"*/*").putExtra(Intent.EXTRA_LOCAL_ONLY,true);
@@ -1242,40 +1281,93 @@ public class LifeActivity extends PrivateActivity {
             return;
         }
         if(req<71||req>74||code!=RESULT_OK||data==null||data.getData()==null||transferring)return;
+        requireModules(ARCHIVE|NOTES|MEMORY,()->readPortable(req,data));
+    }
+    private void readPortable(int req,Intent data){
         if(req==73){
             LinearLayout form=box(false);pad(form,20,8);
             EditText recovery=field(form,"64 位恢复密钥","",64,false);
             recovery.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
             show(new AlertDialog.Builder(this).setTitle("解密本机备份").setView(form).setNegativeButton("取消",null)
-                .setPositiveButton("解密并恢复",(d,i)->{
+                .setPositiveButton("解密并预览",(d,i)->{
                     String key=recovery.getText().toString();recovery.setText("");
                     if(!key.matches("[a-f0-9]{64}")){note("恢复密钥格式错误");return;}
                     fileTransfer(req,data,new LifeWire(LifeWire.unhex(key)));
                 }));
         }else fileTransfer(req,data,null);
     }
+    void snapshot(){
+        transfer("正在创建加密副本…","已创建本机副本",(app,local)->{
+            LocalBackups.save(app,local,"manual");return null;
+        },false);
+    }
+    void previewSnapshot(File file){
+        if(!store.record("state")[0].isEmpty()){note("请先暂停同步并解除资料库关联");return;}
+        transfer("正在校验本机副本…","",(app,local)->LocalBackups.open(app,local,file),false);
+    }
     private void fileTransfer(int req,Intent data,LifeWire recovery){
+        boolean export=req==71||req==74;
+        transfer(export?"正在导出…":"正在校验备份…",export?"已导出便携文件":"",(app,local)->{
+            if(export){
+                LifeWire lock=req==74?LifeSync.unlock(local.record("credential")[0]):null;
+                try(OutputStream out=app.getContentResolver().openOutputStream(data.getData(),"wt")){local.backup(out,lock);}
+                return null;
+            }
+            try(InputStream in=app.getContentResolver().openInputStream(data.getData())){
+                return LocalBackups.preview(app,local,in,recovery);
+            }
+        },false);
+    }
+    private void clearPreview(){
+        if(preview!=null){preview.close();preview=null;}
+    }
+    private void reviewRestore(){
+        LocalBackups.Preview exact=preview;
+        if(exact==null)return;
+        AlertDialog review=show(new AlertDialog.Builder(this).setTitle("核对恢复范围").setMessage(exact.description)
+            .setNegativeButton("取消",null).setPositiveButton("确认替换",(d,i)->{
+                if(!accessible()||transferring||preview!=exact||!allowed(ARCHIVE|NOTES|MEMORY))return;
+                preview=null;
+                transfer("正在保留当前副本并恢复…","已恢复生活记录",(app,local)->{
+                    try{exact.apply(app,local);}finally{exact.close();}
+                    try{LifeReminder.schedule(app,local);}catch(RuntimeException ignored){}
+                    return null;
+                },true);
+            }));
+        review.setOnDismissListener(d->{if(preview==exact){clearPreview();releaseHome();}});
+    }
+    private interface Transfer {LocalBackups.Preview run(Context app,LifeStore local)throws Exception;}
+    private void transfer(String title,String success,Transfer work,boolean applying){
+        if(transferring||!accessible())return;
         transferring=true;
-        AlertDialog busy=show(new AlertDialog.Builder(this).setMessage("正在处理本机资料…").setCancelable(false));
+        AlertDialog busy=transferDialog=show(new AlertDialog.Builder(this).setMessage(title).setCancelable(false));
         Context app=getApplicationContext();
         new Thread(()->{
-            boolean success=false;
-            try(LifeStore local=new LifeStore(app)){
-                if(req==71||req==74){
-                    LifeWire lock=req==74?LifeSync.unlock(local.record("credential")[0]):null;
-                    try(OutputStream out=app.getContentResolver().openOutputStream(data.getData(),"wt")){local.backup(out,lock);}
-                }
-                else{
-                    try(InputStream in=app.getContentResolver().openInputStream(data.getData())){local.restore(in,recovery);}
-                    try{LifeReminder.schedule(app,local);}catch(RuntimeException ignored){}
-                }
-                success=true;
-            }catch(Exception ignored){}
-            boolean ok=success;
+            LocalBackups.Preview loaded=null;
+            String error=null;
+            try(LifeStore local=new LifeStore(app)){loaded=work.run(app,local);}
+            catch(LifeStore.Linked e){error="请先暂停同步并解除资料库关联";}
+            catch(LifeStore.Conflict e){error="备份与受限记录冲突或缺少上级，已取消恢复";}
+            catch(LifeStore.Stale e){error="本机内容已变化，请重新核对";}
+            catch(LocalBackups.Empty e){error="没有可备份的非受限记录";}
+            catch(LocalBackups.Safety e){error="无法保留恢复前副本，未替换记录";}
+            catch(Exception e){error="操作失败，请检查文件、密钥和可用空间。原记录已保留。";}
+            LocalBackups.Preview result=loaded;
+            String failure=error;
             runOnUiThread(()->{
-                transferring=false;if(isDestroyed())return;busy.dismiss();
-                note(ok?(req==71||req==74)?"备份已导出":"已恢复":"操作失败，请检查文件和可用空间");
-                if(ok&&(req==72||req==73))select(0);
+                transferring=false;
+                if(isDestroyed()||isFinishing()){if(result!=null)result.close();return;}
+                busy.dismiss();transferDialog=null;
+                preview=result;
+                whenAccessible(()->{
+                    if(failure!=null){clearPreview();releaseHome();note(failure);return;}
+                    if(result!=null){reviewRestore();return;}
+                    if(applying){
+                        lastCapture=null;parent="";day=LocalDate.now();offset=0;select(0);
+                    }
+                    releaseHome();note(success);
+                    if(!applying&&paired())queue(1500);
+                });
             });
         },"local-backup").start();
     }

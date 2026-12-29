@@ -65,6 +65,10 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 本机副本与模块锁
+
+2026-12-30 更新。[LocalBackups.java](android/src/LocalBackups.java) 参考 [Aegis · VaultBackupManager](https://github.com/beemdevelopment/Aegis/blob/d5b5246efee1fa2c0cf2466e3df87a4f8b33a2f8/app/src/main/java/com/beemdevelopment/aegis/vault/VaultBackupManager.java#L147-L190) 的版本保留流程。先完成新副本，再从应用匹配的文件中按时间清理旧版本。EchoDot 分开保留手动、自动和恢复前副本，复用项目的 LifeWire、Android Keystore 和系统凭据界面。没有复制上游代码或引入新依赖。
+
 ## Android 通知中心与免打扰
 
 2026-12-30 更新。[LifeReminder.java](android/src/LifeReminder.java) 参考 [Kai · HeartbeatManager.kt](https://github.com/SimonSchubert/Kai/blob/819eeb7c86a5e38a88b733e1b14899d9616457ca/composeApp/src/commonMain/kotlin/com/inspiredandroid/kai/data/HeartbeatManager.kt#L56-L70) 的开关、本地时间和触发时机判断。EchoDot 使用本机定时问候和跨午夜免打扰，不读取系统通知、短信或邮件。[NoticeCenter.java](android/src/NoticeCenter.java) 沿用项目的 Glass 配色、分段选择和分组列表。此处仅参考交互及逻辑，没有复制上游代码或资源。

@@ -47,6 +47,46 @@ final class ChatVault {
         if(!id.matches("root|[dt]:[0-9a-f]{32}:[0-9a-f]{32}(:[0-9a-f]{32})?"))throw new IllegalArgumentException();
         return (ALIAS+":"+id).getBytes(UTF_8);
     }
+    // Role memories share the encrypted index with the chat list. Never expose the
+    // arrays to a locked view, or replace them with empty lists when saving a draft.
+    synchronized String visible(String id,boolean memory){
+        String raw=read(id);
+        if(memory||!"root".equals(id)||raw==null||raw.isEmpty())return raw;
+        try{
+            JSONObject root=new JSONObject(raw);
+            org.json.JSONArray roles=root.getJSONArray("roles");
+            for(int i=0;i<roles.length();i++)roles.getJSONObject(i).remove("memories");
+            return root.toString();
+        }catch(Exception invalid){return null;}
+    }
+    synchronized boolean saveVisible(String expected,String raw,boolean memory){
+        try{
+            if(raw==null||raw.length()>8000000)return false;
+            JSONObject changes=new JSONObject(raw);
+            org.json.JSONArray next=changes.getJSONObject("root").getJSONArray("roles");
+            boolean merge=!memory;
+            for(int i=0;i<next.length();i++)merge|=!next.getJSONObject(i).has("memories");
+            if(!merge)return write(expected,raw);
+            String original=read("root");
+            if(original==null)return false;
+            java.util.Map<String,org.json.JSONArray> prior=new java.util.HashMap<>();
+            if(!original.isEmpty()){
+                org.json.JSONArray before=new JSONObject(original).getJSONArray("roles");
+                for(int i=0;i<before.length();i++){
+                    JSONObject role=before.getJSONObject(i);
+                    prior.put(role.getString("id"),role.getJSONArray("memories"));
+                }
+            }
+            for(int i=0;i<next.length();i++){
+                JSONObject role=next.getJSONObject(i);
+                org.json.JSONArray saved=prior.remove(role.getString("id"));
+                if(!memory||!role.has("memories"))
+                    role.put("memories",saved==null?new org.json.JSONArray():saved);
+            }
+            if(!memory&&!prior.isEmpty())return false;
+            return write(expected,changes.toString());
+        }catch(Exception invalid){return false;}
+    }
     synchronized String read(String id){
         try{
             open();

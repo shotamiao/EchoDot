@@ -73,11 +73,12 @@ final class LocalSearch extends Dialog {
         types=box(true);strip.addView(types);root.addView(strip);
         for(int i=0;i<TYPES.length;i++){
             final int index=i;
-            button(types,TYPES[i],()->{type=index;filters();restart();});
+            int k=KINDS[i],scope=k==-2?PrivateActivity.CHAT:k>=0&&k<3?PrivateActivity.NOTES:0;
+            button(types,TYPES[i],()->host.requireModules(scope,()->{if(!disposed){type=index;filters();restart();}}));
         }
         LinearLayout filters=box(true);root.addView(filters);
         dates=button(filters,"所有日期",this::dateMenu);
-        roleButton=button(filters,"当前角色",this::roleMenu);
+        roleButton=button(filters,"当前角色",()->{if(host.allowed(PrivateActivity.CHAT))roleMenu();else host.requireModules(PrivateActivity.CHAT,this::refresh);});
         roleButton.setSingleLine();roleButton.setEllipsize(TextUtils.TruncateAt.END);
         roleButton.setLayoutParams(new LinearLayout.LayoutParams(0,-2,1));
         scroll=new ScrollView(host);results=box(false);scroll.addView(results);
@@ -115,7 +116,7 @@ final class LocalSearch extends Dialog {
             t.setBackground(g.touch(i==type?g.quiet:0,16));t.setTextColor(i==type?g.accent:g.secondary);
         }
         roleButton.setVisibility(type<2?View.VISIBLE:View.GONE);
-        roleButton.setText("角色 · "+roles.getOrDefault(role,"当前")+"  ⌄");
+        roleButton.setText(host.allowed(PrivateActivity.CHAT)?"角色 · "+roles.getOrDefault(role,"当前")+"  ⌄":"解锁聊天");
     }
     private void popup(Dialog d){
         picker=d;d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
@@ -163,6 +164,8 @@ final class LocalSearch extends Dialog {
         ui.removeCallbacksAndMessages(null);
         String word=input.getText().toString().trim(),chosen=role,lo=from,hi=through;
         int kind=KINDS[type],life=lifeLimit,chat=chatLimit,y=reset?0:scroll.getScrollY();
+        boolean notes=host.allowed(PrivateActivity.NOTES),chatOpen=host.allowed(PrivateActivity.CHAT);
+        if(!chatOpen){roles.clear();role=active="";filters();}
         boolean blank=word.isEmpty()&&lo.isEmpty()&&kind==-1;
         results.removeAllViews();
         if(blank)text(results,"输入关键词或选择类型。聊天只搜索选中的角色。",14,g.secondary,false);
@@ -178,7 +181,7 @@ final class LocalSearch extends Dialog {
                 Found found=new Found();
                 Pattern match=Pattern.compile(Pattern.quote(word),Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
                 if(!blank&&kind!=-2){
-                    try(LifeStore db=host.openStore();Cursor c=db.read("globalSearch",word,""+kind,lo,hi,""+(life+1))){
+                    try(LifeStore db=host.openStore();Cursor c=db.read(notes?"globalSearch":"plannerGlobalSearch",word,""+kind,lo,hi,""+(life+1))){
                         while(c.moveToNext()){
                             if(Thread.currentThread().isInterrupted())return;
                             Hit h=new Hit();h.id=c.getString(0);h.title=c.getString(2);
@@ -189,7 +192,7 @@ final class LocalSearch extends Dialog {
                         }
                     }catch(RuntimeException e){found.unavailable=true;}
                 }
-                if(kind<0&&!Thread.currentThread().isInterrupted()){
+                if(chatOpen&&kind<0&&!Thread.currentThread().isInterrupted()){
                     try{chats(found,chosen,lo,hi,match,blank,chat);}
                     catch(Exception e){found.unavailable=true;}
                 }
@@ -199,10 +202,12 @@ final class LocalSearch extends Dialog {
                         roles.clear();roles.putAll(found.names);role=found.chosen;active=found.active;filters();
                     }
                     if(blank){
+                        if(!notes||!chatOpen)text(results,"锁定的内容不会出现在结果里，选择对应分类即可解锁。",14,g.secondary,false);
                         if(found.unavailable)text(results,"聊天资料暂时无法读取，生活记录仍可搜索。",14,g.warning,false);
                         return;
                     }
                     results.removeAllViews();
+                    if(kind==-1&&(!notes||!chatOpen))button(results,"解锁后搜索全部",()->host.requireModules(PrivateActivity.NOTES|PrivateActivity.CHAT,this::refresh));
                     if(!found.life.isEmpty())section("生活记录",found.life,life,false,match);
                     if(!found.chats.isEmpty())section("聊天 · "+roles.get(role),found.chats,chat,true,match);
                     if(found.unavailable)text(results,"部分本机资料暂时无法读取。",14,g.warning,false);
@@ -215,7 +220,7 @@ final class LocalSearch extends Dialog {
     private void chats(Found out,String selected,String lo,String hi,Pattern match,boolean blank,int limit)throws Exception{
         ChatVault vault=new ChatVault(host.getApplicationContext());
         try{
-            String raw=vault.read("root");
+            String raw=vault.visible("root",false);
             if(raw==null)throw new IllegalStateException();
             if(raw.isEmpty())return;
             JSONObject root=new JSONObject(raw);out.active=root.getString("active");

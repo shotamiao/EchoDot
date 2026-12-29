@@ -150,7 +150,19 @@ function createCompanion(port){
   }
   async function memory(op,...args){
     if(temp)throw Error('临时聊天不使用记忆。');
-    if(current().id===original)return rpc(op,...args);
+    const owner=current().id;
+    await unlockModule('memory');
+    if(temp||current().id!==owner)throw Error('角色已切换，请重新打开记忆库。');
+    if(owner===original)return rpc(op,...args);
+    if(!current().memories){
+      const latest=read('root');
+      if(!latest||latest.revision!==book.revision)throw Error('角色资料已更新，请重新打开陪伴。');
+      for(const role of book.roles){
+        const saved=latest.roles.find(x=>x.id===role.id);
+        if(!Array.isArray(saved?.memories))throw Error('请重新解锁记忆库。');
+        role.memories=saved.memories;
+      }
+    }
     if(op==='memory')return current().memories;
     change(r=>{
       const [id,value]=args;

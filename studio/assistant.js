@@ -35,11 +35,13 @@ function resumeCompanion(){
 let draftSources=[];
 async function checkSources(ids){
   if(!ids.length||!mobileLife)return;
+  await unlockModule('notes');
   for(const id of new Set(ids)){
     if(!(await rpc('entry',id)).length)throw Error('引用的记录已移除或受限。请清空输入并重新选择，或取消附带最近问答。');
   }
 }
-function useText(text,p,id='',sources=id?[id]:[]){
+async function useText(text,p,id='',sources=id?[id]:[]){
+  await unlockModule('chat');
   if(pendingAI)return notify('请先等待当前回复结束。');
   if(companion){
     companion.init();
@@ -144,6 +146,7 @@ async function memories(select=false){
   }),'danger');
 }
 async function pickNote(){
+  await unlockModule('notes');
   const token=requestToken;
   const p=dialog('引用生活记录'),search=field(p,'按标题查找','','96','search'),list=div(p);
   const include=new Map();let seq=0;
@@ -283,6 +286,7 @@ function planForm(data,parent='',turnId='',sources=draftSources){
       for(const [s,d] of tasks){rows.push(uuid(),3,s,'',d,mid);count++;}
     }
     if(!count)return notify('请保留至少一条待办');
+    await unlockModule('notes');
     const refs=[...new Set([...sources,...(parent?[parent]:[])])];
     if(mobileLife&&refs.length)await rpc('derived',refs.join(''),...rows);
     else await rpc('batch',...rows);

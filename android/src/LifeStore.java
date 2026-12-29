@@ -15,7 +15,8 @@ final class LifeStore implements AutoCloseable {
     static final String[] TYPES={"收件箱","日记","备忘","待办","目标","里程碑","日程"};
     static File file(Context c){return new File(c.getNoBackupFilesDir(),"life-v1.db");}
     LifeStore(Context c){this(c,null);}
-    LifeStore(Context c,String source){
+    LifeStore(Context c,String source){this(c,source,false);}
+    private LifeStore(Context c,String source,boolean scratch){
         try(BufferedReader in=new BufferedReader(source==null?
             new InputStreamReader(c.getResources().openRawResource(R.raw.life),StandardCharsets.UTF_8):new StringReader(source))){
             String s;
@@ -24,9 +25,10 @@ final class LifeStore implements AutoCloseable {
             }
         }catch(IOException e){throw new IllegalStateException();}
         // Do not silently delete the user's diary on a corruption error.
-        db=SQLiteDatabase.openDatabase(file(c).getPath(),null,SQLiteDatabase.CREATE_IF_NECESSARY|SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+        db=scratch?SQLiteDatabase.create(null):SQLiteDatabase.openDatabase(file(c).getPath(),null,SQLiteDatabase.CREATE_IF_NECESSARY|SQLiteDatabase.NO_LOCALIZED_COLLATORS,
             damaged->{throw new IllegalStateException("Cannot read local store");});
         try {
+            if(scratch)db.setMaximumSize(32L*1024*1024);
             db.execSQL("PRAGMA temp_store=MEMORY");
             try(Cursor cur=db.rawQuery("PRAGMA secure_delete=ON",null)){cur.moveToFirst();}
             for(String k:sql.keySet())if(k.startsWith("init")||k.equals("androidDetails")||k.startsWith("mobileInit"))db.execSQL(sql.get(k));
@@ -170,6 +172,46 @@ final class LifeStore implements AutoCloseable {
             ByteBuffer.wrap(LifeWire.unhex(parts[i]))).toString();
         return parts;
     }
+    static LifeStore stage(Context c,InputStream stream,LifeWire wire)throws IOException{
+        LifeStore sandbox=new LifeStore(c,null,true);
+        try{sandbox.restore(stream,wire);return sandbox;}
+        catch(IOException|RuntimeException e){sandbox.close();throw e;}
+    }
+    String revision(){return record("mobileRevision")[0];}
+    static final class Conflict extends IOException {}
+    static final class Linked extends IOException {}
+    static final class Stale extends IOException {}
+    void checkRestore(LifeStore sandbox,String expected)throws IOException{
+        if(!record("state")[0].isEmpty())throw new Linked();
+        if(!expected.equals(revision()))throw new Stale();
+        try(Cursor c=sandbox.read("mobileIncoming")){
+            while(c.moveToNext())if(flags(c.getString(0))!=0)throw new Conflict();
+        }
+        try(Cursor c=read("mobilePrivateRows")){
+            while(c.moveToNext()){
+                String parent=c.getString(1);
+                if(parent.isEmpty()||flags(parent)!=0)continue;
+                String[] p=sandbox.one(parent);
+                if(p==null||!p[1].equals(c.getInt(2)==3?"5":"4"))throw new Conflict();
+            }
+        }
+        if(!expected.equals(revision()))throw new Stale();
+    }
+    void commitRestore(LifeStore sandbox,String expected)throws IOException{
+        db.beginTransaction();
+        try{
+            checkRestore(sandbox,expected);
+            replace(()->{
+                int n=0;
+                try(Cursor c=sandbox.read("mobileIncoming")){
+                    while(c.moveToNext()){save(fields(c));n++;}
+                }
+                return n;
+            });
+            db.setTransactionSuccessful();
+        }finally{db.endTransaction();}
+    }
+    private interface Importer {int load()throws IOException;}
     void restore(InputStream stream)throws IOException{restore(stream,null);}
     void restore(InputStream stream,LifeWire wire)throws IOException{
         if(!record("state")[0].isEmpty())throw new IOException();
@@ -177,14 +219,7 @@ final class LifeStore implements AutoCloseable {
         String header=line(r);
         if(wire==null?!header.equals("EchoDot-Life/1"):!header.matches("EchoDot-Locked/1 [a-f0-9]{32}"))throw new IOException();
         String file=wire==null?"":header.substring(header.lastIndexOf(' ')+1);
-        db.beginTransaction();
-        try{
-            execute("mute");
-            // Preserve excluded rows in memory and check their parent links against the new hierarchy.
-            db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
-            db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
-            db.execSQL("CREATE TEMP TABLE retained_silent AS SELECT * FROM mobile_silent WHERE id IN (SELECT id FROM retained)");
-            for(int i:new int[]{3,5,4,0,1,2,6})db.execSQL("DELETE FROM entries WHERE kind="+i);
+        replace(()->{
             int n=0;
             for(;;){
                 String s=lockedLine(wire,file,n,line(r),false);
@@ -193,7 +228,21 @@ final class LifeStore implements AutoCloseable {
                 if(flags(a[0])!=0||flags(a[7])!=0)throw new IOException();
                 save(a);n++;
             }
-            try(Cursor c=read("count")){if(!c.moveToFirst() || c.getInt(0)!=n)throw new IOException();}
+            return n;
+        });
+    }
+    private void replace(Importer importer)throws IOException{
+        db.beginTransaction();
+        try{
+            if(!record("state")[0].isEmpty())throw new Linked();
+            execute("mute");
+            // Preserve excluded rows in memory and check their parent links against the new hierarchy.
+            db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
+            db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
+            db.execSQL("CREATE TEMP TABLE retained_silent AS SELECT * FROM mobile_silent WHERE id IN (SELECT id FROM retained)");
+            for(int i:new int[]{3,5,4,0,1,2,6})db.execSQL("DELETE FROM entries WHERE kind="+i);
+            int n=importer.load();
+            try(Cursor c=read("count")){if(n<1||!c.moveToFirst()||c.getInt(0)!=n)throw new IOException();}
             try(Cursor cur=db.rawQuery("SELECT * FROM retained ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END",null)){
                 while(cur.moveToNext()){
                     String[] a=fields(cur);

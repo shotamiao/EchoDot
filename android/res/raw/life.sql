@@ -128,6 +128,19 @@
 /*androidDelete*/DELETE FROM android_profiles WHERE id=?
 
 -- Android-only metadata. No fields are added to the shared ED1 wire format.
+/*mobileInitPlanner*/CREATE VIEW IF NOT EXISTS planner_cards AS SELECT * FROM studio_cards WHERE kind>=3
+/*plannerWeek*/SELECT DISTINCT day FROM planner_cards WHERE day BETWEEN ?1 AND ?2
+/*plannerToday*/SELECT * FROM planner_cards WHERE day=?1 OR (?1=?2 AND kind=3 AND done=0 AND day<?1) ORDER BY done,CASE WHEN day<>'' AND day<?1 THEN 0 WHEN start<>'' THEN 1 WHEN kind=3 THEN 2 ELSE 3 END,start,seq DESC LIMIT 41 OFFSET ?3
+/*plannerGlobalSearch*/SELECT c.id,c.kind,c.title,e.body,c.day,c.start FROM planner_cards c JOIN entries e ON e.id=c.id WHERE (?2='-1' OR c.kind=CAST(?2 AS INTEGER)) AND (?3='' OR c.day BETWEEN ?3 AND ?4) AND (?1='' OR instr(lower(c.title),lower(?1))>0 OR instr(lower(e.body),lower(?1))>0) ORDER BY c.seq DESC LIMIT ?5
+/*mobileInitVersion*/CREATE TABLE IF NOT EXISTS mobile_revision(slot INTEGER PRIMARY KEY,revision INTEGER NOT NULL)
+/*mobileInitSeed*/INSERT OR IGNORE INTO mobile_revision VALUES(1,0)
+/*mobileInitAdded*/CREATE TRIGGER IF NOT EXISTS mobile_added AFTER INSERT ON entries BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitChanged*/CREATE TRIGGER IF NOT EXISTS mobile_changed AFTER UPDATE ON entries BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitRemoved*/CREATE TRIGGER IF NOT EXISTS mobile_removed AFTER DELETE ON entries BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileRevision*/SELECT revision FROM mobile_revision WHERE slot=1
+/*mobileIncoming*/SELECT * FROM entries ORDER BY CASE kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,rowid
+/*mobilePrivateRows*/SELECT id,parent,kind FROM entries WHERE id IN (SELECT id FROM entry_privacy)
+/*mobilePreview*/SELECT kind,count(*) FROM studio_cards GROUP BY kind ORDER BY kind
 /*mobileInitPrivacy*/CREATE TABLE IF NOT EXISTS entry_privacy(id TEXT PRIMARY KEY,flags INTEGER NOT NULL CHECK(flags BETWEEN 1 AND 3))
 /*mobileInitLinks*/CREATE TABLE IF NOT EXISTS mobile_links(source TEXT NOT NULL,id TEXT NOT NULL,PRIMARY KEY(source,id))
 /*mobileInitTargets*/CREATE INDEX IF NOT EXISTS mobile_targets ON mobile_links(id)

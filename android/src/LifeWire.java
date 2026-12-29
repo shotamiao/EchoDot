@@ -12,7 +12,9 @@ final class LifeWire {
     String deviceKey;
     boolean power;
     private final String token;
-    private final SecretKeySpec key;
+    private final java.security.Key key;
+    private LifeWire(java.security.Key local){key=local;host=vault=token="";}
+    static LifeWire localBackup(java.security.Key key){return new LifeWire(key);}
     static final int LIMIT=1060000;
     LifeWire(byte[] recovery){
         if(recovery.length!=32)throw new IllegalArgumentException();
