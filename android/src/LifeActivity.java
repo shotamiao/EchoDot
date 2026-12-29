@@ -124,6 +124,7 @@ public class LifeActivity extends Activity {
     }
     @Override protected void onResume(){
         super.onResume();visible=true;
+        UsageLedger.refreshIfEnabled(this);
         if(store!=null){
             queue(600);PrivateDevice.tick(this);
             if(getIntent().getBooleanExtra("space9",false)){getIntent().removeExtra("space9");account();}
@@ -345,6 +346,7 @@ public class LifeActivity extends Activity {
         menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         add(options,action("手帐 · 日历、习惯与复盘",false,()->{menu.dismiss();journal(false);}),-1,0,0);
         add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
+        add(options,action("应用用量与预算",false,()->{menu.dismiss();startActivity(new Intent(this,UsageActivity.class));}),-1,0,0);
         add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
         syncBadge=add(options,text("",13,muted,false),-1,0,0);syncBadge.setGravity(Gravity.CENTER);badge();
         menu.setOnDismissListener(d->syncBadge=null);menu.show();

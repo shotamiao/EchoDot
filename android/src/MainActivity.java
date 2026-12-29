@@ -7,9 +7,7 @@ import android.content.*;
 import android.content.pm.PackageManager;
 import android.graphics.*;
 import android.content.res.ColorStateList;
-import android.text.SpannableString;
-import android.text.style.RelativeSizeSpan;
-import android.text.style.ForegroundColorSpan;
+import android.app.NotificationManager;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import android.os.*;
@@ -32,7 +30,11 @@ public final class MainActivity extends Activity {
     private Button restoreIcon;
     private Switch share,power,headset,record,standby;
     private boolean waitingForAccess,visible;
-    private int pendingParts,page,choice,range=7,selected;
+    private int pendingParts,page,choice,range=7;
+    private final int[] positions=new int[4];
+    private TextView notificationStatus,usageStatus,fleetSummary;
+    private ProgressBar chargeBar;
+    private LinearLayout legacy;
     private static final int[] options={Beacon.UPTIME,Beacon.SCREEN,Beacon.LOCK,Beacon.SYNC,
         Beacon.CHARGE,Beacon.FAST,Beacon.LOW,Beacon.LEFT,Beacon.RIGHT,Beacon.CASE};
     private static final String[] labels={"开机时长","屏幕亮灭","锁屏状态","最近成功同步时间",
@@ -41,12 +43,11 @@ public final class MainActivity extends Activity {
     private final Button[] nav=new Button[4];
     private final LinearLayout[] pages=new LinearLayout[4];
     private final String[] icons={"overview","shield","settings","screen"};
-    private final String[] tabs={"本机","公开范围","设置","互联"};
+    private final String[] tabs={"本机","隐私","设置","设备组"};
     private ScrollView scroller;
-    private TextView status,detail,privacy,network,today,heroLabel,syncLine,summary,notice,
-        dateLabel,valueLabel,charge,uptime,screen,lock,audio,synced,standbyHint,visibleCount;
-    private Button days7,days30,previous,next,gear,btGrant;
-    private Glass.Plot graph;
+    private TextView status,detail,privacy,network,today,heroLabel,syncLine,
+        charge,uptime,screen,lock,audio,synced,standbyHint,visibleCount;
+    private Button gear,btGrant;
     private DevicePower sensors;
     private final ExecutorService audioWorker=Executors.newSingleThreadExecutor();
     private boolean reading;
@@ -141,8 +142,8 @@ public final class MainActivity extends Activity {
         b.setSwitchPadding(dp(12));b.setMinHeight(dp(50));b.setSwitchMinWidth(dp(47));
         b.setSaveEnabled(false);b.setBackground(g.touch(0,12));
         int[][] states={{android.R.attr.state_checked},{}};
-        b.setThumbTintList(new ColorStateList(states,new int[]{g.button,g.pick(0xfffaffff,0xffadbed0)}));
-        b.setTrackTintList(new ColorStateList(states,new int[]{g.pick(0xff94d7ed,0xff3376a2),g.pick(0xffa3b4c3,0xff52667e)}));
+        b.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+        b.setTrackTintList(new ColorStateList(states,new int[]{g.pick(0xff239f52,0xff30b956),g.pick(0xffc5c5cc,0xff55555c)}));
         b.setOnClickListener(listener);add(p,b,0);return b;
     }
 
@@ -155,6 +156,7 @@ public final class MainActivity extends Activity {
         g=new Glass(this,choice);
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
         super.onCreate(state);
+        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
         if(state==null&&openSharedText(getIntent())){finish();return;}
         // Keep notification and update intents on the original device routes.
         if(state==null && Intent.ACTION_MAIN.equals(getIntent().getAction())){
@@ -167,7 +169,6 @@ public final class MainActivity extends Activity {
             page=state.getInt("page",0);
             pendingParts=state.getInt("requestedParts",0);
             waitingForAccess=state.getBoolean("waitingForAccess");
-            selected=state.getInt("day",0);
         }
         range=local.prefs.getInt("range",7)==30?30:7;
         build(state!=null?state.getString("draft",""):prefs.getString("url",""),
@@ -232,12 +233,13 @@ public final class MainActivity extends Activity {
         scroller.addView(stack,new ScrollView.LayoutParams(-1,-2));
         for(int i=0;i<4;i++){
             pages[i]=box(false);pages[i].setPadding(0,dp(4),0,dp(5));add(stack,pages[i],0);
+            label(pages[i],new String[]{"这台手机","隐私与分享","设置","我的设备"}[i],30,g.ink,0).setTypeface(Typeface.DEFAULT_BOLD);
         }
         home(pages[0]);privacy(pages[1]);settings(pages[2],address,secret);interconnect(pages[3],address);
         LinearLayout dock=row(root,5);dock.setBackground(g.surface(Glass.DOCK));pad(dock,5,5);
-        for(int i=0;i<4;i++){
+        for(int i:new int[]{0,3,1,2}){
             final int j=i;
-            Button b=nav[i]=button("tab"+i,tabs[i],13,v->go(j,0));
+            Button b=nav[i]=button("tab"+i,tabs[i],13,v->go(j,j==page?0:positions[j]));
             pad(b,3,7);grow(dock,b);
         }
         setContentView(root);
@@ -246,6 +248,7 @@ public final class MainActivity extends Activity {
     }
 
     private void go(int index,int offset){
+        if(page!=index)positions[page]=scroller.getScrollY();
         if(page==3 && index!=3)lockPeers("已锁定");
         page=index;
         if(index==3 && peerUrl.getText().length()==0)peerUrl.setText(url.getText());
@@ -266,50 +269,108 @@ public final class MainActivity extends Activity {
         scroller.post(()->{if(page==index)scroller.scrollTo(0,offset);});
     }
 
+    private void usage(){startActivity(new Intent(this,UsageActivity.class));}
+    private Button shortcut(LinearLayout p,String tag,String name,String icon,Runnable run){
+        Button b=button(tag,name,16,v->run.run());b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+        b.setTypeface(Typeface.DEFAULT);b.setTextColor(g.ink);pad(b,1,8);
+        b.setCompoundDrawablesRelativeWithIntrinsicBounds(g.icon(icon,21,g.accent),null,g.icon("next",16,g.secondary),null);
+        b.setCompoundDrawablePadding(dp(10));add(p,b,0);return b;
+    }
+    private void systemSettings(String action){
+        Intent intent=new Intent(action);
+        if(Settings.ACTION_APPLICATION_DETAILS_SETTINGS.equals(action))
+            intent.setData(android.net.Uri.fromParts("package",getPackageName(),null));
+        else intent.putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName());
+        try{startActivity(intent);}catch(RuntimeException e){message("请在系统设置中打开 EchoDot 的应用信息");}
+    }
+    private void notifications(){
+        if(Build.VERSION.SDK_INT>=33&&!getSystemService(NotificationManager.class).areNotificationsEnabled()
+            &&!prefs.getBoolean("askedNotifications",false)){askNotifications();return;}
+        systemSettings(Settings.ACTION_APP_NOTIFICATION_SETTINGS);
+    }
+    private void jump(int index,String tag){
+        go(index,0);
+        scroller.post(()->{
+            if(index!=page)return;
+            View target=pages[index].findViewWithTag(tag);
+            if(target==null||!target.isShown())return;
+            Rect bounds=new Rect();target.getDrawingRect(bounds);
+            scroller.offsetDescendantRectToMyCoords(target,bounds);
+            scroller.scrollTo(0,Math.max(0,bounds.top-dp(74)));
+            target.setPressed(true);target.postDelayed(()->target.setPressed(false),350);
+        });
+    }
+    private void searchOptions(){
+        // Index fixed destinations only. Never index private names, values, keys or messages.
+        String[][] destinations={
+            {"应用用量、排行与每日预算","0","usage"},{"蓝牙耳机与电量","0","headsetState"},
+            {"设备组、同步密码与低电提醒","3","fleetPanel"},{"私人空间与后台在线","3","space9"},
+            {"旧版互联与只读密钥","3","legacy"},{"隐身与自动暂离","1","invisible"},
+            {"当前应用与网站分享","1","share"},{"应用规则与访客预览","1","rules"},
+            {"公开电量与充电状态","1","power"},{"关闭所有可选分享","1","unshare"},
+            {"通知权限与弹窗","2","notifications"},{"系统应用权限","2","appSettings"},
+            {"个人网站、服务地址与同步","2","address"},{"本机联网统计与清除","2","record"},
+            {"外观、浅色与深色主题","2","appearance"},{"应用图标与桌面快捷方式","2","portrait"},
+            {"检查更新与安装","2","daily"},{"配置导入与导出","2","exportPrefs"}
+        };
+        LinearLayout box=box(false);pad(box,18,8);
+        EditText query=field(box,"搜索设置","例如 低电、预算、隐身","",false);
+        query.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        ScrollView view=new ScrollView(this);LinearLayout results=box(false);view.addView(results);
+        put(box,view,-1,Math.min(370,getResources().getConfiguration().screenHeightDp/2),0,4);
+        AlertDialog d=dialog().setView(box).setNegativeButton("关闭",null).create();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        Runnable filter=()->{
+            String word=query.getText().toString().trim();
+            results.removeAllViews();
+            for(String[] item:destinations){
+                if(!item[0].contains(word))continue;
+                int index=Integer.parseInt(item[1]);
+                shortcut(results,"to_"+item[2],item[0],icons[index],()->{
+                    d.dismiss();
+                    if("usage".equals(item[2]))usage();else jump(index,item[2]);
+                });
+            }
+            if(results.getChildCount()==0)label(results,"没有匹配的设置",15,g.secondary,14);
+            view.scrollTo(0,0);
+        };
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable s){filter.run();}
+        });
+        filter.run();d.show();
+        Window w=d.getWindow();w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        w.setLayout(Math.min(dp(560),getResources().getDisplayMetrics().widthPixels),-2);
+        query.requestFocus();
+    }
     private void home(LinearLayout p){
-        boolean large=getResources().getConfiguration().fontScale>1.25f;
         LinearLayout hero=card(p,0,Glass.HERO);
         hero.setPadding(dp(19),dp(15),dp(15),dp(3));
         LinearLayout r=row(hero,0);
-        TextView identity=text("这台手机",15,g.ink,true);symbol(identity,"phone",20,g.accent);
+        TextView identity=text(Build.MODEL,15,g.ink,true);identity.setSingleLine(true);
+        identity.setEllipsize(android.text.TextUtils.TruncateAt.END);symbol(identity,"phone",20,g.accent);
         grow(r,identity);
         network=text("",13,g.green,true);network.setBackground(g.fill(g.soft,18,0));pad(network,9,5);
         put(r,network,-2,-2,0,0);
-        heroLabel=label(hero,"今日在线",13,g.secondary,13);
-        today=label(hero,"",35,g.ink,2);today.setTypeface(Typeface.DEFAULT_BOLD);
-        today.setTag("today");
+        heroLabel=label(hero,"电池电量",14,g.secondary,12);
+        today=label(hero,"",40,g.ink,1);today.setTypeface(Typeface.DEFAULT_BOLD);today.setTag("today");
+        chargeBar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+        chargeBar.setMax(100);chargeBar.setProgressBackgroundTintList(ColorStateList.valueOf(g.rule));
+        put(hero,chargeBar,-1,12,0,7);
         rule(hero,13);
         r=row(hero,0);
         syncLine=text("",13,g.secondary,false);symbol(syncLine,"cloud",18,g.secondary);grow(r,syncLine);
-        gear=button("connect","连接网站",13,v->go(2,0));
+        gear=button("connect","连接网站",13,v->jump(2,"address"));
         gear.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,g.icon("next",15,g.accent),null);
         put(r,gear,-2,-2,0,0);
 
-        LinearLayout stats=card(p,12,Glass.PANEL);
-        stats.setPadding(dp(17),dp(9),dp(15),dp(6));
-        r=row(stats,0);
-        title(r,"在线统计");
-        if(large)r=row(stats,5);
-        LinearLayout pair=box(true);pair.setBackground(g.fill(g.quiet,23,0));
-        put(r,pair,large?-1:-2,-2,0,0);
-        days7=button("days7","7 天",13,v->setRange(7));
-        days30=button("days30","30 天",13,v->setRange(30));
-        if(large){grow(pair,days7);grow(pair,days30);}
-        else{put(pair,days7,58,-2,0,0);put(pair,days30,58,-2,0,0);}
-        summary=label(stats,"",16,g.ink,7);summary.setTypeface(Typeface.DEFAULT_BOLD);
-        notice=label(stats,"",12,g.secondary,3);
-        graph=g.new Plot();graph.setTag("plot");graph.selection=this::showDay;
-        put(stats,graph,-1,130,0,11);
-        rule(stats,6);
-        r=row(stats,1);
-        dateLabel=text("",13,g.secondary,false);
-        valueLabel=text("",14,g.accent,true);
-        if(large){
-            LinearLayout captions=box(false);grow(r,captions);
-            pad(captions,1,6);add(captions,dateLabel,0);add(captions,valueLabel,2);
-        }else{grow(r,dateLabel);put(r,valueLabel,-2,-2,0,0);}
-        previous=tool(r,"previous","back","前一天",v->graph.choose(selected+1));
-        next=tool(r,"next","next","后一天",v->graph.choose(selected-1));
+        LinearLayout shortcuts=card(p,12,Glass.PANEL);
+        shortcut(shortcuts,"usage","应用用量与预算","clock",this::usage);
+        rule(shortcuts,0);
+        fleetSummary=shortcut(shortcuts,"fleetShortcut","我的设备","screen",()->go(3,0));
+        rule(shortcuts,0);
+        shortcut(shortcuts,"privacyShortcut","网站公开范围","shield",()->go(1,0));
 
         LinearLayout device=card(p,12,Glass.PANEL);
         device.setPadding(dp(18),dp(5),dp(15),dp(12));
@@ -322,7 +383,7 @@ public final class MainActivity extends Activity {
         uptime=value(device,"开机时长","clock");rule(device,0);
         screen=value(device,"屏幕状态","screen");rule(device,0);
         lock=value(device,"锁屏状态","lock");rule(device,0);
-        audio=value(device,"蓝牙耳机","audio");
+        audio=value(device,"蓝牙耳机","audio");audio.setTag("headsetState");
         btGrant=button("listen","允许读取已连接的耳机",14,v->{
             if(Build.VERSION.SDK_INT>=31)requestPermissions(new String[]{Manifest.permission.BLUETOOTH_CONNECT},4);
         });
@@ -331,9 +392,10 @@ public final class MainActivity extends Activity {
     }
 
     private void privacy(LinearLayout p){
-        LinearLayout overview=panel(p,"公开范围","shield",0);
+        LinearLayout overview=panel(p,"网站公开范围","shield",9);
         visibleCount=label(overview,"",15,g.accent,6);visibleCount.setTypeface(Typeface.DEFAULT_BOLD);
-        label(overview,"同步后，访客可见在线状态、最后在线和 24 小时时间轴。选项随下次同步更新，本机统计始终留在手机上。",13,g.secondary,8);
+        label(overview,"网站可显示在线状态、最后在线和时间轴。下方开关只控制网站可选内容。应用用量与预算仅在本机保存。",13,g.secondary,8);
+        shortcut(overview,"usagePrivacy","本机用量与授权","clock",this::usage);
         smartPanel(p);
         LinearLayout sys=panel(p,"使用状态","phone",12);
         share=option(sys,"share","当前应用名",v->changeShare());
@@ -389,11 +451,32 @@ public final class MainActivity extends Activity {
         v.setSaveEnabled(false);
         v.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING|
             (secret?android.view.inputmethod.EditorInfo.IME_ACTION_DONE:android.view.inputmethod.EditorInfo.IME_ACTION_NEXT));
-        v.setBackground(g.touch(g.soft,14));pad(v,13,10);v.setMinHeight(dp(49));
+        v.setBackground(g.touch(g.base,14));pad(v,13,10);v.setMinHeight(dp(49));
         v.setText(value);add(parent,v,6);return v;
     }
     private void settings(LinearLayout p,String address,String secret){
-        LinearLayout l=panel(p,"网站同步","cloud",0);
+        Button search=button("searchOptions","搜索设置、提醒或权限",15,v->searchOptions());
+        search.setGravity(Gravity.CENTER_VERTICAL);search.setTextColor(g.secondary);
+        search.setBackground(g.touch(g.soft,15));pad(search,14,8);add(p,search,9);
+        LinearLayout appearance=panel(p,"外观","sun",14);
+        LinearLayout modes=row(appearance,4);modes.setTag("appearance");
+        String[] names={"跟随系统","浅色","深色"};
+        for(int i=0;i<names.length;i++){
+            final int index=i;
+            Button option=button("appearance"+i,names[i],14,v->{
+                if(index==choice)return;
+                choice=index;local.prefs.edit().putInt("theme",choice).apply();g=new Glass(this,choice);
+                build(url.getText().toString(),key.getText().toString(),scroller.getScrollY());
+            });
+            option.setSelected(i==choice);option.setBackground(g.touch(i==choice?g.quiet:0,14));grow(modes,option);
+        }
+        LinearLayout controls=panel(p,"通知与权限","shield",14);
+        notificationStatus=shortcut(controls,"notifications","通知", "settings",this::notifications);
+        rule(controls,0);
+        usageStatus=shortcut(controls,"access","应用用量","clock",this::usage);
+        rule(controls,0);
+        shortcut(controls,"appSettings","系统应用权限","lock",()->systemSettings(Settings.ACTION_APPLICATION_DETAILS_SETTINGS));
+        LinearLayout l=panel(p,"个人网站同步","cloud",12);
         status=label(l,"",15,g.accent,6);status.setTypeface(Typeface.DEFAULT_BOLD);
         detail=label(l,"",13,g.secondary,4);
         url=field(l,"服务地址","https://status.example.com",address,false);
@@ -403,7 +486,7 @@ public final class MainActivity extends Activity {
             v->prefs.edit().putBoolean("boot",((Switch)v).isChecked()).apply());
         boot.setChecked(prefs.getBoolean("boot",true));
 
-        l=panel(p,"本机统计","clock",12);
+        l=panel(p,"本机联网统计","clock",12);
         record=option(l,"record","记录本机联网时长",v->{
             boolean on=record.isChecked();
             if(!on)stopService(new Intent(this,LocalStandby.class));
@@ -427,7 +510,7 @@ public final class MainActivity extends Activity {
         Button wipe=button("clear","清除本机统计",14,v->dialog().setTitle("清除本机统计？")
             .setMessage("删除这台手机上的每日联网时长，无法撤销。网站记录和同步设置不受影响。")
             .setNegativeButton("取消",null).setPositiveButton("确认清除",(d,k)->{
-                selected=0;local.clear();render();
+                local.clear();render();
                 Toast.makeText(this,"已清除本机统计",Toast.LENGTH_SHORT).show();
             }).show());
         wipe.setTextColor(g.warning);add(l,wipe,2);
@@ -560,7 +643,7 @@ public final class MainActivity extends Activity {
         if((code!=601 && code!=602) || result!=RESULT_OK || intent==null || intent.getData()==null)return;
         android.net.Uri target=intent.getData();
         if(!"content".equals(target.getScheme())){message("请选择系统文档");return;}
-        Portable p=new Portable(choice,range,prefs.getInt("mode",1),prefs.getString("rules",""));
+        Portable p=new Portable(choice,local.prefs.getInt("range",7)==30?30:7,prefs.getInt("mode",1),prefs.getString("rules",""));
         audioWorker.execute(()->{
             try{
                 if(code==601){
@@ -592,7 +675,7 @@ public final class MainActivity extends Activity {
             .setNegativeButton("取消",null).setPositiveButton("导入",(d,k)->{
                 if(Pulse.active || prefs.getBoolean("enabled",false))return;
                 prefs.edit().putBoolean("share",false).putInt("mode",x.mode).putString("rules",x.rules).apply();
-                choice=x.theme;range=x.range;selected=0;
+                choice=x.theme;range=x.range;
                 local.prefs.edit().putInt("theme",choice).putInt("range",range).apply();
                 g=new Glass(this,choice);build(url.getText().toString(),key.getText().toString(),0);message("配置已导入");
             }).show();
@@ -703,19 +786,66 @@ public final class MainActivity extends Activity {
     }
     private void fleetRule(FleetData r){
         LinearLayout l=box(false);pad(l,20,10);
+        label(l,r.label(Math.max(0,(SystemClock.elapsedRealtime()-Fleet.sample)/1000)),14,g.secondary,4);
         EditText threshold=field(l,"电量低于多少时提醒（%）","1 到 100，0 为关闭",String.valueOf(r.limit),false);
         threshold.setInputType(InputType.TYPE_CLASS_NUMBER);
+        LinearLayout presets=row(l,4);
+        for(int n:new int[]{0,10,20,30}){
+            Button b=button("limit"+n,n==0?"关闭":n+"%",14,v->{threshold.setText(""+n);threshold.setSelection(threshold.length());});
+            grow(presets,b);
+        }
         EditText text=field(l,"弹窗内容","请及时充电",r.text,false);
-        text.setInputType(InputType.TYPE_CLASS_TEXT);text.setSingleLine(true);
+        text.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);text.setSingleLine(true);
+        TextView preview=label(l,"",14,g.ink,10);
+        preview.setBackground(g.fill(g.quiet,16,0));pad(preview,14,10);
+        android.text.TextWatcher update=new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after){}
+            public void onTextChanged(CharSequence s,int start,int before,int count){}
+            public void afterTextChanged(android.text.Editable s){
+                String n=threshold.getText().toString(),message=text.getText().toString().trim();
+                preview.setText(!n.matches("100|[1-9][0-9]?")?"提醒已关闭或阈值无效":
+                    r.name+"  ·  低于 "+n+"%\n"+(message.isEmpty()?"请及时充电":message));
+            }
+        };
+        threshold.addTextChangedListener(update);text.addTextChangedListener(update);update.afterTextChanged(null);
         label(l,"设为 0 关闭提醒。规则同步给同组设备，充电或离线时不提醒。",13,g.secondary,8);
         ScrollView pane=new ScrollView(this);pane.addView(l);
-        AlertDialog d=dialog().setTitle(r.name+" · 电量提醒").setView(pane).setPositiveButton("保存规则",null).setNegativeButton("取消",null).show();
+        AlertDialog d=dialog().setTitle("低电量提醒").setView(pane).setPositiveButton("保存规则",null).setNegativeButton("取消",null).create();
+        d.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);d.show();
         d.getButton(-1).setOnClickListener(v->{
+            if(Fleet.busy||Fleet.hidden(this)){message("请等同步完成或退出隐身后再保存");return;}
+            FleetData current=null;
+            for(FleetData row:Fleet.rows)if(row.id==r.id)current=row;
+            if(current==null||current.limit!=r.limit||!current.text.equals(r.text)){
+                message("设备或规则已变动，请刷新后重新打开");return;
+            }
             String n=threshold.getText().toString(),s=text.getText().toString().trim();
             if(!n.matches("100|[1-9]?\\d")){threshold.setError("请输入 0 至 100 的整数");return;}
             if(s.length()>80||s.matches("(?s).*[\\p{Cc}\\p{Cf}\\p{Zl}\\p{Zp}].*")){text.setError("请输入 80 字以内的单行文字");return;}
             d.dismiss();fleetSend(null,"rule "+r.id+" "+n+" "+(s.isEmpty()?"-":LifeWire.hex(s.getBytes(java.nio.charset.StandardCharsets.UTF_8))));
         });
+    }
+    private void deviceRow(LinearLayout parent,FleetData r,long elapsed){
+        boolean fresh=r.online&&r.age+elapsed<r.ttl;
+        boolean low=fresh&&!r.charging&&r.level>=0&&r.level<r.limit;
+        int tone=low?g.warning:fresh?g.green:g.secondary;
+        LinearLayout item=box(false);add(parent,item,2);pad(item,2,11);
+        item.setTag("fleet"+r.id);item.setBackground(g.touch(0,12));
+        item.setContentDescription(r.label(elapsed)+"，编辑低电量提醒");
+        item.setOnClickListener(v->fleetRule(r));
+        LinearLayout header=row(item,0);
+        TextView name=text(r.name+(r.own?" · 本机":""),16,g.ink,true);grow(header,name);
+        TextView value=text(!fresh?"离线":r.level<0?"在线":r.level+"%",17,tone,true);
+        symbol(value,"online",12,tone);put(header,value,-2,-2,0,0);
+        if(fresh&&r.level>=0){
+            ProgressBar bar=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);
+            bar.setProgressBackgroundTintList(ColorStateList.valueOf(g.rule));
+            bar.setProgressTintList(ColorStateList.valueOf(tone));bar.setProgress(r.level);put(item,bar,-1,9,0,5);
+        }
+        String power=!fresh?"":r.charging?"已接电源 · ":"在线 · ";
+        TextView detail=label(item,power+(r.limit==0?"未开启提醒":"低于 "+r.limit+"% 提醒"),13,g.secondary,5);
+        detail.setCompoundDrawablesRelativeWithIntrinsicBounds(null,null,g.icon("next",15,g.secondary),null);
+        rule(parent,1);
     }
     private void drawFleet(){
         if(fleetPanel==null)return;
@@ -729,17 +859,30 @@ public final class MainActivity extends Activity {
         SharedPreferences group=Fleet.settings(this);
         if(!Fleet.hidden(this)){
             long elapsed=(SystemClock.elapsedRealtime()-Fleet.sample)/1000;
-            for(FleetData r:Fleet.rows){
-                Button b=button("fleet"+r.id,r.label(elapsed),14,v->fleetRule(r));
-                b.setSingleLine(false);b.setMaxLines(4);b.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
-                b.setBackground(g.touch(g.soft,14));pad(b,12,12);add(l,b,8);
-            }
-            label(l,"点击设备设置各自的低电量提醒",13,g.secondary,6);
+            java.util.List<FleetData> devices=new java.util.ArrayList<>(Fleet.rows);
+            devices.sort(java.util.Comparator.comparingInt(r->r.own?0:r.online&&r.age+elapsed<r.ttl?1:2));
+            for(FleetData r:devices)deviceRow(l,r,elapsed);
+            if(!devices.isEmpty())label(l,"点设备单独设置提醒阈值和文案",13,g.secondary,7);
         }else label(l,"隐身时暂停上报",14,g.secondary,6);
         Switch notify=option(l,"fleetNotify","接收其他设备的低电量弹窗",v->{
             boolean on=((Switch)v).isChecked();group.edit().putBoolean("notify",on).apply();
             if(on){askNotifications();if(!Fleet.busy)fleetSend(null,null);}
+            else{
+                NotificationManager nm=getSystemService(NotificationManager.class);
+                for(FleetData device:Fleet.rows)nm.cancel("fleet",device.id);
+                drawFleet();
+            }
         });notify.setChecked(group.getBoolean("notify",false));
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        android.app.NotificationChannel channel=nm.getNotificationChannel("fleet1");
+        if(notify.isChecked()&&!nm.areNotificationsEnabled())
+            shortcut(l,"fleetPermission","通知未允许 · 去设置","settings",this::notifications);
+        else if(notify.isChecked()&&channel!=null&&channel.getImportance()<NotificationManager.IMPORTANCE_HIGH)
+            shortcut(l,"fleetChannel","检查低电弹窗的通知级别","settings",()->{
+                try{startActivity(new Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                    .putExtra(Settings.EXTRA_APP_PACKAGE,getPackageName()).putExtra(Settings.EXTRA_CHANNEL_ID,"fleet1"));}
+                catch(RuntimeException e){notifications();}
+            });
         Switch bg=option(l,"fleetBackground","后台保持设备同步",v->{
             boolean on=((Switch)v).isChecked();group.edit().putBoolean("background",on).apply();
             try{
@@ -753,8 +896,8 @@ public final class MainActivity extends Activity {
     }
     private void interconnect(LinearLayout p,String base){
         LinearLayout first=panel(p,"多设备同步","screen",0);
-        fleetPanel=box(false);add(first,fleetPanel,4);
-        LinearLayout l=panel(p,"私人空间与旧版互联","screen",12);
+        fleetPanel=box(false);fleetPanel.setTag("fleetPanel");add(first,fleetPanel,4);
+        LinearLayout l=panel(p,"私人空间","shield",12);
         Button privateSpace=button("space9","私人空间  ·  登录与设备列表",15,v->startActivity(new Intent(this,LifeActivity.class).putExtra("space9",true)));
         privateSpace.setBackground(g.touch(g.soft,18));add(l,privateSpace,8);
         spaceBackground=option(l,"space-background","仅在私人空间保持后台在线",v->{
@@ -768,7 +911,16 @@ public final class MainActivity extends Activity {
             }catch(RuntimeException e){prefs.edit().remove("only9").apply();message("系统未允许后台运行");render();}
         });
         label(l,"登录后可开启。公开同步运行时会复用定时更新，隐身期间暂停。",13,g.secondary,5);
-        peerMessage=label(l,"旧版互联  ·  可选，读取后离开此页即锁定。",13,g.secondary,12);
+        Button more=button("legacy","展开旧版互联",14,v->{
+            boolean show=legacy.getVisibility()!=View.VISIBLE;
+            if(!show)lockPeers("已锁定");
+            legacy.setVisibility(show?View.VISIBLE:View.GONE);
+            ((Button)v).setText(show?"收起旧版互联":"展开旧版互联");
+        });
+        add(p,more,6);
+        legacy=box(false);add(p,legacy,0);legacy.setVisibility(View.GONE);
+        l=panel(legacy,"旧版互联","screen",0);
+        peerMessage=label(l,"旧服务只读密钥 · 离开后锁定",13,g.secondary,12);
         peerUrl=field(l,"互联服务","https://status.example.com",base,false);
         peerUrl.setTag("peerUrl");
         peerKey=field(l,"互联只读密钥","粘贴 43 位密钥","",true);
@@ -795,8 +947,8 @@ public final class MainActivity extends Activity {
                 }).show();
         });
         alertStatus=label(l,"",13,g.secondary,4);
-        peerList=box(false);add(p,peerList,0);
-        l=panel(p,"这台手机","phone",12);
+        peerList=box(false);add(legacy,peerList,0);
+        l=panel(legacy,"这台手机","phone",12);
         peerSwitch=option(l,"peerPower","向私有设备页提供读数",v->{
             boolean yes=peerSwitch.isChecked();
             if(!yes){saveChoice("peerPower",false);return;}
@@ -845,65 +997,21 @@ public final class MainActivity extends Activity {
     }
 
     private void askNotifications(){
-        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED)
+        if(Build.VERSION.SDK_INT>=33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)!=PackageManager.PERMISSION_GRANTED){
+            prefs.edit().putBoolean("askedNotifications",true).apply();
             requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS},1);
+        }
     }
 
-    private void setRange(int days){
-        range=days;
-        selected=Math.min(selected,range-1);
-        local.prefs.edit().putInt("range",days).apply();
-        chart();
-    }
-    private void segment(Button b,boolean on){
-        b.setSelected(on);b.setTextColor(on?g.accent:g.secondary);
-        b.setBackground(g.touch(on?g.soft:0,23));
-    }
-    private static CharSequence prominent(int seconds,int color){
-        String s=Glass.length(seconds);
-        SpannableString result=new SpannableString(s);
-        for(int i=0;i<s.length();i++){
-            if(Character.isDigit(s.charAt(i)))continue;
-            result.setSpan(new RelativeSizeSpan(.48f),i,i+1,0);
-            result.setSpan(new ForegroundColorSpan(color),i,i+1,0);
-        }
-        return result;
-    }
-    private void chart(){
-        OnlineBook book=local.book;
-        int day=(int)((System.currentTimeMillis()/1000+28800)/86400);
-        int offset=book.day==0?30:day-book.day;
-        int sum=0,n=0;
-        for(int i=0;i<30;i++){
-            int v=graph.values[i]=i>=offset && i-offset<30?book.seconds[i-offset]:-1;
-            if(i<range && v>=0){sum+=v;n++;}
-        }
+    private void currentState(){
         network.setText(local.state==1?"已联网"+(local.medium.isEmpty()?"":" · "+local.medium):
             local.state==0?"未联网":"网络未知");
         int tone=local.state==1?g.green:g.secondary;
         network.setTextColor(tone);symbol(network,"online",12,tone);
-        heroLabel.setText(local.enabled()?"今日在线":"今日在线  ·  已暂停");
-        today.setText(prominent(graph.values[0],g.secondary));
+        fleetSummary.setText(!Fleet.joined(this)?"加入多设备同步":Fleet.hidden(this)?"我的设备  ·  隐身中":"我的设备与低电提醒");
         boolean known=!prefs.getString("url","").isEmpty();
-        syncLine.setText(Pulse.active || Pulse.stopping?Pulse.status:known?"已暂停网站同步":"仅在本机记录");
-        if(!local.enabled() && !Pulse.active && !known)syncLine.setText("未连接网站");
+        syncLine.setText(Pulse.active||Pulse.stopping?Pulse.status:known?"网站同步已暂停":"未连接网站");
         gear.setText(known?"管理同步":"连接网站");
-        segment(days7,range==7);segment(days30,range==30);
-        graph.range=range;graph.date=day;
-        summary.setText(n==0?"暂无记录":"累计 "+Glass.length(sum));
-        notice.setText(n==0?(local.enabled()?"联网后将开始累计":"可在设置中开启本机统计"):
-            "日均 "+Glass.length(sum/n)+"   ·   已记录 "+n+" 天");
-        graph.choose(selected);
-    }
-    private void showDay(){
-        selected=graph.selected;
-        int day=graph.date-selected;
-        String date=Glass.date(day)+" "+(selected==0?"今天":Glass.week(day));
-        String v=Glass.length(graph.values[selected]);
-        dateLabel.setText(date);valueLabel.setText(v);
-        graph.setContentDescription(date+"，"+v+"，左右滑动查看其他日期");
-        previous.setEnabled(selected<range-1);next.setEnabled(selected>0);
-        previous.setAlpha(previous.isEnabled()?1:.35f);next.setAlpha(next.isEnabled()?1:.35f);
     }
     private void readings(){
         Beacon.Reading r=sensors.sample(true,false,Beacon.ALL&~Beacon.AUDIO);
@@ -911,6 +1019,10 @@ public final class MainActivity extends Activity {
         String energy=r.fast?"快充估算":"charging".equals(power)?"充电中":"full".equals(power)?"已充满":
             "plugged".equals(power)?"已接电源":"battery".equals(power)?"使用电池":"";
         boolean low=level>=0 && level<=20;
+        today.setText(level<0?"—":level+"%");
+        heroLabel.setText(energy.isEmpty()?"电池电量":energy);
+        chargeBar.setProgress(Math.max(0,level));
+        chargeBar.setProgressTintList(ColorStateList.valueOf(low?g.warning:g.green));
         charge.setTextColor(low?g.warning:g.ink);
         charge.setText(level<0?"无读数":level+"%"+(low?" · 低电量":"")+(energy.isEmpty()?"":" · "+energy));
         uptime.setText(Glass.length((int)r.uptime));
@@ -944,7 +1056,7 @@ public final class MainActivity extends Activity {
     }
     private void render(){
         if(page==0){
-            chart();
+            currentState();
             if(visible)readings();
             return;
         }
@@ -981,6 +1093,8 @@ public final class MainActivity extends Activity {
             privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。按规则分享，不读取页面内容。");
             return;
         }
+        notificationStatus.setText(getSystemService(NotificationManager.class).areNotificationsEnabled()?"通知  ·  已允许":"通知  ·  未允许");
+        usageStatus.setText(Foreground.allowed(this)?"使用情况访问  ·  已授权":"使用情况访问  ·  未授权");
         String found=Updater.prefs(this).getString("found","");
         updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.10");
         boolean running=Pulse.active || Pulse.stopping;
@@ -1002,7 +1116,6 @@ public final class MainActivity extends Activity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         state.putInt("page",page);
-        state.putInt("day",selected);
         state.putInt("scroll",scroller.getScrollY());
         state.putString("draft",url.getText().toString());
         state.putBoolean("waitingForAccess",waitingForAccess);
@@ -1025,7 +1138,12 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onResume() {
         super.onResume();
+        if(isFinishing())return;
+        if(!Foreground.allowed(this))UsageLedger.revoke(this);
         visible=true;
+        if("me.echodot.FLEET".equals(getIntent().getAction())){
+            getIntent().setAction(null);go(3,0);
+        }
         if("me.echodot.UPDATE".equals(getIntent().getAction())){
             getIntent().setAction(null);go(2,0);
             scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
@@ -1083,6 +1201,7 @@ public final class MainActivity extends Activity {
 
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(request,permissions,results);
+        if(request==1){render();return;}
         if(request==4){
             lastAudio=0;
             if(!DevicePower.allowed(this))Toast.makeText(this,"未获授权，无法显示耳机电量。",Toast.LENGTH_SHORT).show();

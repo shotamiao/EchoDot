@@ -11,8 +11,7 @@ import android.widget.*;
 import java.util.Locale;
 import java.time.LocalDate;
 
-// Vector-only surfaces. The glow and interference pattern are static; no
-// screenshots, bitmap blur, animation loop, web runtime or font downloads.
+// Shared native palette, symbols and interactive usage graph.
 final class Glass {
     final Context context;
     final boolean dark;
@@ -20,26 +19,26 @@ final class Glass {
     final float density;
     Glass(Context c,int choice) {
         context=c;
+        density=c.getResources().getDisplayMetrics().density;
         dark=choice==2 || (choice==0 && (c.getResources().getConfiguration().uiMode &
             Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-        density=c.getResources().getDisplayMetrics().density;
-        ink=pick(0xff12293f,0xfff0f8ff);
-        secondary=pick(0xff4a6175,0xffb1c8df);
-        accent=pick(0xff086295,0xff8ddaff);
-        green=pick(0xff006954,0xff70ebc7);
-        warning=pick(0xff973d22,0xffffbc97);
-        soft=pick(0xc9ffffff,0xba33516f);
-        edge=pick(0xf5ffffff,0x4faccfe9);
-        rule=pick(0x2134577c,0x2fbbd8ff);
-        quiet=pick(0x1248678a,0x203eb8e5);
-        base=pick(0xffedf4fb,0xff0c1726);
-        button=pick(0xff105e8c,0xff99dbff);
+        ink=pick(0xff17171b,0xfff7f7fa);
+        secondary=pick(0xff61616b,0xffb3b3bd);
+        accent=pick(0xff0062cb,0xff72b7ff);
+        green=pick(0xff08734b,0xff67db9a);
+        warning=pick(0xffbb3026,0xffff8982);
+        soft=pick(0xffffffff,0xff1c1c1e);
+        edge=pick(0xffd8d8dd,0xff404046);
+        rule=pick(0xffe4e4e9,0xff39393e);
+        quiet=pick(0xffe6f0ff,0xff153253);
+        base=pick(0xfff2f2f7,0xff09090b);
+        button=accent;
         buttonText=pick(Color.WHITE,0xff052436);
     }
     int pick(int a,int b){return dark?b:a;}
     int dp(float d){return Math.round(d*density);}
     static final int SKY=0,PANEL=1,HERO=2,DOCK=3;
-    Drawable surface(int type){return new Surface(type);}
+    Drawable surface(int type){return fill(type==SKY?base:soft,type==SKY?0:type==DOCK?26:20,0);}
     GradientDrawable fill(int color,float radius,int border){
         GradientDrawable g=new GradientDrawable();
         g.setCornerRadius(dp(radius));g.setColor(color);
@@ -58,85 +57,6 @@ final class Glass {
         @Override public void setAlpha(int a){p.setAlpha(a);}
         @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}
         @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
-    }
-    private final class Surface extends Base {
-        final int kind;
-        final RectF area=new RectF();
-        final Path boundary=new Path();
-        Shader tint,corner,light;
-        final Path[] waves;
-        final Shader[] line;
-        float radius;
-        Surface(int type){
-            kind=type;
-            int lines=kind==HERO?40:0;
-            waves=new Path[lines];line=new Shader[lines];
-        }
-        Shader glow(float x,float y,float size,int color){
-            return new RadialGradient(x,y,Math.max(1,size),color,color&0x00ffffff,Shader.TileMode.CLAMP);
-        }
-        @Override protected void onBoundsChange(Rect b){
-            float w=b.width(),h=b.height();
-            if(w<=0 || h<=0)return;
-            area.set(.6f,.6f,w-.6f,h-.6f);
-            if(kind==SKY){
-                tint=glow(.04f*w,.07f*h,.85f*w,pick(0x998ee7e4,0x775386ab));
-                light=glow(.95f*w,.28f*h,.75f*w,pick(0xa7b5c9ff,0x7d394b94));
-                corner=glow(.08f*w,.86f*h,.83f*w,pick(0x89ddd3ff,0x69473274));
-                return;
-            }
-            radius=dp(kind==HERO?27:kind==DOCK?32:23);
-            boundary.reset();
-            boundary.addRoundRect(area,radius,radius,Path.Direction.CW);
-            int start=pick(0xdfffffff,0xeb20384e),end=pick(0xa7ffffff,0xd218293d);
-            if(kind==DOCK){start=pick(0xf7ffffff,0xfd23364a);end=pick(0xecf4faff,0xf6152538);}
-            if(kind==HERO){start=pick(0xf6f7fffe,0xef123749);end=pick(0xc5e6efff,0xee1e3157);}
-            tint=new LinearGradient(0,0,w,h,start,end,Shader.TileMode.CLAMP);
-            if(kind!=HERO)return;
-            light=glow(.78f*w,.42f*h,.46f*w,pick(0xb288dfff,0x832282ae));
-            corner=glow(.99f*w,.61f*h,.33f*w,pick(0xacafb4ff,0x895d4abb));
-            for(int i=0;i<waves.length;i++){
-                float q=i/(float)(waves.length-1),y=Math.min(h-dp(52),dp(136));
-                Path path=waves[i]=new Path();
-                path.moveTo(.26f*w,y*(.91f-.13f*q));
-                path.cubicTo(.48f*w,y*(.83f+.14f*q),.51f*w,y*(.41f-.53f*q),.715f*w,y*(.5f+.34f*q));
-                path.cubicTo(.885f*w,y*(.63f+.47f*q),.92f*w,y*(.19f+.48f*q),1.12f*w,y*(.47f-.09f*q));
-                int tone=i%11==0?pick(0xaaffffff,0xaae2fdff):
-                    i<20?pick(0x7025b6c6,0x755bedec):pick(0x686470dd,0x7a9e93ff);
-                line[i]=new LinearGradient(w*.47f,0,w*.86f,0,tone&0x00ffffff,tone,Shader.TileMode.CLAMP);
-            }
-        }
-        @Override public void draw(Canvas c){
-            if(tint==null)return;
-            int save=c.save();
-            c.translate(getBounds().left,getBounds().top);
-            p.setStyle(Paint.Style.FILL);
-            p.setShader(null);
-            if(kind==SKY){
-                p.setColor(base);c.drawRect(area,p);
-                p.setShader(tint);c.drawRect(area,p);
-                p.setShader(light);c.drawRect(area,p);
-                p.setShader(corner);c.drawRect(area,p);
-            } else {
-                p.setColor(Color.WHITE);
-                p.setShader(tint);c.drawRoundRect(area,radius,radius,p);
-                if(kind==HERO){
-                    c.save();c.clipPath(boundary);
-                    p.setShader(light);c.drawRect(area,p);
-                    p.setShader(corner);c.drawRect(area,p);
-                    p.setStyle(Paint.Style.STROKE);
-                    for(int i=0;i<waves.length;i++){
-                        p.setStrokeWidth(density*(i%11==0?1.35f:.68f));
-                        p.setShader(line[i]);c.drawPath(waves[i],p);
-                    }
-                    c.restore();
-                }
-                p.setShader(null);p.setColor(edge);
-                p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,density*.9f));
-                c.drawRoundRect(area,radius,radius,p);
-            }
-            c.restoreToCount(save);
-        }
     }
     Drawable icon(String name,int size,int color){return new Symbol(name,size,color);}
     private final class Symbol extends Base {
@@ -242,14 +162,15 @@ final class Glass {
         @Override protected void onDraw(Canvas c){
             float width=getWidth(),bottom=getHeight()-dp(26),top=dp(9);
             left=dp(29);step=(width-left-dp(3))/range;
-            float maximum=6;
-            for(int i=0;i<range;i++)maximum=Math.max(maximum,6*(float)Math.ceil(values[i]/21600f));
+            float maximum=1;
+            for(int i=0;i<range;i++)maximum=Math.max(maximum,(float)Math.ceil(values[i]/3600f));
             pen.setTextAlign(Paint.Align.LEFT);pen.setStyle(Paint.Style.FILL);
             for(int i=0;i<=2;i++){
                 float y=top+(bottom-top)*i/2;
                 pen.setColor(rule);pen.setStrokeWidth(1);c.drawLine(left,y,width,y,pen);
                 pen.setColor(secondary);
-                c.drawText((int)(maximum*(2-i)/2)+"h",0,y+dp(4),pen);
+                float hours=maximum*(2-i)/2;
+                c.drawText(hours<1&&hours>0?"30m":hours==(int)hours?(int)hours+"h":hours+"h",0,y+dp(4),pen);
             }
             pen.setTextAlign(Paint.Align.CENTER);
             for(int i=0;i<range;i++){
@@ -257,7 +178,7 @@ final class Glass {
                 float x=left+step*(i+.5f),w=Math.min(step*.54f,dp(23))/2;
                 float y=bottom-Math.max(dp(3),Math.max(0,v)*(bottom-top)/(maximum*3600));
                 pen.setColor(quiet);c.drawRoundRect(x-w,top,x+w,bottom,w,w,pen);
-                int tone=age==selected?accent:pick(0xff4196bc,0xff62bfca);
+                int tone=age==selected?accent:pick(0xff86b8fb,0xff3c81c8);
                 pen.setColor(v<0?rule:v==0?secondary:tone);
                 c.drawRoundRect(x-w,y,x+w,bottom,w,w,pen);
                 if(age==selected){

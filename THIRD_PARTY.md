@@ -59,6 +59,12 @@
 - **交互参考**　[Google Jetchat](https://github.com/android/compose-samples/blob/924e1b5587f54f1a8b48c39aee0f30c2f503f97d/Jetchat/app/src/main/java/com/example/compose/jetchat/conversation/UserInput.kt#L130-L165) 的输入面板切换与返回、[Kelivo](https://github.com/Chevey339/kelivo/blob/8e4892710f0e66edcacf8a0844f99cc71c7ca11b/lib/features/home/widgets/chat_input_bar.dart#L4827-L4835) 的聊天工具入口用于设计 [mobile-chat.js](studio/mobile-chat.js)。[Material Components](https://github.com/material-components/material-components-android/blob/3271f491bca411ef2945b1187f0dba2bb32e89d0/lib/java/com/google/android/material/navigation/NavigationBarItemView.java#L624-L694) 的导航选中态用于设计 [LifeActivity.java](android/src/LifeActivity.java) 底栏。上述部分独立实现。
 - **产品参考**　[iPhone 日历与提醒事项](https://support.apple.com/zh-cn/guide/iphone/iph14f1d32a5/27/ios/27) 的同一任务入口、[Mac 快速备忘录](https://support.apple.com/zh-cn/guide/notes/apdf028f7034/4.13/mac/27) 与[备忘录链接](https://support.apple.com/zh-cn/guide/notes/apde615d29c2/4.13/mac/27) 的摘录回访、[iPhone 信息](https://support.apple.com/zh-cn/guide/iphone/iphf9c9c01d3/ios) 的气泡和输入区。没有引入 Apple 代码、字体或图标资源。
 
+## Android 本机应用用量
+
+2026-12-29 将 WHPH 的 [deduplicateSessions](https://github.com/ahmet-cetinkaya/whph/blob/b82a7bb52062a645b303e313b512291c0f9012de/src/android/app/src/main/kotlin/me/ahmetcetinkaya/whph/AppUsageStatsHandler.kt#L330-L366) 从 Kotlin 移植到 [UsageSpan.java](android/src/UsageSpan.java)，见 [WHPH 的 GPLv3 许可](licenses/whph.txt)。保留排序和区间合并，取消一秒容差和调试日志。整机与各应用独立去重。
+
+[UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
+
 ## 其他交互与功能参考
 
 以下项目用于设计对照，本次重构没有复制其源码。
@@ -73,7 +79,6 @@
 | 功能 | 上游代码 | 接入时需要验证 |
 | --- | --- | --- |
 | 专注 | [super-productivity · getCountdownDurationForTask](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/focus-mode/focus-mode.model.ts#L121) | 复用剩余时长计算规则，验证已超时与暂停后恢复。 |
-| Android 本机统计 | [whph · deduplicateSessions](https://github.com/ahmet-cetinkaya/whph/blob/b82a7bb52062a645b303e313b512291c0f9012de/src/android/app/src/main/kotlin/me/ahmetcetinkaya/whph/AppUsageStatsHandler.kt#L335) | 评估会话去重逻辑。只取本机统计，排除同步和网站上报。 |
 | 模型请求预览 | [kelivo · ContextAssemblyPreview](https://github.com/Chevey339/kelivo/blob/48053b2787bb70d5ded2ff844144421b93d9454c/lib/features/home/services/context_assembly.dart#L71) | 比较历史、记忆和工具分区。保留逐项授权。 |
 | 主动关心 | [Kai · isHeartbeatDue](https://github.com/SimonSchubert/Kai/blob/819eeb7c86a5e38a88b733e1b14899d9616457ca/composeApp/src/commonMain/kotlin/com/inspiredandroid/kai/data/HeartbeatManager.kt#L56) | 对照触发和免打扰判断，保留本机已有的改期与拒绝逻辑。 |
 | 长期记忆 | [Mem0 · search](https://github.com/mem0ai/mem0/blob/01e71093f862b7a76d83384433f7be3a955da06e/mem0/memory/main.py#L1393) | 比较检索过滤和召回。现有 [本机查重](fluent/chat_memory_io.py) 为自写规则。不得绕过角色授权或自动外发。 |

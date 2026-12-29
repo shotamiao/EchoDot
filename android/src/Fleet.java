@@ -107,7 +107,7 @@ final class Fleet {
             NotificationChannel channel=new NotificationChannel("fleet1","多设备低电量",NotificationManager.IMPORTANCE_HIGH);
             channel.setLockscreenVisibility(Notification.VISIBILITY_SECRET);
             nm.createNotificationChannel(channel);
-            PendingIntent open=PendingIntent.getActivity(c,65,new Intent(c,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
+            PendingIntent open=PendingIntent.getActivity(c,65,new Intent(c,MainActivity.class).setAction("me.echodot.FLEET"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             try{
                 nm.notify("fleet",r.id,new Notification.Builder(c,"fleet1").setSmallIcon(R.drawable.status)
                     .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true).setContentIntent(open)
