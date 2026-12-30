@@ -267,8 +267,28 @@
 /*mobileTaskTotals*/SELECT count(*),coalesce(sum(e.done),0) FROM entries e JOIN mobile_task_summary t ON e.id=t.id WHERE e.day=?1 OR (e.done=0 AND (t.due=?1 OR t.waiting=1 AND t.follow=?1 OR ?1=?2 AND (e.day<?1 OR (t.due<>'' AND t.due<?1) OR (t.waiting=1 AND t.follow<>'' AND t.follow<?1))))
 /*mobileNextTask*/SELECT e.id,e.title,e.day,e.start,t.waiting,t.follow,t.priority,t.due FROM entries e JOIN mobile_task_summary t ON t.id=e.id WHERE e.done=0 AND (t.waiting=1 AND t.follow<>'' AND (t.follow=?1 OR ?1=?2 AND t.follow<?1) OR (t.waiting=0 AND t.blockers=0 AND (e.day=?1 OR t.due=?1 OR ?1=?2 AND (e.day<?1 OR (t.due<>'' AND t.due<?1))))) ORDER BY t.waiting DESC,e.day='' AND t.due='',t.priority DESC,coalesce(nullif(t.due,''),nullif(e.day,'')),e.start='',e.start,e.rowid DESC LIMIT 1
 /*mobileMilestones*/SELECT m.id,m.title,g.title FROM entries m JOIN entries g ON g.id=m.parent AND g.kind=4 WHERE m.kind=5 ORDER BY g.title,m.title,m.id
-/*mobileKeepTask*/INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',e.* FROM entries e WHERE e.id=? AND e.kind=3
+/*mobileKeepTask*/INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',e.* FROM entries e WHERE e.id=? AND e.kind IN(3,6)
 /*mobilePlanVersion*/SELECT id FROM entries e WHERE kind=3 AND (EXISTS(SELECT 1 FROM mobile_plans p WHERE p.task=e.id) OR EXISTS(SELECT 1 FROM mobile_steps s WHERE s.task=e.id) OR EXISTS(SELECT 1 FROM mobile_dependencies d WHERE d.task=e.id OR d.needs=e.id) OR EXISTS(SELECT 1 FROM mobile_work w WHERE w.task=e.id))
 /*mobileTaskNotice*/SELECT id,at,state,day,start,alarm FROM mobile_notices WHERE id=?
 /*mobileRestoreNotice*/INSERT OR REPLACE INTO mobile_notices(id,at,state,day,start,alarm) VALUES(?,?,?,?,?,?)
 /*mobileClearDetail*/DELETE FROM android_details WHERE id=?
+-- Android calendar. Keep the same IDs as the editor and Today. Deadlines do not reserve a time interval.
+/*mobilePlanMarks*/SELECT date,kind,count(*) FROM (SELECT day AS date,kind FROM entries WHERE kind IN(3,6) AND day BETWEEN ?1 AND ?2 UNION ALL SELECT t.due,7 FROM mobile_task_summary t JOIN entries e ON e.id=t.id WHERE e.done=0 AND t.due BETWEEN ?1 AND ?2 AND e.day<>t.due UNION ALL SELECT t.follow,8 FROM mobile_task_summary t JOIN entries e ON e.id=t.id WHERE e.done=0 AND t.waiting=1 AND t.follow BETWEEN ?1 AND ?2 AND e.day<>t.follow AND t.follow<>t.due) GROUP BY date,kind ORDER BY date
+/*mobileDayEntries*/SELECT e.*,coalesce(p.due,''),coalesce(p.waiting,0),coalesce(p.follow,''),coalesce(p.estimate,0),coalesce((SELECT sum(w.spent) FROM mobile_work w WHERE w.task=e.id),0),coalesce(p.blockers,0),coalesce(p.priority,0) FROM entries e LEFT JOIN mobile_task_summary p ON e.id=p.id WHERE e.kind IN (3,6) AND (e.day=?1 OR e.done=0 AND (p.due=?1 OR p.waiting=1 AND p.follow=?1)) ORDER BY e.done,CASE WHEN e.day=?1 AND e.start<>'' THEN 0 ELSE 1 END,e.start,e.end,p.priority DESC,e.rowid
+/*mobileConflicts*/SELECT id,start,end,title FROM entries WHERE id<>?1 AND day=?2 AND kind IN (3,6) AND done=0 AND start<>'' AND end<>'' AND start<?4 AND end>?3 ORDER BY start,end
+/*mobileUnscheduled*/SELECT e.id,e.title,s.estimate,s.due FROM entries e JOIN mobile_task_summary s ON s.id=e.id WHERE e.kind=3 AND e.done=0 AND e.day='' AND s.waiting=0 AND s.blockers=0 ORDER BY s.priority DESC,s.due='',s.due,e.rowid DESC LIMIT 31 OFFSET ?
+-- Finite repeat groups link normal task/event rows. Only the links are Android-specific.
+/*mobileInitSeries*/CREATE TABLE IF NOT EXISTS mobile_series(id TEXT PRIMARY KEY,group_id TEXT NOT NULL,pos INTEGER NOT NULL,rule INTEGER NOT NULL CHECK(rule BETWEEN 0 AND 3),UNIQUE(group_id,pos))
+/*mobileInitSeriesBin*/CREATE TRIGGER IF NOT EXISTS store_series_version AFTER INSERT ON recycle WHEN new.reason IN ('deleted','conflict','task-details') BEGIN UPDATE mobile_series SET id='bin:'||new.ticket WHERE id=new.id; END
+/*mobileInitSeriesPurge*/CREATE TRIGGER IF NOT EXISTS purge_series_version AFTER DELETE ON recycle BEGIN DELETE FROM mobile_series WHERE id='bin:'||old.ticket; END
+/*mobileSeriesRestore*/UPDATE mobile_series SET id=? WHERE id=?
+/*mobileSeries*/SELECT group_id,pos,rule FROM mobile_series WHERE id=?
+/*mobileAddMember*/INSERT INTO mobile_series VALUES(?,?,?,?)
+/*mobileEndSeries*/DELETE FROM mobile_series WHERE group_id=?
+/*mobileMembers*/SELECT e.* FROM mobile_series s JOIN entries e ON s.id=e.id WHERE s.group_id=?1 AND s.pos>=CAST(?2 AS INTEGER) AND e.kind IN(3,6) AND e.day<>'' ORDER BY s.pos
+/*mobileSkip*/UPDATE recycle SET reason='skipped' WHERE ticket=(SELECT max(ticket) FROM recycle WHERE id=?) AND reason='deleted'
+/*mobileInitBinDetail*/CREATE TABLE IF NOT EXISTS mobile_bin_detail(ticket INTEGER PRIMARY KEY,source TEXT,pos INTEGER,due TEXT,pinned INTEGER,mood TEXT)
+/*mobileInitKeepDetail*/CREATE TRIGGER IF NOT EXISTS save_bin_detail AFTER INSERT ON recycle BEGIN INSERT INTO mobile_bin_detail SELECT new.ticket,d.source,d.pos,d.due,d.pinned,d.mood FROM (SELECT new.id AS original) r LEFT JOIN android_details d ON d.id=r.original; END
+/*mobileInitPurgeDetail*/CREATE TRIGGER IF NOT EXISTS purge_bin_detail AFTER DELETE ON recycle BEGIN DELETE FROM mobile_bin_detail WHERE ticket=old.ticket; END
+/*mobileRecoverDetail*/SELECT source,pos,due,pinned,mood FROM mobile_bin_detail WHERE ticket=?
+/*mobileLeaveSeries*/DELETE FROM mobile_series WHERE id=?

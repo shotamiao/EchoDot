@@ -95,7 +95,9 @@ final class LifeStore implements AutoCloseable {
             String[] a=record("mobileRecover",ticket);
             if(a==null)return;
             String old=a[0];a[0]=fresh(0,"","")[0];
-            String[] parent=one(a[7]),meta=record("androidDetail",old);
+            String[] parent=one(a[7]),meta=record("mobileRecoverDetail",ticket);
+            if(meta==null)meta=record("androidDetail",old); // before ticket snapshots
+            else if(meta[0]==null)meta=null;
             if(parent==null||!parent[1].equals(a[1].equals("3")?"5":"4")){
                 a[7]="";if(a[1].equals("5"))a[1]="4";
             }
@@ -105,6 +107,7 @@ final class LifeStore implements AutoCloseable {
             if(meta!=null)execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
             execute("mobileRecoverFiles",a[0],old,ticket);
             if("3".equals(a[1]))TaskPlan.restore(this,ticket,a[0]);
+            if("3".equals(a[1])||"6".equals(a[1]))execute("mobileSeriesRestore",a[0],"bin:"+ticket);
             execute("purge",ticket);
         });
     }
@@ -168,7 +171,7 @@ final class LifeStore implements AutoCloseable {
         if(flags(a[0])!=0||flags(a[7])!=0||record("mobileBlockedParent",a[7])!=null)return;
         String[] old=one(a[0]);
         if(old!=null&&!a[1].equals(old[1])&&record("mobileChildren",a[0])!=null)return;
-        if(old!=null&&"3".equals(old[1])&&!"3".equals(a[1])&&TaskPlan.annotated(this,a[0]))
+        if(old!=null&&("3".equals(old[1])||"6".equals(old[1]))&&!a[1].equals(old[1])&&TaskPlan.annotated(this,a[0]))
             execute("mobileKeepTask",a[0]);
         execute("receive",a);
     }
@@ -247,7 +250,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
             db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");
             // Keep local-only task details with their original record if an ED1 restore changes the owner.
-            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+")");
+            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series)");
             // Preserve excluded rows in memory and check their parent links against the new hierarchy.
             db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
             db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
@@ -270,7 +273,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("DROP TABLE retained_notices");
             db.execSQL("DROP TABLE retained_silent");
             db.execSQL("DROP TABLE retained");
-            db.execSQL("INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',t.* FROM saved_tasks t WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=t.id AND e.kind=3 AND e.title=t.title AND e.body=t.body)");
+            db.execSQL("INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',t.* FROM saved_tasks t WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=t.id AND e.kind=t.kind AND e.title=t.title AND e.body=t.body)");
             db.execSQL("DROP TABLE saved_tasks");
             execute("mobileDetachMissing");
             db.execSQL("DROP TABLE saved_owners");

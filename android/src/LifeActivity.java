@@ -19,7 +19,7 @@ public class LifeActivity extends PrivateActivity {
     private LocalDate day=LocalDate.now();
     private static final String[] TABS={"今天","收件箱","日记","备忘","待办","计划","日程"};
     private static final int[] KINDS={0,0,1,2,3,4,6};
-    private int tab,offset;
+    private int tab,offset,calendarMode=PlannerCalendar.WEEK;
     private String parent="";
     private LocalSearch searchPanel;
     private NoticeCenter center;
@@ -127,10 +127,10 @@ public class LifeActivity extends PrivateActivity {
         else root.setFitsSystemWindows(true);
         root.setPadding(0,0,0,g.dp(6));
         setContentView(root);
-        if(state!=null){tab=state.getInt("tab");parent=state.getString("parent","");day=LocalDate.parse(state.getString("day",day.toString()));}
+        if(state!=null){tab=state.getInt("tab");calendarMode=state.getInt("calendar",PlannerCalendar.WEEK);parent=state.getString("parent","");day=LocalDate.parse(state.getString("day",day.toString()));}
     }
     @Override protected void onSaveInstanceState(Bundle b){
-        b.putInt("tab",tab);b.putString("day",day.toString());b.putString("parent",parent);super.onSaveInstanceState(b);
+        b.putInt("tab",tab);b.putInt("calendar",calendarMode);b.putString("day",day.toString());b.putString("parent",parent);super.onSaveInstanceState(b);
     }
     @Override protected void onDestroy(){
         if(searchPanel!=null)searchPanel.dismiss();
@@ -284,6 +284,16 @@ public class LifeActivity extends PrivateActivity {
     private void separator(LinearLayout into){
         View v=new View(this);v.setBackgroundColor(rule);into.addView(v,new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.7f))));
     }
+    void calendarAt(LocalDate d,int mode){
+        day=d;calendarMode=mode;tab=plansPage=6;parent="";offset=pages[6]=positions[6]=0;draw();
+    }
+    void scheduleMoved(LocalDate target){
+        if(tab==6)day=target;
+        refresh();note("已更新安排");
+    }
+    void newSlot(int kind,LocalDate date,String start,String end){
+        String[] row=LifeStore.fresh(kind,date.toString(),"");row[5]=start;row[6]=end;edit(row,false);
+    }
     private void setDay(LocalDate d){day=d;offset=0;draw();}
     private void week(){
         LinearLayout week=add(items,box(true),-1,0,0);pad(week,8,2);
@@ -311,7 +321,7 @@ public class LifeActivity extends PrivateActivity {
     }
     private void draw(){
         inboxBell=null;root.removeAllViews();
-        ScrollView scroll=viewport=new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        ScrollView scroll=viewport=tab==6?new PlannerCalendar.EdgeScroll(this):new ScrollView(this);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         items=box(false);scroll.addView(items);
         boolean today=tab==0;
         String[] p=parent.isEmpty()?null:store.one(parent);
@@ -329,6 +339,8 @@ public class LifeActivity extends PrivateActivity {
             device.setCompoundDrawablePadding(g.dp(5));device.setContentDescription("设备与设置，"+device.getText());
             inboxBell=add(hdr,icon("bell","通知中心",this::notices),-2,0,0);updateBell();
         }
+        if(tab==6&&calendarMode!=PlannerCalendar.LIST)
+            add(hdr,icon("plus","在所选日期新建日程",()->newSlot(6,day,"","")),-2,0,0);
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
         TextView menu=add(hdr,icon("more","更多操作，长按开启隐私模式",this::more),-2,0,0);
         menu.setOnLongClickListener(v->{enterShield();return true;});
@@ -363,27 +375,32 @@ public class LifeActivity extends PrivateActivity {
             if(tab==4||tab<=3)add(section,action(filterName(),false,this::pickFilter),-2,0,0);
             add(section,new View(this),0,1,0);
             int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
+            if(tab==6&&calendarMode!=PlannerCalendar.LIST)section.setVisibility(View.GONE);
+            else if(tab==6)add(section,action("返回本周",false,()->calendarAt(LocalDate.now(),PlannerCalendar.WEEK)),-2,0,0);
             if(tab==4)add(section,action("多选",false,()->batch().choose(taskFilter,offset)),-2,0,0);
             if(tab==1)add(section,action("批量排期",false,this::scheduleInbox),-2,0,0);
             add(section,icon("plus","新建"+LifeStore.TYPES[k],()->create(k)),-2,0,0);
         }
-        int count=0;
-        String pos=""+offset;
-        try(Cursor c=tab==0?store.read("mobileAgenda",day.toString(),LocalDate.now().toString(),pos,allowed(NOTES)?"1":"0"):
-            tab==4?store.read("mobileTaskPage",taskFilter,LocalDate.now().toString(),pos):
-            tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
-            tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
-            while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
+        if(tab==6)new PlannerCalendar(this,store,g,items,day,calendarMode).render();
+        if(tab!=6||calendarMode==PlannerCalendar.LIST){
+            int count=0;
+            String pos=""+offset;
+            try(Cursor c=tab==0?store.read("mobileAgenda",day.toString(),LocalDate.now().toString(),pos,allowed(NOTES)?"1":"0"):
+                tab==4?store.read("mobileTaskPage",taskFilter,LocalDate.now().toString(),pos):
+                tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
+                tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
+                while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
+            }
+            if(count==0){
+                LinearLayout empty=add(items,box(false),-1,0,18);pad(empty,24,14);empty.setGravity(Gravity.CENTER);
+                int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
+                TextView t=add(empty,text(offset>0?"已到最后一页":today?"这一天，留一点给自己":"还没有"+LifeStore.TYPES[k],18,ink,true),-2,0,0);
+                t.setGravity(Gravity.CENTER);t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("book",accent,32),null,null);t.setCompoundDrawablePadding(g.dp(14));
+                if(offset==0)add(empty,action(today?"写一篇日记":"新建"+LifeStore.TYPES[k],false,()->create(today?1:k)),-2,0,10);
+            }
+            if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
+            if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
         }
-        if(count==0){
-            LinearLayout empty=add(items,box(false),-1,0,18);pad(empty,24,14);empty.setGravity(Gravity.CENTER);
-            int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
-            TextView t=add(empty,text(offset>0?"已到最后一页":today?"这一天，留一点给自己":"还没有"+LifeStore.TYPES[k],18,ink,true),-2,0,0);
-            t.setGravity(Gravity.CENTER);t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("book",accent,32),null,null);t.setCompoundDrawablePadding(g.dp(14));
-            if(offset==0)add(empty,action(today?"写一篇日记":"新建"+LifeStore.TYPES[k],false,()->create(today?1:k)),-2,0,10);
-        }
-        if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
-        if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
         if(lastTasks!=null&&(tab==0||tab==4||tab==5)){
             LinearLayout undo=add(root,box(true),-1,0,0);pad(undo,14,0);undo.setBackground(g.fill(wash,0,0));
             add(undo,text(lastTasks.receipt(),14,ink,true),0,1,0);
@@ -631,31 +648,17 @@ public class LifeActivity extends PrivateActivity {
         String[] row=store.one(id);
         if(row==null||!"3".equals(row[1])){draw();return;}
         show(new AlertDialog.Builder(this).setTitle(row[2]).setItems(
-          new String[]{"开始专注","移到今天","移到明天","选择日期","编辑待办","设置优先级","等待与跟进"},(d,i)->{
+          new String[]{"开始专注","移到今天","移到明天","选择日期","编辑待办","设置优先级","等待与跟进","日历与重复安排"},(d,i)->{
             if(i==0){timer.choose(id,store,this::draw,this::openFocusedTask);return;}
             if(i==4){edit(row,true);return;}
+            if(i==7){new ScheduleActions(this,store).options(id,day);return;}
             if(i>=5){batch().optionsFor(row,i-5);return;}
             if(i==3)pick(row[4].isEmpty()?LocalDate.now():LocalDate.parse(row[4]),date->reschedule(row,date));
             else reschedule(row,LocalDate.now().plusDays(i-1).toString());
         }));
     }
     private void reschedule(String[] old,String date){
-        if(date.equals(old[4]))return;
-        String[] next=old.clone();next[4]=date;
-        try{next[9]=TaskPlan.moveReminder(old,date);}
-        catch(RuntimeException invalid){note("提醒时间超出支持范围");return;}
-        Runnable apply=()->{
-            try{store.atomic(()->{
-                if(!Arrays.equals(store.one(old[0]),old))throw new IllegalStateException();
-                store.save(next);
-            });}catch(RuntimeException e){note("待办已有变化，请重新打开");draw();return;}
-            refresh();note("已改到 "+date);
-        };
-        if(next[9].equals(old[9]))apply.run();
-        else show(new AlertDialog.Builder(this).setTitle("一起移动提醒？")
-            .setMessage("新提醒时间 "+next[9]+"，截止日保持不变。")
-            .setNegativeButton("取消",null).setNeutralButton("保留原提醒",(d,i)->{next[9]=old[9];apply.run();})
-            .setPositiveButton("一起移动",(d,i)->apply.run()));
+        new ScheduleActions(this,store).move(old[0],LocalDate.parse(date),null);
     }
     private void quickCapture(){requireModules(NOTES,this::openCapture);}
     private void openCapture(){
@@ -735,7 +738,7 @@ public class LifeActivity extends PrivateActivity {
         show(new AlertDialog.Builder(this).setTitle("新建").setItems(LifeStore.TYPES,(d,k)->create(k)));
     }
     private void create(int kind){
-        String date=tab==0?day.toString():kind<=1 || kind==6?LocalDate.now().toString():"";
+        String date=tab==0||tab==6&&(kind==6||kind==3)?day.toString():kind<=1 || kind==6?LocalDate.now().toString():"";
         edit(LifeStore.fresh(kind,date,parent),false);
     }
     private void card(String[] r){
@@ -781,6 +784,8 @@ public class LifeActivity extends PrivateActivity {
         if(!meta.trim().isEmpty())add(body,text(meta.trim(),13,late?g.warning:muted,false),-1,0,2);
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
+        if((k==3||k==6)&&store.record("mobileSeries",r[0])!=null)add(body,text("重复安排",13,accent,false),-1,0,2);
+        if(k==6)add(line,icon("more","调整日程和重复安排",()->new ScheduleActions(this,store).options(r[0],day)),-2,0,0);
         if(tree)add(line,icon("next","展开",()->{parent=r[0];tab=5;offset=0;draw();}),-2,0,0);
         if(task&&!done)add(line,icon("more","专注、改期和任务安排",()->taskMenu(r[0])),-2,0,0);
         if(k<3)add(line,icon("more","整理记录",()->noteActions(r[0])),-2,0,0);
@@ -1039,7 +1044,14 @@ public class LifeActivity extends PrivateActivity {
             EditText first=Integer.parseInt(r[1])<3?body:title;first.requestFocus();
             first.post(()->getSystemService(android.view.inputmethod.InputMethodManager.class).showSoftInput(first,0));
         }
-        if(exists)delete.setOnClickListener(v->show(new AlertDialog.Builder(this).setTitle("将这条记录移到回收站？")
+        if(exists&&ScheduleActions.supports(r)){
+            if(!r[4].isEmpty()&&("0".equals(r[8])||store.record("mobileSeries",r[0])!=null))
+                add(form,action(store.record("mobileSeries",r[0])==null?"设为重复事项":"管理重复系列",false,()->{
+                    if(!unchanged.getAsBoolean()){note("请先保存本次修改");return;}
+                    editor.dismiss();new RepeatSeries(new ScheduleActions(this,store)).menu(r);
+                }),-1,0,8);
+            delete.setOnClickListener(v->new ScheduleActions(this,store).remove(r,false,()->{editor.dismiss();refresh();}));
+        }else if(exists)delete.setOnClickListener(v->show(new AlertDialog.Builder(this).setTitle("将这条记录移到回收站？")
             .setNegativeButton("取消",null).setPositiveButton("移到回收站",(d,w)->{
                 try{store.change("delete",r[0]);}catch(RuntimeException e){note("请先移走下级内容，再删除计划");return;}
                 editor.dismiss();refresh();
@@ -1062,9 +1074,11 @@ public class LifeActivity extends PrivateActivity {
             String[] meta=info.clone();int chosen=mask.getAsInt();
             if(k!=3){meta[0]="";meta[1]="0";meta[2]="";}
             if(k>=3){meta[3]="0";meta[4]="";}
-            files.save(r,exists,originalFlags,originalDetails,db->{
+            new ScheduleActions(this,store).reviewEditor(r,a,exists,meta[2],applySchedule->
+                files.save(r,exists,originalFlags,originalDetails,db->{
+                applySchedule.accept(db);
                 if(exists&&!Arrays.equals(r,db.one(r[0])))throw new TaskPlan.Changed("内容已经变更，请重新打开记录");
-                if(k!=3&&"3".equals(r[1])&&TaskPlan.annotated(db,r[0]))db.execute("mobileKeepTask",r[0]);
+                if(!r[1].equals(a[1])&&ScheduleActions.supports(r)&&TaskPlan.annotated(db,r[0]))db.execute("mobileKeepTask",r[0]);
                 db.protect(a,info[0],chosen);
                 db.save(a);
                 db.execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
@@ -1073,7 +1087,7 @@ public class LifeActivity extends PrivateActivity {
                 editor.dismiss();refresh();
                 if(!a[9].isEmpty()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
-            },()->{details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后、计划层级和可用空间");});
+            },()->{details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后、计划层级和可用空间");}));
         };
         Runnable verifyEdit=()->{
             if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
@@ -1083,9 +1097,9 @@ public class LifeActivity extends PrivateActivity {
             else commitEdit.run();
         };
         save.setOnClickListener(v->{
-            if(r[1].equals("3")&&kind.getSelectedItemPosition()!=3&&TaskPlan.annotated(store,r[0])){
-                show(new AlertDialog.Builder(this).setTitle("将待办改为其他类型？")
-                    .setMessage("原待办、子任务、依赖和专注用时会作为副本保留在回收站。需要它的待办会显示前置项已移除。")
+            if(ScheduleActions.supports(r)&&kind.getSelectedItemPosition()!=Integer.parseInt(r[1])&&TaskPlan.annotated(store,r[0])){
+                show(new AlertDialog.Builder(this).setTitle("将安排改为其他类型？")
+                    .setMessage("原安排与本机任务详情会作为副本保留在回收站。新类型不再跟随原重复系列。需要原待办的事项会显示前置项已移除。")
                     .setNegativeButton("取消",null).setPositiveButton("保留副本并继续",(d,i)->verifyEdit.run()));
             }else verifyEdit.run();
         });
@@ -1334,7 +1348,7 @@ public class LifeActivity extends PrivateActivity {
         ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
         try(Cursor c=store.read("bin")){
             while(c.moveToNext()){
-                ids.add(c.getString(0));labels.add((c.getString(1).equals("conflict")?"冲突 · ":c.getString(1).equals("task-details")?"任务副本 · ":"删除 · ")+c.getString(2));
+                ids.add(c.getString(0));labels.add((c.getString(1).equals("conflict")?"冲突 · ":c.getString(1).equals("task-details")?"安排副本 · ":c.getString(1).equals("skipped")?"跳过 · ":"删除 · ")+c.getString(2));
             }
         }
         if(ids.isEmpty()){note("没有冲突或已删除记录");return;}

@@ -215,6 +215,18 @@ final class TaskBatch {
             }
         }catch(TaskPlan.Changed changed){note(changed.getMessage());return;}
         catch(RuntimeException e){note("无法读取这批待办，请重新选择");return;}
+        Set<String> moving=new HashSet<>();
+        for(Change c:changes)if(AgendaMath.timeChanged(c.before,c.next))moving.add(c.before[0]);
+        for(int index=0;index<changes.size();index++){
+            Change c=changes.get(index);
+            if(!moving.contains(c.before[0]))continue;
+            String caution=AgendaMath.conflicts(db,c.next,moving);
+            for(Change other:changes)if(other!=c&&moving.contains(other.before[0])&&AgendaMath.overlaps(c.next,other.next)){
+                caution+=(caution.isEmpty()?"":"\n")+"和同批的“"+other.next[2]+"”时段重叠";break;
+            }
+            if(db.record("mobileSeries",c.before[0])!=null)caution+=(caution.isEmpty()?"":"\n")+"重复安排只移动选中项";
+            if(!caution.isEmpty())lines.set(index,lines.get(index)+"\n"+caution);
+        }
         String message=explanation+"\n\n将更改 "+changes.size()+" 项，跳过 "+skips.size()+" 项";
         if(!lines.isEmpty())message+="\n\n"+String.join("\n\n",lines);
         if(!skips.isEmpty())message+="\n\n跳过\n"+String.join("\n",skips);

@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 日历与空档
+
+2026-12-30 将 Kizitonwose Calendar 的 [MonthData.kt](https://github.com/kizitonwose/Calendar/blob/c2711b3c7fdf027e9a6bad55be9a7d979a288699/data/src/main/java/com/kizitonwose/calendar/data/MonthData.kt#L47-L66) 月初补位、末行补齐和固定六行计算从 Kotlin 移植到 [AgendaMath.java](android/src/AgendaMath.java)，保留 [Kizito Nwose 的 MIT 许可](licenses/kizitonwose-calendar.txt)。周一作为一周起点，月视图补齐末行，年视图按六行对齐。
+
+[PlannerCalendar.java](android/src/PlannerCalendar.java) 参考 [Example1Fragment.kt](https://github.com/kizitonwose/Calendar/blob/c2711b3c7fdf027e9a6bad55be9a7d979a288699/sample/src/main/java/com/kizitonwose/calendar/sample/view/Example1Fragment.kt#L90-L172) 按日期位置区分当前选中日、相邻月份与周视图。图标和视图用 EchoDot 的原生控件实现。日程占用合并复用本项目已有的 [UsageSpan.merge](android/src/UsageSpan.java)，其 WHPH 来源和许可见本机应用用量一节。
+
 ## Android 待办与专注
 
 2026-12-30 从 [Super Productivity](https://github.com/super-productivity/super-productivity/tree/3672aca4446312f6b53fa31499ee909ea5ea7910) 移植两段 TypeScript 规则到 [TaskPlan.java](android/src/TaskPlan.java)，保留 [Johannes Millan 的 MIT 许可](licenses/super-productivity.txt)。
