@@ -65,6 +65,14 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 待办与专注
+
+2026-12-30 从 [Super Productivity](https://github.com/super-productivity/super-productivity/tree/3672aca4446312f6b53fa31499ee909ea5ea7910) 移植两段 TypeScript 规则到 [TaskPlan.java](android/src/TaskPlan.java)，保留 [Johannes Millan 的 MIT 许可](licenses/super-productivity.txt)。
+
+- [resolveDoneIntent](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/tasks/task-bulk-action.util.ts#L39-L41) 用于判定混合选择时完成未完成项，全部完成时恢复。EchoDot 额外区分专注中的任务、无变化项和未满足前置条件的任务。
+- [getCountdownDurationForTask](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/focus-mode/focus-mode.model.ts#L116-L130) 用于计算推荐倒计时。剩余时间向上取整至分钟，最长为默认时长。沿用 EchoDot 的 SQLite 本机时长和系统单调时钟。
+- [task.model.ts](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/tasks/task.model.ts#L114-L151) 的安排日期与截止时间分开处理作为结构参考。优先级、依赖关系、跟进日、操作预览和撤销由 EchoDot 实现。
+
 ## Android 普通记录与附件
 
 2026-12-30 更新。复用 EchoDot 的 Glass 控件、PrivateActivity 验证、LifeStore 事务与回收站。下列项目用于核对实现思路，未复制上游代码或引入依赖。
@@ -99,7 +107,6 @@
 
 | 功能 | 上游代码 | 接入时需要验证 |
 | --- | --- | --- |
-| 专注 | [super-productivity · getCountdownDurationForTask](https://github.com/super-productivity/super-productivity/blob/3672aca4446312f6b53fa31499ee909ea5ea7910/src/app/features/focus-mode/focus-mode.model.ts#L121) | 复用剩余时长计算规则，验证已超时与暂停后恢复。 |
 | 模型请求预览 | [kelivo · ContextAssemblyPreview](https://github.com/Chevey339/kelivo/blob/48053b2787bb70d5ded2ff844144421b93d9454c/lib/features/home/services/context_assembly.dart#L71) | 比较历史、记忆和工具分区。保留逐项授权。 |
 | 主动关心 | [Kai · isHeartbeatDue](https://github.com/SimonSchubert/Kai/blob/819eeb7c86a5e38a88b733e1b14899d9616457ca/composeApp/src/commonMain/kotlin/com/inspiredandroid/kai/data/HeartbeatManager.kt#L56) | 对照触发和免打扰判断，保留本机已有的改期与拒绝逻辑。 |
 | 长期记忆 | [Mem0 · search](https://github.com/mem0ai/mem0/blob/01e71093f862b7a76d83384433f7be3a955da06e/mem0/memory/main.py#L1393) | 比较检索过滤和召回。现有 [本机查重](fluent/chat_memory_io.py) 为自写规则。不得绕过角色授权或自动外发。 |

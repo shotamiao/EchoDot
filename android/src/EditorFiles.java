@@ -131,7 +131,9 @@ final class EditorFiles implements AutoCloseable {
     void save(String[] original,boolean exists,int originalFlags,String[] originalDetails,Consumer<LifeStore> update,Runnable done,Runnable failed){
         if(closed||worker!=null)return;
         if(!dirty()){
-            try{store.atomic(()->update.accept(store));}catch(RuntimeException e){failed.run();return;}
+            try{store.atomic(()->update.accept(store));}
+            catch(TaskPlan.Changed e){message(e.getMessage());return;}
+            catch(RuntimeException e){failed.run();return;}
             done.run();return;
         }
         List<Item> toAdd=new ArrayList<>(added);
@@ -165,7 +167,7 @@ final class EditorFiles implements AutoCloseable {
                     if(closed)return;
                     worker=null;progress.dismiss();progress=null;
                     if(error==null)result.accept(data);
-                    else if(error instanceof Problem)message(error.getMessage());
+                    else if(error instanceof Problem||error instanceof TaskPlan.Changed)message(error.getMessage());
                     else if(error instanceof Changed)message("记录或附件已变更，未保存。请重新打开记录后再试。");
                     else if(error instanceof android.database.sqlite.SQLiteFullException)message("本机空间不足，未能保存");
                     else failed.run();

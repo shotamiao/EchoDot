@@ -74,6 +74,7 @@ public class LifeActivity extends PrivateActivity {
     private List<String[]> lastCapture;
     private String taskFilter="all",noteFilter="all";
     private FocusTimer timer;
+    private TaskBatch lastTasks;
     private int surface;
     LifeStore openStore(){return new LifeStore(this);}
     private void note(String s){if(!shielding(this))Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
@@ -171,7 +172,7 @@ public class LifeActivity extends PrivateActivity {
         else finish();
     }
     @Override public void onBackPressed(){if(accessible())goBack();}
-    private void pick(LocalDate d,java.util.function.Consumer<String> assign){
+    void pick(LocalDate d,java.util.function.Consumer<String> assign){
         DatePickerDialog dialog=new DatePickerDialog(this,(v,y,m,n)->assign.accept(LocalDate.of(y,m+1,n).toString()),
             d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
@@ -288,7 +289,7 @@ public class LifeActivity extends PrivateActivity {
         LinearLayout week=add(items,box(true),-1,0,0);pad(week,8,2);
         LocalDate monday=day.minusDays(day.getDayOfWeek().getValue()-1);
         Set<String> active=new HashSet<>();
-        try(Cursor c=store.read(allowed(NOTES)?"week":"plannerWeek",monday.toString(),monday.plusDays(6).toString())){
+        try(Cursor c=store.read("mobileCalendar",monday.toString(),monday.plusDays(6).toString(),allowed(NOTES)?"1":"0")){
             while(c.moveToNext())active.add(c.getString(0));
         }
         for(int i=0;i<7;i++){
@@ -345,7 +346,7 @@ public class LifeActivity extends PrivateActivity {
             week();
             if(offset==0)focusCard();
             LinearLayout section=add(items,box(true),-1,0,8);pad(section,18,0);
-            String[] totals=store.record("homeTotals",day.toString(),LocalDate.now().toString());
+            String[] totals=store.record("mobileTaskTotals",day.toString(),LocalDate.now().toString());
             add(section,text(allowed(NOTES)?"安排与记录":"今日安排",18,ink,true),0,1,0);
             if(!totals[0].equals("0"))add(section,text("待办 "+totals[1]+"/"+totals[0],13,muted,false),-2,0,0);
             add(section,icon("plus","新建待办",()->create(3)),-2,0,0);
@@ -362,13 +363,14 @@ public class LifeActivity extends PrivateActivity {
             if(tab==4||tab<=3)add(section,action(filterName(),false,this::pickFilter),-2,0,0);
             add(section,new View(this),0,1,0);
             int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
+            if(tab==4)add(section,action("多选",false,()->batch().choose(taskFilter,offset)),-2,0,0);
             if(tab==1)add(section,action("批量排期",false,this::scheduleInbox),-2,0,0);
             add(section,icon("plus","新建"+LifeStore.TYPES[k],()->create(k)),-2,0,0);
         }
         int count=0;
         String pos=""+offset;
-        try(Cursor c=tab==0?store.read(allowed(NOTES)?"today":"plannerToday",day.toString(),LocalDate.now().toString(),pos):
-            tab==4?store.read("androidTasks",taskFilter,LocalDate.now().toString(),pos):
+        try(Cursor c=tab==0?store.read("mobileAgenda",day.toString(),LocalDate.now().toString(),pos,allowed(NOTES)?"1":"0"):
+            tab==4?store.read("mobileTaskPage",taskFilter,LocalDate.now().toString(),pos):
             tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
             tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
             while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
@@ -382,7 +384,14 @@ public class LifeActivity extends PrivateActivity {
         }
         if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
         if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
-        if(lastCapture!=null&&allowed(NOTES)){
+        if(lastTasks!=null&&(tab==0||tab==4||tab==5)){
+            LinearLayout undo=add(root,box(true),-1,0,0);pad(undo,14,0);undo.setBackground(g.fill(wash,0,0));
+            add(undo,text(lastTasks.receipt(),14,ink,true),0,1,0);
+            add(undo,action("撤销",false,()->{
+                if(lastTasks!=null&&lastTasks.undo()){lastTasks=null;refresh();}
+            }),-2,0,0);
+            add(undo,action("关闭",false,()->{lastTasks=null;draw();}),-2,0,0);
+        }else if(lastCapture!=null&&allowed(NOTES)){
             LinearLayout undo=add(root,box(true),-1,0,0);pad(undo,16,0);undo.setBackground(g.fill(wash,0,0));
             add(undo,text("已存入"+(lastCapture.get(0)[1].equals("3")?"待办":"收件箱")+" · "+lastCapture.size()+" 条",14,ink,true),0,1,0);
             add(undo,action("撤销",false,this::undoQuick),-2,0,0);
@@ -475,14 +484,16 @@ public class LifeActivity extends PrivateActivity {
         LocalDate now=LocalDate.now();
         String clock=LocalTime.now().format(DateTimeFormatter.ofPattern("HH:mm",Locale.ROOT));
         String[] event=day.isBefore(now)?null:store.record("homeNext",day.toString(),day.equals(now)?clock:"00:00");
-        String[] task=event==null?store.record("homeTask",day.toString(),now.toString()):null;
+        String[] task=event==null?store.record("mobileNextTask",day.toString(),now.toString()):null;
         String hint,title,info;
         if(event!=null){
             hint=day.equals(now)&&event[2].compareTo(clock)<=0?"进行中":"下一项日程";
             title=event[1];info=event[2]+" – "+event[3];
         }else if(task!=null){
-            String due=metadata(task[0])[2];
-            hint="待办";title=task[1];info=!due.isEmpty()?(due.compareTo(now.toString())<0?"逾期 · ":"截止 ")+due:
+            String due=task[7];
+            boolean following=task[4].equals("1");
+            hint=following?"需要跟进":task[6].equals("3")?"高优先级待办":"待办";
+            title=task[1];info=following?"跟进日  "+task[5]:!due.isEmpty()?(due.compareTo(now.toString())<0?"逾期 · ":"截止 ")+due:
                 task[2].isEmpty()?"未排期":task[2].compareTo(now.toString())<0?"逾期 · "+task[2]:
                 task[3].isEmpty()?"查看详情":task[3];
         }else{hint="陪伴";title="想聊点什么？";info="继续上次的对话";}
@@ -503,8 +514,8 @@ public class LifeActivity extends PrivateActivity {
             if(row!=null)edit(row,true);else draw();
         });
     }
-    private static final String[] TASK_KEYS={"all","today","upcoming","unscheduled","late","done"};
-    private static final String[] TASK_NAMES={"全部待办","今天","即将到来","未排期","已逾期","已完成"};
+    private static final String[] TASK_KEYS={"all","today","ready","high","follow","waiting","blocked","upcoming","unscheduled","late","done"};
+    private static final String[] TASK_NAMES={"全部待办","今天","可执行","高优先级","需要跟进","等待中","前置未完成","即将到来","未排期","已逾期","已完成"};
     private static final String[] NOTE_KEYS={"all","pinned","mood"};
     private static final String[] NOTE_NAMES={"全部记录","已置顶","有心情"};
     private String filterName(){
@@ -567,18 +578,35 @@ public class LifeActivity extends PrivateActivity {
         });
     }
     private void completeFocus(String id){
-        try{store.atomic(()->{
-            String[] row=store.one(id);
-            if(row==null||!"3".equals(row[1]))throw new IllegalStateException();
-            if("0".equals(row[8]))store.change("toggle",id);
-        });}catch(RuntimeException e){note("待办已变更，请重新打开");draw();return;}
-        refresh();note("已完成待办");
+        changeTaskCompletion(id,true,()->{refresh();note("已完成待办");});
+    }
+    void changeTaskCompletion(String id,boolean done,Runnable after){
+        if(!accessible())return;
+        String[] row=store.one(id);
+        if(row==null||!"3".equals(row[1])){note("待办已变更");draw();return;}
+        if(row[8].equals(done?"1":"0")){after.run();return;}
+        String version=store.revision();
+        TaskPlan plan=TaskPlan.read(store,id);
+        Runnable apply=()->{
+            if(!accessible())return;
+            try{store.atomic(()->{
+                if(!version.equals(store.revision())||!Arrays.equals(store.one(id),row))throw new TaskPlan.Changed();
+                store.change("toggle",id);
+            });}catch(RuntimeException e){note("待办已有变化，请重新打开");draw();return;}
+            after.run();
+        };
+        String issues=done?TaskPlan.completionNotice(plan,Collections.emptySet()):"";
+        if(done&&id.equals(timer.task()))issues+=(issues.isEmpty()?"":"，")+"专注计时仍在继续";
+        if(issues.isEmpty()){apply.run();return;}
+        show(new AlertDialog.Builder(this).setTitle("仍然完成这项待办？")
+            .setMessage(issues+"。仅更新这项待办，保留原有的子任务和关联。")
+            .setNegativeButton("返回",null).setPositiveButton("仍然完成",(d,i)->apply.run()));
     }
     private void focusStrip(){
         String[] task=store.one(timer.task());
         LinearLayout strip=add(items,box(true),-1,0,0);pad(strip,16,4);
         strip.setBackground(g.touch(wash,16));
-        TextView name=add(strip,text(task==null?"专注":task[2],15,accent,true),0,1,0);
+        TextView name=add(strip,text(task==null||!"3".equals(task[1])?"专注":task[2],15,accent,true),0,1,0);
         name.setMaxLines(1);name.setEllipsize(TextUtils.TruncateAt.END);
         Runnable open=()->timer.show(store,this::draw,this::openFocusedTask);
         TextView countdown=add(strip,action(timer.label(),false,open),-2,0,0);
@@ -596,13 +624,17 @@ public class LifeActivity extends PrivateActivity {
         if(row!=null&&row[1].equals("3"))edit(row,true);
         else note("这项待办已移除");
     }
+    private TaskBatch batch(){
+        return new TaskBatch(this,store,timer::task,batch->{lastTasks=batch;refresh();});
+    }
     private void taskMenu(String id){
         String[] row=store.one(id);
         if(row==null||!"3".equals(row[1])){draw();return;}
         show(new AlertDialog.Builder(this).setTitle(row[2]).setItems(
-          new String[]{"开始专注","移到今天","移到明天","选择日期","编辑待办"},(d,i)->{
+          new String[]{"开始专注","移到今天","移到明天","选择日期","编辑待办","设置优先级","等待与跟进"},(d,i)->{
             if(i==0){timer.choose(id,store,this::draw,this::openFocusedTask);return;}
             if(i==4){edit(row,true);return;}
+            if(i>=5){batch().optionsFor(row,i-5);return;}
             if(i==3)pick(row[4].isEmpty()?LocalDate.now():LocalDate.parse(row[4]),date->reschedule(row,date));
             else reschedule(row,LocalDate.now().plusDays(i-1).toString());
         }));
@@ -610,10 +642,8 @@ public class LifeActivity extends PrivateActivity {
     private void reschedule(String[] old,String date){
         if(date.equals(old[4]))return;
         String[] next=old.clone();next[4]=date;
-        if(!old[4].isEmpty()&&!old[9].isEmpty()){
-            long days=java.time.temporal.ChronoUnit.DAYS.between(LocalDate.parse(old[4]),LocalDate.parse(date));
-            next[9]=LocalDate.parse(old[9].substring(0,10)).plusDays(days)+old[9].substring(10);
-        }
+        try{next[9]=TaskPlan.moveReminder(old,date);}
+        catch(RuntimeException invalid){note("提醒时间超出支持范围");return;}
         Runnable apply=()->{
             try{store.atomic(()->{
                 if(!Arrays.equals(store.one(old[0]),old))throw new IllegalStateException();
@@ -621,7 +651,7 @@ public class LifeActivity extends PrivateActivity {
             });}catch(RuntimeException e){note("待办已有变化，请重新打开");draw();return;}
             refresh();note("已改到 "+date);
         };
-        if(next[9].isEmpty())apply.run();
+        if(next[9].equals(old[9]))apply.run();
         else show(new AlertDialog.Builder(this).setTitle("一起移动提醒？")
             .setMessage("新提醒时间 "+next[9]+"，截止日保持不变。")
             .setNegativeButton("取消",null).setNeutralButton("保留原提醒",(d,i)->{next[9]=old[9];apply.run();})
@@ -695,7 +725,7 @@ public class LifeActivity extends PrivateActivity {
         try{
             store.atomic(()->{
                 for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
-                    store.flags(row[0])!=0||store.hasFiles(row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                    store.flags(row[0])!=0||store.hasFiles(row[0])||TaskPlan.annotated(store,row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
                 for(String[] row:rows)store.execute("delete",row[0]);
             });
         }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
@@ -717,7 +747,7 @@ public class LifeActivity extends PrivateActivity {
         Runnable open=()->{String[] current=store.one(r[0]);if(current!=null)edit(current,true);else draw();};
         line.setBackground(g.touch(surface,0));line.setOnClickListener(v->open.run());
         TextView mark=add(line,icon("",task?(done?"撤销完成":"完成待办"):"打开"+LifeStore.TYPES[k],
-            task?()->{store.change("toggle",r[0]);refresh();}:open),-2,0,0);
+            task?()->changeTaskCompletion(r[0],!done,this::refresh):open),-2,0,0);
         String symbol=task?(done?"done":"todo"):new String[]{"edit","book","note","task","plan","plan","clock"}[k];
         mark.setCompoundDrawablesWithIntrinsicBounds(new Mark(symbol,hue(k),20),null,null,null);
         if(!task)mark.setBackground(g.touch((hue(k)&0xffffff)|0x19000000,16));
@@ -731,6 +761,16 @@ public class LifeActivity extends PrivateActivity {
         String meta=(tab==0?LifeStore.TYPES[k]+"  ":"")+when.trim();
         if(late)meta+="  逾期";
         if(extra!=null&&task&&!extra[2].isEmpty())meta+="  截止 "+extra[2];
+        if(task){
+            String[] plan=store.record("mobileTaskSummary",r[0]);
+            if(plan!=null){
+                if(!"0".equals(plan[0]))meta+="  "+TaskPlan.PRIORITIES[Integer.parseInt(plan[0])];
+                if(!done&&"1".equals(plan[1]))meta+=plan[2].isEmpty()?"  等待中":"  "+plan[2]+" 跟进";
+                if(!done&&!"0".equals(plan[7]))meta+="  "+plan[7]+" 项前置未完成";
+                if(!"0".equals(plan[5]))meta+="  子任务 "+plan[6]+"/"+plan[5];
+                if(!"0".equals(plan[3]))meta+="  预计 "+plan[3]+" 分钟";
+            }
+        }
         if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
         int privacy=store.flags(r[0]);
         if(privacy!=0)meta+="  "+LifeStore.label(privacy);
@@ -742,7 +782,7 @@ public class LifeActivity extends PrivateActivity {
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
         if(tree)add(line,icon("next","展开",()->{parent=r[0];tab=5;offset=0;draw();}),-2,0,0);
-        if(task&&!done)add(line,icon("more","专注和改期",()->taskMenu(r[0])),-2,0,0);
+        if(task&&!done)add(line,icon("more","专注、改期和任务安排",()->taskMenu(r[0])),-2,0,0);
         if(k<3)add(line,icon("more","整理记录",()->noteActions(r[0])),-2,0,0);
         View div=new View(this);div.setBackgroundColor(rule);LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.65f)));
         params.leftMargin=g.dp(66);params.rightMargin=g.dp(18);items.addView(div,params);
@@ -869,10 +909,13 @@ public class LifeActivity extends PrivateActivity {
         expand.setTag("details");expand.setOnClickListener(v->{details.setVisibility(details.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);describe.run();});
         Spinner link=add(form,new Spinner(this),-1,0,6);ArrayList<String> ids=new ArrayList<>();
         form.removeView(link);form.addView(link,3);
+        TaskEditor taskPlan=new TaskEditor(this,store,g,r[0],r[1].equals("3"));
+        add(form,taskPlan.panel,-1,0,12);
         kind.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> v){}
             public void onItemSelected(AdapterView<?> v,View item,int at,long id){
                 due.setVisibility(at==3?View.VISIBLE:View.GONE);
+                taskPlan.panel.setVisibility(at==3?View.VISIBLE:View.GONE);
                 if(at==6){details.setVisibility(View.VISIBLE);describe.run();}
                 title.setHint(at<3?"标题（选填）":LifeStore.TYPES[at]+"名称");
                 ids.clear();link.setVisibility(at==3||at==5?View.VISIBLE:View.GONE);
@@ -910,7 +953,7 @@ public class LifeActivity extends PrivateActivity {
         String[] originalDetails=store.record("androidDetail",r[0]);
         EditorFiles files=new EditorFiles(this,store,g,r[0]);editorFiles=files;
         add(form,files.panel,-1,0,12);
-        java.util.function.BooleanSupplier unchanged=()->!files.dirty()&&mask.getAsInt()==initial&&
+        java.util.function.BooleanSupplier unchanged=()->!files.dirty()&&!taskPlan.dirty()&&mask.getAsInt()==initial&&
             title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&info[2].equals(metadata(r[0])[2])&&
                date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
                alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
@@ -1015,25 +1058,36 @@ public class LifeActivity extends PrivateActivity {
             if(k==5 && a[7].isEmpty()){note("请先创建并选择一个目标");return;}
             if(k==6 && (a[5].isEmpty()||a[6].isEmpty())){note("日程需要日期和起止时间");return;}
             if(k<=1 && a[4].isEmpty())a[4]=LocalDate.now().toString();
+            if(k!=3&&taskPlan.dirty()){note("有未保存的任务安排，请切回待办保存");return;}
             String[] meta=info.clone();int chosen=mask.getAsInt();
             if(k!=3){meta[0]="";meta[1]="0";meta[2]="";}
             if(k>=3){meta[3]="0";meta[4]="";}
             files.save(r,exists,originalFlags,originalDetails,db->{
+                if(exists&&!Arrays.equals(r,db.one(r[0])))throw new TaskPlan.Changed("内容已经变更，请重新打开记录");
+                if(k!=3&&"3".equals(r[1])&&TaskPlan.annotated(db,r[0]))db.execute("mobileKeepTask",r[0]);
                 db.protect(a,info[0],chosen);
                 db.save(a);
                 db.execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
+                if(k==3)taskPlan.save(db);
             },()->{
                 editor.dismiss();refresh();
                 if(!a[9].isEmpty()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
             },()->{details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后、计划层级和可用空间");});
         };
-        save.setOnClickListener(v->{
+        Runnable verifyEdit=()->{
             if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
                 .setMessage("保存后，这条记录可以参与同步、备份和 AI 引用。下级记录保留原限制。")
                 .setNegativeButton("取消",null).setPositiveButton("移除并保存",(d,i)->requireModules(kind.getSelectedItemPosition()<3?NOTES:0,commitEdit)));
             else if(kind.getSelectedItemPosition()<3)requireModules(NOTES,commitEdit);
             else commitEdit.run();
+        };
+        save.setOnClickListener(v->{
+            if(r[1].equals("3")&&kind.getSelectedItemPosition()!=3&&TaskPlan.annotated(store,r[0])){
+                show(new AlertDialog.Builder(this).setTitle("将待办改为其他类型？")
+                    .setMessage("原待办、子任务、依赖和专注用时会作为副本保留在回收站。需要它的待办会显示前置项已移除。")
+                    .setNegativeButton("取消",null).setPositiveButton("保留副本并继续",(d,i)->verifyEdit.run()));
+            }else verifyEdit.run();
         });
     }
     private final Handler syncHandler=new Handler(Looper.getMainLooper());
@@ -1280,7 +1334,7 @@ public class LifeActivity extends PrivateActivity {
         ArrayList<String> labels=new ArrayList<>(),ids=new ArrayList<>();
         try(Cursor c=store.read("bin")){
             while(c.moveToNext()){
-                ids.add(c.getString(0));labels.add((c.getString(1).equals("conflict")?"冲突 · ":"删除 · ")+c.getString(2));
+                ids.add(c.getString(0));labels.add((c.getString(1).equals("conflict")?"冲突 · ":c.getString(1).equals("task-details")?"任务副本 · ":"删除 · ")+c.getString(2));
             }
         }
         if(ids.isEmpty()){note("没有冲突或已删除记录");return;}

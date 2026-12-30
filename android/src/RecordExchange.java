@@ -128,7 +128,7 @@ final class RecordExchange {
             try(Cursor c=db.read("mobileImported")){
                 while(c.moveToNext()){
                     String id=c.getString(0);
-                    if(id.equals(focused)||db.record("mobileNewDescendants",id)!=null||
+                    if(id.equals(focused)||TaskPlan.annotated(db,id)||db.record("mobileNewDescendants",id)!=null||
                         !signature(db,id).equals(c.getString(1)))throw new UndoChanged();
                     ids.add(id);
                 }
@@ -138,15 +138,15 @@ final class RecordExchange {
             db.execute("mobileForgetImport");
         });
     }
-    private static String[] metadata(LifeStore db,String id){
+    private static String[] metadata(LifeStore db,String id,int kind){
         String[] d=db.record("androidDetail",id);
-        return d==null?new String[]{"","0",""}:new String[]{d[2],d[3],d[4]};
+        return d==null?new String[]{"","0",""}:new String[]{kind==3?d[2]:"",kind<3?d[3]:"0",kind<3?d[4]:""};
     }
     private static Entry local(LifeStore db,String id,int mode){
         String[] r=db.one(id);
         if(r==null||db.flags(id)!=0)throw new RecordFiles.Changed();
         r[9]=""; // Regular exports do not transfer or arm reminders.
-        return new Entry(id,r,metadata(db,id),RecordFiles.list(db,id,mode));
+        return new Entry(id,r,metadata(db,id,Integer.parseInt(r[1])),RecordFiles.list(db,id,mode));
     }
     private static void validateTime(String s){
         if(!s.isEmpty()&&(!s.matches("[0-2][0-9]:[0-5][0-9]")||!LocalTime.parse(s).toString().equals(s)))

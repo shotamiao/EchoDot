@@ -228,3 +228,47 @@
 /*mobileCandidates*/SELECT e.id,e.kind,e.day,p.flags,(SELECT count(*) FROM mobile_assets f WHERE f.owner=e.id AND f.linked=1) FROM studio_cards e LEFT JOIN entry_privacy p ON p.id=e.id ORDER BY CASE e.kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,e.seq
 /*mobileCompare*/SELECT e.id,p.flags FROM entries e JOIN studio_cards c ON c.id=e.id LEFT JOIN entry_privacy p ON p.id=e.id WHERE e.kind=? AND e.day=? AND lower(trim(e.title))=lower(trim(?)) LIMIT 101
 /*mobileInsertOnly*/INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?)
+-- Android task planning stays out of ED1, model prompts and public device feeds.
+/*mobileInitPlans*/CREATE TABLE IF NOT EXISTS mobile_plans(task TEXT PRIMARY KEY,priority INTEGER NOT NULL CHECK(priority BETWEEN 0 AND 3),waiting INTEGER NOT NULL CHECK(waiting IN (0,1)),follow TEXT NOT NULL,estimate INTEGER NOT NULL CHECK(estimate BETWEEN 0 AND 1440))
+/*mobileInitSteps*/CREATE TABLE IF NOT EXISTS mobile_steps(task TEXT NOT NULL,seq INTEGER NOT NULL,title TEXT NOT NULL,done INTEGER NOT NULL CHECK(done IN(0,1)),PRIMARY KEY(task,seq))
+/*mobileInitDeps*/CREATE TABLE IF NOT EXISTS mobile_dependencies(task TEXT NOT NULL,needs TEXT NOT NULL,PRIMARY KEY(task,needs),CHECK(task<>needs))
+/*mobileInitNeeds*/CREATE INDEX IF NOT EXISTS mobile_required ON mobile_dependencies(needs,task)
+/*mobileInitWork*/CREATE TABLE IF NOT EXISTS mobile_work(session TEXT PRIMARY KEY,task TEXT NOT NULL,spent INTEGER NOT NULL CHECK(spent>=0),finished INTEGER NOT NULL)
+/*mobileInitWorkIndex*/CREATE INDEX IF NOT EXISTS mobile_work_by_task ON mobile_work(task,finished)
+/*mobileInitPlanBin*/CREATE TRIGGER IF NOT EXISTS store_plan_version AFTER INSERT ON recycle WHEN new.kind=3 AND new.reason IN ('deleted','conflict','task-details') BEGIN UPDATE mobile_plans SET task='bin:'||new.ticket WHERE task=new.id; UPDATE mobile_steps SET task='bin:'||new.ticket WHERE task=new.id; UPDATE mobile_dependencies SET task='bin:'||new.ticket WHERE task=new.id; UPDATE mobile_dependencies SET needs='bin:'||new.ticket WHERE needs=new.id; UPDATE mobile_work SET task='bin:'||new.ticket WHERE task=new.id; END
+/*mobileInitPlanPurge*/CREATE TRIGGER IF NOT EXISTS purge_plan_version AFTER DELETE ON recycle WHEN old.kind=3 BEGIN DELETE FROM mobile_plans WHERE task='bin:'||old.ticket; DELETE FROM mobile_steps WHERE task='bin:'||old.ticket; DELETE FROM mobile_dependencies WHERE task='bin:'||old.ticket; DELETE FROM mobile_work WHERE task='bin:'||old.ticket; END
+/*mobilePlan*/SELECT priority,waiting,follow,estimate FROM mobile_plans WHERE task=?
+/*mobileSetPlan*/INSERT OR REPLACE INTO mobile_plans(task,priority,waiting,follow,estimate) VALUES(?,?,?,?,?)
+/*mobileClearPlan*/DELETE FROM mobile_plans WHERE task=?
+/*mobileSteps*/SELECT title,done FROM mobile_steps WHERE task=? ORDER BY seq
+/*mobileAddStep*/INSERT INTO mobile_steps VALUES(?,?,?,?)
+/*mobileClearSteps*/DELETE FROM mobile_steps WHERE task=?
+/*mobileRequirements*/SELECT d.needs,e.title,e.done FROM mobile_dependencies d LEFT JOIN entries e ON e.id=d.needs AND e.kind=3 WHERE d.task=? ORDER BY d.rowid
+/*mobileNextTasks*/SELECT e.id,e.title,e.done FROM mobile_dependencies d JOIN entries e ON d.task=e.id AND e.kind=3 WHERE d.needs=? ORDER BY e.done,e.rowid DESC LIMIT 41
+/*mobileNeed*/INSERT INTO mobile_dependencies VALUES(?,?)
+/*mobileClearNeeds*/DELETE FROM mobile_dependencies WHERE task=?
+/*mobileWouldCycle*/WITH RECURSIVE path(id) AS (SELECT ?1 UNION SELECT needs FROM mobile_dependencies d JOIN path p ON p.id=d.task) SELECT 1 FROM path WHERE id=?2 LIMIT 1
+/*mobileEligibleTask*/SELECT id,title,day,done FROM entries WHERE kind=3 AND id<>?1 AND (?2='' OR instr(lower(title),lower(?2))>0) ORDER BY done,day='',day,rowid DESC LIMIT 31 OFFSET ?3
+/*mobileHasTaskPlan*/SELECT 1 FROM mobile_plans WHERE task=?1 UNION ALL SELECT 1 FROM mobile_steps WHERE task=?1 UNION ALL SELECT 1 FROM mobile_dependencies WHERE task=?1 OR needs=?1 UNION ALL SELECT 1 FROM mobile_work WHERE task=?1 LIMIT 1
+/*mobileHasTask*/SELECT 1 FROM entries WHERE id=? AND kind=3
+/*mobilePlanRestore*/UPDATE mobile_plans SET task=? WHERE task=?
+/*mobileStepsRestore*/UPDATE mobile_steps SET task=? WHERE task=?
+/*mobileNeedsRestore*/UPDATE mobile_dependencies SET task=? WHERE task=?
+/*mobileNextRestore*/UPDATE mobile_dependencies SET needs=? WHERE needs=?
+/*mobileWorkRestore*/UPDATE mobile_work SET task=? WHERE task=?
+/*mobileAddWork*/INSERT OR IGNORE INTO mobile_work(session,task,spent,finished) VALUES(?,?,?,?)
+/*mobileTotalWork*/SELECT coalesce(sum(spent),0) FROM mobile_work WHERE task=?
+/*mobileTouch*/UPDATE mobile_revision SET revision=revision+1 WHERE slot=1
+/*mobileInitTaskSummary*/CREATE VIEW IF NOT EXISTS mobile_task_summary AS SELECT e.id,coalesce(p.priority,0) AS priority,coalesce(p.waiting,0) AS waiting,coalesce(p.follow,'') AS follow,coalesce(p.estimate,0) AS estimate,coalesce(d.due,'') AS due,(SELECT count(*) FROM mobile_steps s WHERE s.task=e.id) AS steps,(SELECT count(*) FROM mobile_steps s WHERE s.task=e.id AND s.done=1) AS completed,(SELECT count(*) FROM mobile_dependencies r WHERE r.task=e.id AND NOT EXISTS(SELECT 1 FROM entries n WHERE n.id=r.needs AND n.kind=3 AND n.done=1)) AS blockers FROM entries e LEFT JOIN mobile_plans p ON p.task=e.id LEFT JOIN android_details d ON d.id=e.id WHERE e.kind=3
+/*mobileTaskSummary*/SELECT priority,waiting,follow,estimate,due,steps,completed,blockers FROM mobile_task_summary WHERE id=?
+/*mobileTaskPage*/SELECT c.* FROM studio_cards c JOIN mobile_task_summary t ON t.id=c.id WHERE c.kind=3 AND CASE ?1 WHEN 'today' THEN c.done=0 AND (c.day=?2 OR t.due=?2 OR t.waiting=1 AND t.follow<>'' AND t.follow<=?2) WHEN 'upcoming' THEN c.day>?2 AND c.done=0 WHEN 'unscheduled' THEN c.day='' AND c.done=0 WHEN 'late' THEN c.done=0 AND coalesce(nullif(t.due,''),nullif(c.day,''))<?2 WHEN 'done' THEN c.done=1 WHEN 'high' THEN c.done=0 AND t.priority=3 WHEN 'ready' THEN c.done=0 AND t.waiting=0 AND t.blockers=0 WHEN 'waiting' THEN c.done=0 AND t.waiting=1 WHEN 'blocked' THEN c.done=0 AND t.blockers>0 WHEN 'follow' THEN c.done=0 AND t.waiting=1 AND t.follow<>'' AND t.follow<=?2 ELSE 1 END ORDER BY c.done,CASE WHEN t.waiting=1 AND t.follow<>'' AND t.follow<=?2 THEN 0 WHEN t.waiting=1 OR t.blockers>0 THEN 2 ELSE 1 END,t.priority DESC,coalesce(nullif(t.due,''),nullif(c.day,'')) IS NULL,coalesce(nullif(t.due,''),nullif(c.day,'')),c.start='',c.start,c.seq DESC LIMIT 41 OFFSET ?3
+/*mobileCalendar*/SELECT DISTINCT day FROM studio_cards WHERE day BETWEEN ?1 AND ?2 AND (?3='1' OR kind>=3) UNION SELECT t.follow FROM mobile_task_summary t JOIN entries e ON e.id=t.id WHERE e.done=0 AND t.waiting=1 AND t.follow BETWEEN ?1 AND ?2 UNION SELECT t.due FROM mobile_task_summary t JOIN entries e ON e.id=t.id WHERE e.done=0 AND t.due BETWEEN ?1 AND ?2
+/*mobileAgenda*/SELECT c.* FROM studio_cards c LEFT JOIN mobile_task_summary t ON c.id=t.id WHERE (?4='1' OR c.kind>=3) AND (c.day=?1 OR (c.kind=3 AND c.done=0 AND (t.due=?1 OR t.waiting=1 AND t.follow=?1 OR ?1=?2 AND (c.day<?1 OR (t.due<>'' AND t.due<?1) OR (t.waiting=1 AND t.follow<>'' AND t.follow<?1))))) ORDER BY c.done,CASE WHEN t.waiting=1 AND t.follow<>'' AND t.follow<=?1 THEN 0 WHEN t.due<>'' AND t.due<=?1 THEN 1 WHEN c.start<>'' THEN 2 WHEN c.kind=3 AND c.day='' THEN 5 WHEN c.kind=3 THEN 3 ELSE 4 END,c.start,t.priority DESC,c.seq DESC LIMIT 41 OFFSET ?3
+/*mobileTaskTotals*/SELECT count(*),coalesce(sum(e.done),0) FROM entries e JOIN mobile_task_summary t ON e.id=t.id WHERE e.day=?1 OR (e.done=0 AND (t.due=?1 OR t.waiting=1 AND t.follow=?1 OR ?1=?2 AND (e.day<?1 OR (t.due<>'' AND t.due<?1) OR (t.waiting=1 AND t.follow<>'' AND t.follow<?1))))
+/*mobileNextTask*/SELECT e.id,e.title,e.day,e.start,t.waiting,t.follow,t.priority,t.due FROM entries e JOIN mobile_task_summary t ON t.id=e.id WHERE e.done=0 AND (t.waiting=1 AND t.follow<>'' AND (t.follow=?1 OR ?1=?2 AND t.follow<?1) OR (t.waiting=0 AND t.blockers=0 AND (e.day=?1 OR t.due=?1 OR ?1=?2 AND (e.day<?1 OR (t.due<>'' AND t.due<?1))))) ORDER BY t.waiting DESC,e.day='' AND t.due='',t.priority DESC,coalesce(nullif(t.due,''),nullif(e.day,'')),e.start='',e.start,e.rowid DESC LIMIT 1
+/*mobileMilestones*/SELECT m.id,m.title,g.title FROM entries m JOIN entries g ON g.id=m.parent AND g.kind=4 WHERE m.kind=5 ORDER BY g.title,m.title,m.id
+/*mobileKeepTask*/INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',e.* FROM entries e WHERE e.id=? AND e.kind=3
+/*mobilePlanVersion*/SELECT id FROM entries e WHERE kind=3 AND (EXISTS(SELECT 1 FROM mobile_plans p WHERE p.task=e.id) OR EXISTS(SELECT 1 FROM mobile_steps s WHERE s.task=e.id) OR EXISTS(SELECT 1 FROM mobile_dependencies d WHERE d.task=e.id OR d.needs=e.id) OR EXISTS(SELECT 1 FROM mobile_work w WHERE w.task=e.id))
+/*mobileTaskNotice*/SELECT id,at,state,day,start,alarm FROM mobile_notices WHERE id=?
+/*mobileRestoreNotice*/INSERT OR REPLACE INTO mobile_notices(id,at,state,day,start,alarm) VALUES(?,?,?,?,?,?)
+/*mobileClearDetail*/DELETE FROM android_details WHERE id=?

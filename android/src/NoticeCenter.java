@@ -140,7 +140,7 @@ final class NoticeCenter extends Dialog {
         });
         LinearLayout actions=box(true);b.addView(actions);
         if("3".equals(r[2]))flex(actions,button("完成",()->{
-            db.execute("mobileComplete",id);changed();
+            host.changeTaskCompletion(id,true,this::changed);
         }));
         if(tab==0){
             flex(actions,button("稍后",()->showPrivate(new AlertDialog.Builder(host).setTitle("稍后提醒")

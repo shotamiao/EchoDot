@@ -137,7 +137,7 @@ public final class JournalActivity extends PrivateActivity {
                 runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("entry",id));finish();});return;
             }
             if(op.matches("lifeStates|lifeAdd|lifeUndo")){
-                LifeAssistant.dispatch(db,chats,op,a,result);
+                LifeAssistant.dispatch(db,chats,op,a,result,getSharedPreferences("life_focus",0).getString("task",""));
             }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);
             }else local(db,op,a,result);
