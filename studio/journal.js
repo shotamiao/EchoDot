@@ -1,5 +1,6 @@
 const $=s=>document.querySelector(s),view=$('#view'),tools=$('#tools'),shade=$('#shade'),panel=$('#panel');
 const paths={
+ shield:'M12 3l8 3v5c0 5-3 8-8 11-5-3-8-6-8-11V6z M8.5 12l2.5 2.5 4.5-5',
  history:'M4 10A8.5 8.5 0 1 1 5 17 M4 4v6h6 M12 7v5l3 2',
  send:'M12 19V5 M5 12l7-7 7 7',stop:'M6 6h12v12H6z',
  memory:'M12 21S2 15 2 8a5 5 0 0 1 10-1 5 5 0 0 1 10 1c0 7-10 13-10 13z',

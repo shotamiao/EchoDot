@@ -116,11 +116,13 @@ final class Fleet {
             nm.createNotificationChannel(channel);
             PendingIntent open=PendingIntent.getActivity(c,65,new Intent(c,MainActivity.class).setAction("me.echodot.FLEET"),PendingIntent.FLAG_IMMUTABLE|PendingIntent.FLAG_UPDATE_CURRENT);
             try{
-                boolean quiet=PrivateActivity.concealPreviews(c);
-                nm.notify("fleet",r.id,new Notification.Builder(c,"fleet1").setSmallIcon(R.drawable.status)
-                    .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true).setContentIntent(open)
-                    .setContentTitle(quiet?"EchoDot · 电量提醒":r.name+" · "+r.level+"%")
-                    .setContentText(quiet?"打开回响查看设备状态":r.text.isEmpty()?"请及时充电":r.text).build());
+                synchronized(PrivateActivity.class){
+                    boolean quiet=PrivateActivity.concealPreviews(c);
+                    nm.notify("fleet",r.id,new Notification.Builder(c,"fleet1").setSmallIcon(R.drawable.status)
+                        .setVisibility(Notification.VISIBILITY_SECRET).setAutoCancel(true).setContentIntent(open)
+                        .setContentTitle(quiet?"EchoDot · 电量提醒":r.name+" · "+r.level+"%")
+                        .setContentText(quiet?"打开回响查看设备状态":r.text.isEmpty()?"请及时充电":r.text).build());
+                }
             }catch(SecurityException blocked){low.remove(r.id);}
         }
     }

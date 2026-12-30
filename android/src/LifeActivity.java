@@ -55,7 +55,7 @@ public class LifeActivity extends PrivateActivity {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
-        if(LifeReminder.OPEN.equals(intent.getAction())){
+        if(!shielding(this)&&LifeReminder.OPEN.equals(intent.getAction())){
             getIntent().setAction(LifeReminder.OPEN);
             whenAccessible(this::notices);
         }
@@ -68,6 +68,7 @@ public class LifeActivity extends PrivateActivity {
     private ScrollView viewport;
     private int resumeY;
     private Dialog editor;
+    private EditorFiles editorFiles;
     private String quickDraft="";
     private boolean quickTask;
     private List<String[]> lastCapture;
@@ -75,7 +76,7 @@ public class LifeActivity extends PrivateActivity {
     private FocusTimer timer;
     private int surface;
     LifeStore openStore(){return new LifeStore(this);}
-    private void note(String s){Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
+    private void note(String s){if(!shielding(this))Toast.makeText(this,s,Toast.LENGTH_SHORT).show();}
     private LinearLayout box(boolean row){
         LinearLayout l=new LinearLayout(this);l.setOrientation(row?0:1);l.setGravity(Gravity.CENTER_VERTICAL);return l;
     }
@@ -137,6 +138,7 @@ public class LifeActivity extends PrivateActivity {
         if(transferDialog!=null)transferDialog.dismiss();
         clearPreview();
         if(center!=null){center.setOnDismissListener(null);center.dismiss();}
+        if(editorFiles!=null)editorFiles.close();
         if(editor!=null)editor.dismiss();
         if(store!=null)store.close();super.onDestroy();
     }
@@ -327,7 +329,9 @@ public class LifeActivity extends PrivateActivity {
             inboxBell=add(hdr,icon("bell","通知中心",this::notices),-2,0,0);updateBell();
         }
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
-        add(hdr,icon("more","手帐、同步与设置",this::more),-2,0,0);
+        TextView menu=add(hdr,icon("more","更多操作，长按开启隐私模式",this::more),-2,0,0);
+        menu.setOnLongClickListener(v->{enterShield();return true;});
+        menu.setTooltipText("长按开启隐私模式");
         if(timer.active())focusStrip();
         if(today){
             LinearLayout picker=add(items,box(true),-1,0,0);pad(picker,9,0);
@@ -414,20 +418,58 @@ public class LifeActivity extends PrivateActivity {
         startActivity(new Intent(this,MainActivity.class).putExtra("fromToday",true));
     }
     private void more(){
-        LinearLayout options=box(false);pad(options,16,12);
-        AlertDialog menu=new AlertDialog.Builder(this).setTitle("更多").setView(options).create();
-        menu.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        add(options,action("手帐 · 日历、习惯与复盘",false,()->{menu.dismiss();journal(false);}),-1,0,0);
-        add(options,action("设备、互联与设置",false,()->{menu.dismiss();devices();}),-1,0,0);
-        add(options,action("通知中心与免打扰",false,()->{menu.dismiss();notices();}),-1,0,0);
-        add(options,action("应用用量与预算",false,()->{menu.dismiss();startActivity(new Intent(this,UsageActivity.class));}),-1,0,0);
-        if(anyLock(this))add(options,action("立即锁定",false,()->{
-            menu.dismiss();releaseModules();tab=offset=0;parent="";lockNow();
+        Dialog menu=new Dialog(this,g.dark?android.R.style.Theme_Material_Dialog_NoActionBar:
+            android.R.style.Theme_Material_Light_Dialog_NoActionBar);
+        Window window=menu.getWindow();window.addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+        window.setGravity(Gravity.BOTTOM);window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(Color.TRANSPARENT));
+        menu.setCanceledOnTouchOutside(true);
+        ScrollView scroll=new ScrollView(this);scroll.setBackground(g.fill(g.base,24,0));
+        LinearLayout content=box(false);pad(content,16,14);scroll.addView(content);
+        LinearLayout head=add(content,box(true),-1,0,0);
+        add(head,text("更多",23,ink,true),0,1,0);pad(head,6,0);
+        add(head,action("完成",false,menu::dismiss),-2,0,0);
+        LinearLayout main=menuGroup(content);
+        menuItem(main,menu,"book","手帐与复盘",()->journal(false));
+        menuItem(main,menu,"bell","通知中心与免打扰",this::notices);
+        menuItem(main,menu,"screen","应用用量与预算",()->startActivity(new Intent(this,UsageActivity.class)));
+        LinearLayout settings=menuGroup(content);
+        menuItem(settings,menu,"settings","设备、互联与设置",this::devices);
+        menuItem(settings,menu,"exchange","记录导入与导出",()->library(false));
+        menuItem(settings,menu,"attach","附件与存储",()->library(true));
+        menuItem(settings,menu,"cloud","同步、备份与回收站",this::syncOptions);
+        syncBadge=add(content,text("",13,muted,false),-1,0,5);pad(syncBadge,12,0);badge();
+        LinearLayout privacy=menuGroup(content);
+        menuItem(privacy,menu,"shield","开启隐私模式",this::enterShield);
+        if(anyLock(this))menuItem(privacy,menu,"lock","立即锁定",()->{
+            releaseModules();tab=offset=0;parent="";lockNow();
             if(!enabled(this))note("私人模块已锁定");
-        }),-1,0,0);
-        add(options,action("同步、备份与回收站",false,()->{menu.dismiss();syncOptions();}),-1,0,0);
-        syncBadge=add(options,text("",13,muted,false),-1,0,0);syncBadge.setGravity(Gravity.CENTER);badge();
-        menu.setOnDismissListener(d->syncBadge=null);menu.show();
+        });
+        pad(add(content,text("长按首页的更多按钮也能开启。退出隐私模式需要手机锁屏密码。",13,muted,false),-1,0,7),12,0);
+        menu.setContentView(scroll);menu.setOnDismissListener(d->syncBadge=null);menu.show();
+        window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,g.dp(560)),-2);
+    }
+    private void library(boolean files){
+        launchModule(NOTES|ARCHIVE|MEDIA,()->startActivityForResult(
+            new Intent(this,LibraryActivity.class).putExtra("files",files),81));
+    }
+    private LinearLayout menuGroup(LinearLayout into){
+        LinearLayout rows=add(into,box(false),-1,0,12);
+        rows.setBackground(g.fill(surface,16,0));return rows;
+    }
+    private void menuItem(LinearLayout rows,Dialog menu,String name,String caption,Runnable start){
+        if(rows.getChildCount()!=0){
+            View separator=new View(this);separator.setBackgroundColor(rule);
+            LinearLayout.LayoutParams line=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.6f)));
+            line.leftMargin=g.dp(50);rows.addView(separator,line);
+        }
+        TextView row=add(rows,text(caption,16,ink,false),-1,0,0);
+        row.setMinHeight(g.dp(52));row.setGravity(Gravity.CENTER_VERTICAL|Gravity.START);pad(row,14,10);
+        row.setCompoundDrawablePadding(g.dp(14));row.setBackground(g.touch(0,14));
+        boolean local=name.equals("shield")||name.equals("lock");
+        android.graphics.drawable.Drawable glyph=name.equals("book")||name.equals("bell")?
+            new Mark(name,accent,22):g.icon(name,22,accent);
+        row.setCompoundDrawablesWithIntrinsicBounds(glyph,null,local?null:g.icon("next",15,muted),null);
+        row.setOnClickListener(v->{if(accessible()){menu.dismiss();start.run();}});
     }
     private void focusCard(){
         LocalDate now=LocalDate.now();
@@ -653,7 +695,7 @@ public class LifeActivity extends PrivateActivity {
         try{
             store.atomic(()->{
                 for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
-                    store.flags(row[0])!=0||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                    store.flags(row[0])!=0||store.hasFiles(row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
                 for(String[] row:rows)store.execute("delete",row[0]);
             });
         }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
@@ -692,6 +734,10 @@ public class LifeActivity extends PrivateActivity {
         if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
         int privacy=store.flags(r[0]);
         if(privacy!=0)meta+="  "+LifeStore.label(privacy);
+        if((configured(this)&MEDIA)==0){
+            String count=store.record("mobileFileCount",r[0])[0];
+            if(!count.equals("0"))meta+="  "+count+" 个附件";
+        }
         if(!meta.trim().isEmpty())add(body,text(meta.trim(),13,late?g.warning:muted,false),-1,0,2);
         if(!r[3].isEmpty() && !r[3].equals(r[2]))add(body,text(r[3],14,muted,false),-1,0,4).setMaxLines(2);
         if(!r[9].isEmpty()&&!done)add(body,text("提醒  "+r[9],12,muted,false),-1,0,4);
@@ -861,7 +907,10 @@ public class LifeActivity extends PrivateActivity {
             (inherited!=0?" 灰色选项由来源或上级决定。":""),13,muted,false),-1,0,6);
         scope.setOnClickListener(v->choices.setVisibility(choices.getVisibility()==View.GONE?View.VISIBLE:View.GONE));
         describePrivacy.run();
-        java.util.function.BooleanSupplier unchanged=()->mask.getAsInt()==initial&&
+        String[] originalDetails=store.record("androidDetail",r[0]);
+        EditorFiles files=new EditorFiles(this,store,g,r[0]);editorFiles=files;
+        add(form,files.panel,-1,0,12);
+        java.util.function.BooleanSupplier unchanged=()->!files.dirty()&&mask.getAsInt()==initial&&
             title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&info[2].equals(metadata(r[0])[2])&&
                date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
                alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
@@ -899,6 +948,7 @@ public class LifeActivity extends PrivateActivity {
         editor=new Dialog(this,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         editor.setCancelable(false);
         editor.setOnDismissListener(d->{
+            files.close();if(editorFiles==files)editorFiles=null;
             releaseHome();
             if(again&&!isDestroyed())queue(750);
             if(!isDestroyed()&&LifeReminder.OPEN.equals(getIntent().getAction()))root.post(this::notices);
@@ -965,16 +1015,18 @@ public class LifeActivity extends PrivateActivity {
             if(k==5 && a[7].isEmpty()){note("请先创建并选择一个目标");return;}
             if(k==6 && (a[5].isEmpty()||a[6].isEmpty())){note("日程需要日期和起止时间");return;}
             if(k<=1 && a[4].isEmpty())a[4]=LocalDate.now().toString();
-            try{store.atomic(()->{
-                store.protect(a,info[0],mask.getAsInt());
-                store.save(a);
-                if(k!=3){info[0]="";info[1]="0";info[2]="";}
-                if(k>=3){info[3]="0";info[4]="";}
-                writeMetadata(a[0],info);
-            });}catch(RuntimeException e){details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后和计划层级");return;}
-            editor.dismiss();refresh();
-            if(!a[9].isEmpty() && Build.VERSION.SDK_INT>=33 && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
-                requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
+            String[] meta=info.clone();int chosen=mask.getAsInt();
+            if(k!=3){meta[0]="";meta[1]="0";meta[2]="";}
+            if(k>=3){meta[3]="0";meta[4]="";}
+            files.save(r,exists,originalFlags,originalDetails,db->{
+                db.protect(a,info[0],chosen);
+                db.save(a);
+                db.execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
+            },()->{
+                editor.dismiss();refresh();
+                if(!a[9].isEmpty()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
+                    requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
+            },()->{details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后、计划层级和可用空间");});
         };
         save.setOnClickListener(v->{
             if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
@@ -1273,7 +1325,13 @@ public class LifeActivity extends PrivateActivity {
         }));
     }
     @Override protected void resultPrivate(int req,int code,Intent data){
-        if(req==80){
+        if(req==EditorFiles.PICK){
+            if(editorFiles!=null)editorFiles.picked(code,data);
+            else if(code==RESULT_OK)note("编辑已结束，请重新选取附件");
+            return;
+        }
+        if(req==80||req==81){
+            if(req==81&&code==RESULT_OK)refresh();
             if(code==RESULT_OK&&data!=null){
                 String id=data.getStringExtra("entry");
                 if(id!=null&&!id.isEmpty()){String[] row=store.one(id);if(row!=null)edit(row,true);}

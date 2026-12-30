@@ -103,6 +103,7 @@ final class LifeStore implements AutoCloseable {
             protect(a,meta==null?"":meta[0],flags(old));
             save(a);
             if(meta!=null)execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
+            execute("mobileRecoverFiles",a[0],old,ticket);
             execute("purge",ticket);
         });
     }
@@ -111,6 +112,9 @@ final class LifeStore implements AutoCloseable {
         try(Cursor c=read(name,args)){return c.moveToFirst()?fields(c):null;}
     }
     void execute(String name,String... r){db.execSQL(sql.get(name),r);}
+    void filePart(String id,int seq,byte[] data){db.execSQL(sql.get("mobileAddPart"),new Object[]{id,seq,data});}
+    boolean hasFiles(String id){return !"0".equals(record("mobileFileCount",id)[0]);}
+    void insertOnly(String[] row){validate(row);execute("mobileInsertOnly",row);}
     void atomic(Runnable change){
         db.beginTransaction();
         try{change.run();db.setTransactionSuccessful();}finally{db.endTransaction();}
@@ -118,7 +122,7 @@ final class LifeStore implements AutoCloseable {
     void save(String[] r){
         validate(r);execute("save",r);
     }
-    private void validate(String[] r){
+    static void validate(String[] r){
         if(r.length!=10)throw new IllegalArgumentException();
         for(String s:r)if(s.indexOf(0)>=0 || !StandardCharsets.UTF_8.newEncoder().canEncode(s))throw new IllegalArgumentException();
         if(r[2].length()>96 || r[3].length()>8192 || r[2].trim().isEmpty())throw new IllegalArgumentException();
@@ -236,6 +240,9 @@ final class LifeStore implements AutoCloseable {
         try{
             if(!record("state")[0].isEmpty())throw new Linked();
             execute("mute");
+            // Restoring an older or unrelated record with a reused ID must not attach a local file.
+            db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
+            db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");
             // Preserve excluded rows in memory and check their parent links against the new hierarchy.
             db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
             db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
@@ -258,6 +265,9 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("DROP TABLE retained_notices");
             db.execSQL("DROP TABLE retained_silent");
             db.execSQL("DROP TABLE retained");
+            execute("mobileDetachMissing");
+            db.execSQL("DROP TABLE saved_owners");
+            execute("mobileForgetImport");
             execute("unmute");
             db.setTransactionSuccessful();
         }finally{db.endTransaction();}

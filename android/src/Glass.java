@@ -79,6 +79,24 @@ final class Glass {
                 case "brand":
                     p.setColor(pick(0xff087c89,0xff7deddf));dot(c,12,12,11.6f);p.setColor(pick(0xffffffff,0xff103449));
                     c.drawArc(5.3f,5.3f,18.7f,18.7f,0,270,false,p);dot(c,12,12,2.35f);dot(c,17.3f,6.7f,1.95f);break;
+                case "exchange":
+                    c.drawLine(3,8,20,8,p);c.drawLine(16,4,20,8,p);c.drawLine(16,12,20,8,p);
+                    c.drawLine(4,16,21,16,p);c.drawLine(4,16,8,12,p);c.drawLine(4,16,8,20,p);break;
+                case "attach":{
+                    Path path=new Path();path.moveTo(19,11);path.lineTo(11,19);
+                    path.cubicTo(4,26,-2,16,4,11);path.lineTo(12,3);
+                    path.cubicTo(17,-1,23,5,18,10);path.lineTo(10,18);
+                    path.cubicTo(7,20,5,17,7,15);path.lineTo(15,7);c.drawPath(path,p);break;
+                }
+                case "image":
+                    c.drawRoundRect(3,4,21,20,3,3,p);dot(c,8,9,1.6f);
+                    c.drawLine(4,18,10,12,p);c.drawLine(10,12,14,16,p);c.drawLine(13,15,17,11,p);c.drawLine(17,11,21,15,p);break;
+                case "file":{
+                    Path path=new Path();path.moveTo(6,2);path.lineTo(14,2);path.lineTo(20,8);
+                    path.lineTo(20,21);path.lineTo(5,21);path.lineTo(5,2);path.close();c.drawPath(path,p);
+                    c.drawLine(14,2,14,8,p);c.drawLine(14,8,20,8,p);
+                    c.drawLine(9,12,16,12,p);c.drawLine(9,16,14,16,p);break;
+                }
                 case "phone":
                     c.drawRoundRect(5.5f,2,18.5f,22,3,3,p);c.drawLine(10.5f,18.5f,13.5f,18.5f,p);break;
                 case "shield":

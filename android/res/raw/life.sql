@@ -188,3 +188,43 @@
 /*mobileSecondary*/DELETE FROM mobile_notices WHERE id IN (SELECT id FROM readable_entries) AND state IN (0,1,2,4)
 /*mobileClear*/UPDATE mobile_notices SET state=3 WHERE state IN (1,2,4)
 /*mobileVisible*/SELECT count(*) FROM mobile_notices WHERE state=2 AND id NOT IN (SELECT id FROM mobile_silent)
+-- Android local files. Content is chunked so SQLite never has to fit a large file into one CursorWindow.
+/*mobileInitAssets*/CREATE TABLE IF NOT EXISTS mobile_assets(id TEXT PRIMARY KEY,owner TEXT NOT NULL,label TEXT NOT NULL,mime TEXT NOT NULL,size INTEGER NOT NULL,digest TEXT NOT NULL,linked INTEGER NOT NULL DEFAULT 1)
+/*mobileInitAssetIndex*/CREATE INDEX IF NOT EXISTS mobile_asset_owner ON mobile_assets(owner,linked)
+/*mobileInitParts*/CREATE TABLE IF NOT EXISTS mobile_parts(file TEXT NOT NULL,seq INTEGER NOT NULL,data BLOB NOT NULL,PRIMARY KEY(file,seq))
+/*mobileInitFileRemove*/CREATE TRIGGER IF NOT EXISTS remove_parts AFTER DELETE ON mobile_assets BEGIN DELETE FROM mobile_parts WHERE file=old.id; UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitFileInsert*/CREATE TRIGGER IF NOT EXISTS add_file AFTER INSERT ON mobile_assets BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitFileEdit*/CREATE TRIGGER IF NOT EXISTS reassign_file AFTER UPDATE ON mobile_assets BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitFileDetach*/CREATE TRIGGER IF NOT EXISTS unbind_file AFTER INSERT ON recycle WHEN new.reason IN ('deleted','conflict') BEGIN UPDATE mobile_assets SET linked=-new.ticket WHERE owner=new.id AND linked=1; END
+/*mobileAddFile*/INSERT INTO mobile_assets(id,owner,label,mime,size,digest) VALUES(?,?,?,?,?,?)
+/*mobileAddPart*/INSERT INTO mobile_parts VALUES(?,?,?)
+/*mobileInitFileKind*/CREATE TRIGGER IF NOT EXISTS check_file_type AFTER INSERT ON entries WHEN EXISTS(SELECT 1 FROM mobile_assets f WHERE f.owner=new.id AND f.linked=1) AND NOT EXISTS(SELECT 1 FROM studio_cards WHERE id=new.id) BEGIN UPDATE mobile_assets SET linked=0 WHERE owner=new.id AND linked=1; END
+/*mobileFileParts*/SELECT data FROM mobile_parts WHERE file=? ORDER BY seq
+/*mobileFiles*/SELECT id,label,mime,size,digest,owner,linked FROM mobile_assets WHERE owner=? AND linked=1 ORDER BY rowid
+/*mobileFile*/SELECT id,label,mime,size,digest,owner,linked FROM mobile_assets WHERE id=?
+/*mobileFileCount*/SELECT count(*) FROM mobile_assets WHERE owner=? AND linked=1
+/*mobileStorage*/SELECT count(*),coalesce(sum(CASE WHEN mime LIKE 'image/%' THEN size ELSE 0 END),0),coalesce(sum(CASE WHEN mime NOT LIKE 'image/%' THEN size ELSE 0 END),0),coalesce(sum(linked<>1),0) FROM mobile_assets
+/*mobileFileList*/SELECT f.id,f.label,f.mime,f.size,f.digest,f.owner,f.linked,e.title FROM mobile_assets f LEFT JOIN entries e ON e.id=f.owner AND f.linked=1 WHERE (?1='' OR f.owner=?1 AND f.linked=1) AND (?2='all' OR ?2='detached' AND f.linked<>1 OR ?2='images' AND f.mime LIKE 'image/%' OR ?2='other' AND f.mime NOT LIKE 'image/%') ORDER BY f.rowid DESC LIMIT 31 OFFSET ?3
+/*mobileFileCycle*/WITH RECURSIVE edges(a,b) AS (SELECT source,id FROM mobile_links UNION SELECT source,id FROM android_details WHERE source<>'' UNION SELECT parent,id FROM entries WHERE parent<>''), paths(id) AS (SELECT ?1 UNION SELECT b FROM edges JOIN paths ON edges.a=paths.id) SELECT 1 FROM paths WHERE id=?2 LIMIT 1
+/*mobileFileTargets*/SELECT id,kind,title,day FROM studio_cards WHERE (?1='' OR instr(lower(title),lower(?1))>0) ORDER BY seq DESC LIMIT 31 OFFSET ?2
+/*mobileUnlink*/UPDATE mobile_assets SET linked=0 WHERE id=?
+/*mobileDetachMissing*/UPDATE mobile_assets SET linked=0 WHERE linked=1 AND NOT EXISTS(SELECT 1 FROM saved_owners o JOIN entries e ON e.id=o.id WHERE o.id=mobile_assets.owner AND e.title=o.title AND e.body=o.body AND e.kind=o.kind)
+/*mobileReattach*/UPDATE mobile_assets SET owner=?,linked=1 WHERE id=? AND linked<>1
+/*mobileRecoverFiles*/UPDATE mobile_assets SET owner=?1,linked=1 WHERE owner=?2 AND linked=-?3
+/*mobileRemoveFile*/DELETE FROM mobile_assets WHERE id=?
+-- Ordinary exchange is separate from ED1 restore. No memory or technical rows enter this view.
+/*mobileInitRecordLookup*/CREATE INDEX IF NOT EXISTS mobile_record_lookup ON entries(kind,day,lower(trim(title)))
+/*mobileInitEditDetails*/CREATE TRIGGER IF NOT EXISTS record_details_update AFTER INSERT ON android_details BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitProtectRevision*/CREATE TRIGGER IF NOT EXISTS record_permissions_update AFTER INSERT ON entry_privacy BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitRevealRevision*/CREATE TRIGGER IF NOT EXISTS record_permissions_remove AFTER DELETE ON entry_privacy BEGIN UPDATE mobile_revision SET revision=revision+1; END
+/*mobileInitUndo*/CREATE TABLE IF NOT EXISTS mobile_import_receipt(id TEXT PRIMARY KEY,hash TEXT NOT NULL,stamp TEXT NOT NULL)
+/*mobileImportReceipt*/SELECT count(*),max(stamp) FROM mobile_import_receipt
+/*mobileImported*/SELECT r.id,r.hash,r.stamp FROM mobile_import_receipt r LEFT JOIN entries e ON r.id=e.id ORDER BY CASE e.kind WHEN 3 THEN 0 WHEN 5 THEN 1 ELSE 2 END
+/*mobileRememberImport*/INSERT INTO mobile_import_receipt VALUES(?,?,?)
+/*mobileForgetImport*/DELETE FROM mobile_import_receipt
+/*mobileNewDescendants*/SELECT 1 FROM entries WHERE parent=?1 AND id NOT IN (SELECT id FROM mobile_import_receipt) UNION ALL SELECT 1 FROM mobile_links WHERE source=?1 AND id NOT IN (SELECT id FROM mobile_import_receipt) UNION ALL SELECT 1 FROM android_details WHERE source=?1 AND id NOT IN (SELECT id FROM mobile_import_receipt) LIMIT 1
+/*mobileAllowedEntry*/SELECT 1 FROM readable_cards WHERE id=?
+/*mobilePlainEntry*/SELECT 1 FROM studio_cards WHERE id=?
+/*mobileCandidates*/SELECT e.id,e.kind,e.day,p.flags,(SELECT count(*) FROM mobile_assets f WHERE f.owner=e.id AND f.linked=1) FROM studio_cards e LEFT JOIN entry_privacy p ON p.id=e.id ORDER BY CASE e.kind WHEN 4 THEN 0 WHEN 5 THEN 1 ELSE 2 END,e.seq
+/*mobileCompare*/SELECT e.id,p.flags FROM entries e JOIN studio_cards c ON c.id=e.id LEFT JOIN entry_privacy p ON p.id=e.id WHERE e.kind=? AND e.day=? AND lower(trim(e.title))=lower(trim(?)) LIMIT 101
+/*mobileInsertOnly*/INSERT INTO entries VALUES(?,?,?,?,?,?,?,?,?,?)

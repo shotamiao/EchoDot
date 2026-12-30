@@ -90,6 +90,9 @@ public final class JournalActivity extends PrivateActivity {
         return new String(stream.toByteArray(),UTF_8);
     }
     private final class Port {
+        @JavascriptInterface public void enterPrivacy(){
+            runOnUiThread(()->{if(!stopped&&accessible())enterShield();});
+        }
         @JavascriptInterface public boolean openChat(){return companion;}
         @JavascriptInterface public String searchTarget(){
             String link=target;target="";return link;

@@ -65,6 +65,13 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 普通记录与附件
+
+2026-12-30 更新。复用 EchoDot 的 Glass 控件、PrivateActivity 验证、LifeStore 事务与回收站。下列项目用于核对实现思路，未复制上游代码或引入依赖。
+
+- [Android Storage Samples · ActionOpenDocument](https://github.com/android/storage-samples/blob/4aee388a401243a954300c677b91fa098a5daf4e/ActionOpenDocument/app/src/main/java/com/example/android/actionopendocument/MainActivity.kt#L86-L141) 参考系统文档选择器的打开条件和返回处理。[EditorFiles.java](android/src/EditorFiles.java) 只复制用户选择的内容，不长期持有来源 URI。
+- [Joplin · Exporter Raw](https://github.com/laurent22/joplin/blob/56a8f32865a7c822a0bd2814d9f3a14fd353ef2c/packages/lib/services/interop/InteropService_Exporter_Raw.ts#L15-L53) 与 [Importer Raw](https://github.com/laurent22/joplin/blob/56a8f32865a7c822a0bd2814d9f3a14fd353ef2c/packages/lib/services/interop/InteropService_Importer_Raw.ts#L120-L180) 参考记录与资源分开保存、新旧编号映射和父级重建。[RecordPackage.java](android/src/RecordPackage.java) 和 [RecordExchange.java](android/src/RecordExchange.java) 实现 EchoDot 自己的格式，不能直接读取 Joplin 文件。
+
 ## Android 本机副本与模块锁
 
 2026-12-30 更新。[LocalBackups.java](android/src/LocalBackups.java) 参考 [Aegis · VaultBackupManager](https://github.com/beemdevelopment/Aegis/blob/d5b5246efee1fa2c0cf2466e3df87a4f8b33a2f8/app/src/main/java/com/beemdevelopment/aegis/vault/VaultBackupManager.java#L147-L190) 的版本保留流程。先完成新副本，再从应用匹配的文件中按时间清理旧版本。EchoDot 分开保留手动、自动和恢复前副本，复用项目的 LifeWire、Android Keystore 和系统凭据界面。没有复制上游代码或引入新依赖。

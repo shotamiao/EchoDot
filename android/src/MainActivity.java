@@ -156,6 +156,8 @@ public final class MainActivity extends PrivateActivity {
         if(choice<0 || choice>2)choice=0;
         g=new Glass(this,choice);
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
+        if(shielding(this)&&Intent.ACTION_SEND.equals(getIntent().getAction()))
+            setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
         super.onCreate(state);
     }
     @Override protected void createPrivate(Bundle state){
@@ -307,7 +309,7 @@ public final class MainActivity extends PrivateActivity {
     private void searchOptions(){
         // Index fixed destinations only. Never index private names, values, keys or messages.
         String[][] destinations={
-            {"应用锁与立即锁定","2","appLock"},{"模块锁、聊天、日记、记忆与备份","2","moduleLock"},{"隐藏通知与桌面组件预览","2","quietAlerts"},
+            {"应用锁与立即锁定","2","appLock"},{"模块锁、聊天、日记、记忆、备份、图片与附件","2","moduleLock"},{"隐私模式、借出手机","2","privacyMode"},{"隐藏通知与桌面组件预览","2","quietAlerts"},
             {"应用用量、排行与每日预算","0","usage"},{"蓝牙耳机与电量","0","headsetState"},
             {"设备组、同步密码与低电提醒","3","fleetPanel"},{"私人空间与后台在线","3","space9"},
             {"旧版互联与只读密钥","3","legacy"},{"隐身与自动暂离","1","invisible"},
@@ -476,6 +478,9 @@ public final class MainActivity extends PrivateActivity {
             option.setSelected(i==choice);option.setBackground(g.touch(i==choice?g.quiet:0,14));grow(modes,option);
         }
         LinearLayout security=panel(p,"私人空间","lock",14);
+        shortcut(security,"privacyMode","开启隐私模式","shield",this::enterShield);
+        label(security,"借出手机时隐藏回响和通知详情。退出需验证手机锁屏密码，原有同步与分享设置不变。",13,g.secondary,0);
+        rule(security,6);
         lockAction=shortcut(security,"appLock","应用锁","lock",this::changeLock);
         moduleAction=shortcut(security,"moduleLock","单独锁定","lock",this::moduleSettings);
         lockShortcut=shortcut(security,"lockNow","立即锁定","shield",this::lockNow);
@@ -639,7 +644,7 @@ public final class MainActivity extends PrivateActivity {
         if(save)i.putExtra(Intent.EXTRA_TITLE,"EchoDot-settings.txt");
         try{startActivityForResult(i,save?601:602);}catch(RuntimeException e){message("无法打开系统文件选择器");}
     }
-    private void message(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    private void message(String s){if(!shielding(this))Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void resultPrivate(int code,int result,Intent intent){
         if(code==PICK_PORTRAIT){
             if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
@@ -1160,6 +1165,7 @@ public final class MainActivity extends PrivateActivity {
     }
     @Override protected void onNewIntent(Intent intent){
         super.onNewIntent(intent);
+        if(shielding(this))return;
         if(Intent.ACTION_SEND.equals(intent.getAction()))whenAccessible(()->openSharedText(intent));
         else setIntent(intent);
     }

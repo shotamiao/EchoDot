@@ -91,9 +91,11 @@ final class ChargeAlerts {
         try{
             Notification.Builder builder=new Notification.Builder(c,CHANNEL).setSmallIcon(R.drawable.status).setAutoCancel(true)
                 .setContentTitle("EchoDot · 电量提醒").setVisibility(Notification.VISIBILITY_SECRET).setContentIntent(open);
-            if(PrivateActivity.concealPreviews(c))builder.setContentText("打开回响查看设备状态");
-            else builder.setContentText(messages.get(0)).setStyle(style);
-            nm.notify(61,builder.build());
+            synchronized(PrivateActivity.class){
+                if(PrivateActivity.concealPreviews(c))builder.setContentText("打开回响查看设备状态");
+                else builder.setContentText(messages.get(0)).setStyle(style);
+                nm.notify(61,builder.build());
+            }
         }catch(SecurityException ignored){}
     }
 }

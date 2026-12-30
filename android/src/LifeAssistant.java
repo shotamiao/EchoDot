@@ -49,7 +49,7 @@ final class LifeAssistant {
                     for(String[] row:rows){
                         String[] expected=Arrays.copyOf(row,10);
                         expected[7]="";expected[8]="0";expected[9]="";
-                        if(!Arrays.equals(expected,db.one(row[0]))||db.flags(row[0])!=0||db.record("androidAnnotated",row[0])!=null)throw new Changed();
+                        if(!Arrays.equals(expected,db.one(row[0]))||db.flags(row[0])!=0||db.hasFiles(row[0])||db.record("androidAnnotated",row[0])!=null)throw new Changed();
                     }
                     for(String[] row:rows)db.execute("delete",row[0]);
                     db.execute("lifeRevoke",ticket);

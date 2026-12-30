@@ -22,6 +22,10 @@ function mobileComposer(stack,conversation,life,temp){
     }
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
+    if(window.Journal?.enterPrivacy)btn(p,'开启隐私模式',()=>{
+      // Even if a draft fails to save, keep it in memory and cover the conversation.
+      try{companion.flush();}finally{hide();window.Journal.enterPrivacy();}
+    },'sheet-action','shield');
     if(draft||mem.size||target)btn(p,'清空输入',()=>{
       draftSources=[];draft=answerText=target=lastPrompt=answerMode=answerTarget='';
       mem.clear();companion.schedule();keepCompanion();return render();
