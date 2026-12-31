@@ -281,6 +281,16 @@ nav{position:fixed;inset:auto 0 0;height:auto;z-index:2;padding:6px 10px max(6px
 .pocket .sheet-tools button:nth-child(4) svg{background:#067766}
 .pocket .sheet-action svg{background:#c23e65}
 .pocket #panel .sheet-action{background:var(--paper);border-radius:16px}
+.pocket .talk-inset{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;border-top:1px solid var(--line);padding-inline:6px}
+.pocket .talk-inset button{min-height:48px;background:transparent;color:var(--accent);padding:8px;font-size:15px}
+.pocket .quiet-clock{font-size:15px;font-variant-numeric:tabular-nums;line-height:1.5;color:var(--ink)}
+.pocket .preference-rows{display:grid;border-radius:16px;background:var(--paper);overflow:hidden}
+.pocket #panel .talk-option,.pocket #panel .talk-choice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-height:54px;padding:8px 15px;font-size:16px;font-weight:400;color:var(--ink);background:var(--paper);min-width:0}
+.pocket #panel .talk-option select{width:auto;max-width:100%;min-width:0;margin:0;min-height:44px;border:none;color:var(--accent);text-align:end;background:var(--paper)}
+.pocket #panel .talk-choice{flex-direction:row-reverse;justify-content:space-between;border-radius:0;text-align:start}
+.pocket #panel .talk-choice[aria-pressed=true]{color:var(--accent);font-weight:600}
+.pocket #panel .talk-choice[aria-pressed=false]{flex-direction:row}
+.pocket #panel .preference-rows>*+*{border-top:1px solid var(--line)}
 .pocket .thread-list .thread-open{padding-top:8px}
 .pocket .thread-list h3{font-weight:500;color:var(--muted);font-size:14px}
 .pocket .thread-snippet{line-height:1.55}
@@ -350,13 +360,21 @@ function answer(raw){
 }
 const edge=window.chrome?.webview;
 if(edge)edge.addEventListener('message',e=>answer(e.data));
+function cancelChatRequest(){
+  for(const [id,job] of pending){
+    if(!['ask','askProfile'].includes(job.op))continue;
+    clearTimeout(job.timer);pending.delete(id);window.Journal?.cancelRequest?.(id);
+    // The caller checks its invalidated request token before reading the answer.
+    job.resolve([['']]);
+  }
+}
 function rpc(op,...args){
   return new Promise((resolve,reject)=>{
     if(args.some(s=>String(s).includes('\0')))return reject(Error('文本包含无效字符。'));
     const id=String(++serial),raw=[id,op,...args.map(s=>hex(String(s)))].join('|');
     if(raw.length>500000)return reject(Error('选中的文字太长，请减少内容。'));
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:op==='unlock'?120000:16000);
-    pending.set(id,{resolve,reject,timer});
+    const timer=setTimeout(()=>{pending.delete(id);window.Journal?.cancelRequest?.(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:op==='unlock'?120000:16000);
+    pending.set(id,{op,resolve,reject,timer});
     if(edge)edge.postMessage(raw);else window.Journal.post(raw);
   });
 }
@@ -621,7 +639,12 @@ async function unlockModule(name){
 }
 async function go(p){
   await unlockModule(p==='ai'?'chat':'notes');
-  if(p==='habit'&&window.Journal?.habitPage){window.Journal.habitPage(day);return;}
+  const leaving=page==='ai'&&p!=='ai'&&companion;
+  if(leaving)companion.exitChat();
+  if(p==='habit'&&window.Journal?.habitPage){
+    if(leaving){page='calendar';await render();}
+    window.Journal.habitPage(day);return;
+  }
   page=p;window.scrollTo(0,0);return render();
 }
 function start(){
@@ -630,7 +653,7 @@ function start(){
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
   icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
-    try{keepCompanion();}catch(e){return fail(e);}
+    try{if(page==='ai'&&companion)companion.exitChat();else keepCompanion();}catch(e){return fail(e);}
     return demo?notify('本地演示使用虚构记录'):rpc('back');
   };
   window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
@@ -933,6 +956,332 @@ function escapeStringRegexp(string) {
 		.replace(/[|\\{}()[\]^$+*?.]/g, '\\$&')
 		.replace(/-/g, '\\x2d');
 }
+// Android companion preferences and the local, screen-only quiet clock.
+// Intent routing is adapted from fluent/chat.py and fluent/chat_quiet.py.
+const conversationStyle=(()=>{
+  const styles={
+    normal:['日常聊天','像平常聊天一样回应，先接住对方的话。对方刚提到好消息时让对方自己揭晓，不要抢着猜。'],
+    listen:['只听我说','先听对方说，回应具体的感受。不列步骤，不主动给建议，不把倾诉变成任务。'],
+    advice:['一起想办法','先弄清对方卡在哪里，给一两个能做的小建议，不替对方决定。'],
+    study:['陪我学习','围绕正在学的内容简短答疑。先给线索，让对方试试，别布置无关任务。']
+  };
+  const details=[
+    ['nickname','我的称呼',24,'希望对方怎么叫我'],
+    ['birthday','生日',10,'月-日 或 年-月-日'],
+    ['interests','兴趣',160,'喜欢的事物或话题'],
+    ['routine','作息',160,'平时的作息时间'],
+    ['habits','生活习惯',160,'平时的习惯'],
+    ['communication','交流偏好',240,'比如，难过时先听我说']
+  ];
+  const reply=[
+    ['length','回复长短',['自然','简短','详细']],
+    ['tone','语气',['自然','温柔','轻松','直接']],
+    ['emoji','表情频率',['自然','不用表情','偶尔使用','经常使用']]
+  ];
+  let selected='',quiet=null,timer=0;
+  const prefs=()=>companion.temporary?{}:companion.current().settings||{};
+  const active=()=>selected||(Object.prototype.hasOwnProperty.call(styles,prefs().usual)?prefs().usual:'normal');
+  function reset(){
+    selected='';quiet=null;clearTimeout(timer);timer=0;
+  }
+  function prompt(text){
+    const cfg=prefs(),plain=text.split('\n').filter(l=>!l.trimStart().startsWith('>')).join('\n');
+    let intent=active();
+    if(/只(?:是)?想(?:吐槽|倾诉|说说|聊聊)|只听我说|听我说就好|(?:别|不用|不要)给我?(?:点|些)?建议/.test(plain))intent='listen';
+    else if(/(?:^|[，。！？,!?；;\n])\s*(?:现在|这次|那|你)?\s*(?:可以|能不能|能|请你?)?(?:帮我想想办法|给我(?:点|一些|些|个)?建议|我(?:该|应该)怎么办|一起想想办法)(?:吗|呢|吧|呀|啊)?(?:$|[，。！？,!?；;\n])/.test(plain))intent='advice';
+    const style=reply.filter(([k,,list])=>list.includes(cfg[k])&&cfg[k]!==list[0]).map(([k,label])=>label+' '+cfg[k]);
+    const now=new Date(),lines=['当地时间 '+iso(now)+' '+pad(now.getHours())+':'+pad(now.getMinutes())+' 星期'+'日一二三四五六'[now.getDay()],
+      '本轮按「'+styles[intent][0]+'」回应。'+styles[intent][1],style.join('，'),
+      cfg.relationship&&'相处方式 '+cfg.relationship,cfg.limits&&'交流边界 '+cfg.limits,
+      '不声称已经保存记录、设置提醒或在后台完成操作。'];
+    const personal=details.filter(([key])=>cfg.allow?.includes(key)&&cfg.about?.[key]).map(([key,name])=>name+' '+cfg.about[key]);
+    return {intent,prompt:lines.filter(Boolean).join('\n'),personal:personal.join('\n'),label:styles[intent][0]};
+  }
+  function selectRow(p,label,options,value){
+    const wrap=el('label',p,'talk-option',label),control=el('select',wrap);
+    for(const [key,title] of options)control.add(new Option(title,key));
+    control.value=options.some(([key])=>key===value)?value:options[0][0];
+    return control;
+  }
+  function apply(settings){
+    companion.preferences(settings);selected='';
+    return render().then(()=>notify('已为当前角色保存'));
+  }
+  function preferences(){
+    if(companion.temporary)return;
+    companion.flush();
+    const cfg=prefs(),p=dialog(companion.current().name+' 的陪伴偏好');
+    sub(p,'这些设置只影响当前角色。临时聊天不读取你的资料和长期偏好。');
+    const group=div(p,'preference-rows');
+    const usual=selectRow(group,'平时怎么聊',Object.entries(styles).map(([k,v])=>[k,v[0]]),cfg.usual);
+    const options=reply.map(([key,title,values])=>[key,selectRow(group,title,values.map(v=>[v,v]),cfg[key])]);
+    const relation=field(p,'相处方式',cfg.relationship||'',180,'area','比如，像刚认识的朋友，慢慢熟悉');
+    const limits=field(p,'交流边界',cfg.limits||'',240,'area','比如，不用亲昵称呼，不追问私事');
+    sub(p,'相处方式和交流边界会显示在对话发送预览中。');
+    btn(p,'保存偏好',()=>{
+      const settings={...cfg,usual:usual.value,relationship:relation.value.trim(),limits:limits.value.trim()};
+      for(const [key,option] of options)settings[key]=option.value;
+      return apply(settings);
+    },'primary');
+    btn(p,'取消',hide,'soft');
+  }
+  function profile(){
+    if(companion.temporary)return;
+    companion.flush();
+    const cfg=prefs(),p=dialog('我的资料');
+    sub(p,'只为「'+companion.current().name+'」填写。勾选的字段可以在发送预览里选择附带，其他角色看不到。');
+    const fields=details.map(([k,label,n,hint])=>{
+      const group=div(p,'memory-item');
+      const input=field(group,label,cfg.about?.[k]||'',n,n>100?'area':'text',hint);
+      const grant=check(group,'允许引用'+label,!!cfg.allow?.includes(k));
+      return [k,input,grant];
+    });
+    btn(p,'保存资料与授权',()=>{
+      const about={},allow=[];
+      for(const [k,input,grant] of fields){
+        const value=input.value.trim();if(!value)continue;
+        if(k==='birthday'){
+          const isoDay=/^\d\d-\d\d$/.test(value)?'2000-'+value:value;
+          if(!/^\d{4}-\d\d-\d\d$/.test(isoDay)||iso(date(isoDay))!==isoDay){
+            input.focus();return notify('请填有效的生日，如 02-29 或 2000-02-29');
+          }
+        }
+        about[k]=value;if(grant.checked)allow.push(k);
+      }
+      return apply({...cfg,about,allow});
+    },'primary');
+    if(Object.keys(cfg.about||{}).length)btn(p,'清空本角色的资料',()=>confirmAction('清空资料？',
+      '清空此角色的资料字段和授权。不会删除原聊天或撤回已发出的文字。',()=>apply({...cfg,about:{},allow:[]}),'确认清空'),'danger');
+    btn(p,'取消',hide,'soft');
+  }
+  function command(raw){
+    if(draftSources.length||mem.size||mode!=='talk')return '';
+    const name=companion.current().name;
+    let text=raw.trim().replace(/[。！？!?~～]+$/,'').trim();
+    if(text.startsWith(name)&&/^[，,、\s]+/.test(text.slice(name.length)))
+      text=text.slice(name.length).replace(/^[，,、\s]+/,'');
+    if(/^(?:请你?|能不能|可以)?(?:开启|进入|开始|切换到)?(?:安静陪伴(?:模式)?|(?:安静|静静)地?陪[着伴]?我|陪我安静)(?:一会儿?|一下)?(?:吧|吗|好吗)?$/.test(text))return 'quiet';
+    if(/^(?:请?(?:退出|结束|关闭|停止)安静陪伴(?:模式)?吧?|可以继续聊天了|我们继续聊天吧|继续聊天吧)$/.test(text))return 'resume';
+    if(/^(?:开启|进入|切换到)(?:倾听模式|只听我说)$/.test(text))return 'listen';
+    if(/^(?:开启|进入|切换到)(?:建议模式|一起想办法)$/.test(text))return 'advice';
+    if(/^(?:开启|进入|切换到)(?:学习模式|陪我学习)$/.test(text))return 'study';
+    if(/^(?:恢复|切换到)(?:日常聊天|普通聊天)$/.test(text))return 'normal';
+    return '';
+  }
+  function choose(value,duration=0,clear=false){
+    if(pendingAI)return;
+    if(clear){draft='';target='';companion.schedule();companion.flush();}
+    clearTimeout(timer);timer=0;
+    if(value==='quiet')quiet={at:Date.now(),duration};
+    else{
+      quiet=null;
+      if(value!=='resume')selected=value;
+    }
+    mode='talk';target='';companion.schedule();
+    return render();
+  }
+  function sheet(){
+    if(pendingAI)return;
+    const p=dialog('陪伴方式'),rows=div(p,'preference-rows');
+    sub(p,'切换只在当前聊天期间生效。想长期使用，可以保存为角色偏好。');
+    for(const [key,[name]] of Object.entries(styles)){
+      const on=!quiet&&active()===key&&mode==='talk';
+      const button=btn(rows,name,()=>choose(key),'talk-choice',on?'yes':'',name);
+      button.setAttribute('aria-pressed',String(on));
+    }
+    if(quiet)btn(p,'结束安静陪伴',()=>choose('resume'),'primary');
+    else{
+      const limit=selectRow(p,'安静陪伴时长', [['0','不限时'],['15','15 分钟'],['25','25 分钟'],['45','45 分钟'],['60','60 分钟']],'0');
+      btn(p,'开始安静陪伴',()=>choose('quiet',Number(limit.value)),'soft');
+      sub(p,'只在本机计时，不会自动发消息或消耗模型额度。');
+    }
+    if(!companion.temporary){
+      btn(p,'回复与相处偏好',preferences,'sheet-action','settings');
+      btn(p,'我的资料与授权',profile,'sheet-action','pen');
+    }
+  }
+  function clockText(){
+    const elapsed=Math.max(0,Math.floor((Date.now()-quiet.at)/1000));
+    const time=quiet.duration?Math.max(0,quiet.duration*60-elapsed):elapsed;
+    return (quiet.duration?'剩余 ':'已陪伴 ')+pad(Math.floor(time/60))+':'+pad(time%60);
+  }
+  function show(dock){
+    clearTimeout(timer);
+    if(!quiet&&(!companion||mode!=='talk'||active()==='normal'))return;
+    const line=div(dock,'talk-inset');
+    if(!quiet){
+      btn(line,styles[active()][0],sheet,'','ai').disabled=pendingAI;
+      btn(line,'日常聊天',()=>choose('normal'),'').disabled=pendingAI;
+      return;
+    }
+    const label=el('span',line,'quiet-clock');
+    const button=btn(line,'结束',()=>choose('resume'));button.disabled=pendingAI;
+    const tick=()=>{
+      if(!line.isConnected||!quiet)return;
+      if(quiet.duration&&Date.now()-quiet.at>=quiet.duration*60000){
+        quiet=null;label.textContent='本次陪伴已结束';
+        const input=dock.querySelector('textarea');
+        if(input)input.placeholder=mode==='talk'?'和'+companion.current().name+'说说话…':modes[mode][1];
+        button.textContent='知道了';return;
+      }
+      label.textContent='安静陪伴 · '+clockText();
+      if(!document.hidden)timer=setTimeout(tick,1000);
+    };
+    tick();conversationStyle.tick=tick;
+  }
+  document.addEventListener('visibilitychange',()=>{
+    clearTimeout(timer);
+    if(!document.hidden&&quiet)conversationStyle.tick?.();
+  });
+  return {sheet,profile,preferences,command,prompt,choose,show,reset,selectRow,
+    get quiet(){return !!quiet;},get label(){return quiet?'安静陪伴':styles[active()][0];}};
+})();
+// Mobile port of fluent/chat_context.py. Derive excerpts on-device, never ask a
+// provider for a summary in the background, and do not keep a separate text index.
+function createThreadContext({current,thread,message,change,key,idle,jump}){
+  const limits=[0,2,4,6,8,12],windowSize=48,pageSize=12;
+  const settings=t=>({depth:limits.includes(t?.context?.depth)?t.context.depth:6,
+    notes:t?.context?.notes!==false,cut:t?.context?.cut||0,version:t?.context?.version||''});
+  function excerpt(value,max){
+    let best='',score=-1;
+    for(const part of String(value).replace(/([。！？!?])/g,'$1\n').split(/[\r\n]+/)){
+      const s=part.trim();if(!s)continue;
+      const value=Math.min(s.length,max)+(/决定|改到|改为|取消|约好|计划|希望|喜欢|讨厌|担心|开心|难过|记得|周[一二三四五六日天]|\d+[月日点]|[？?]/.test(s)?max+1:0);
+      if(value>score){best=s;score=value;}
+    }
+    return best.length<=max?best:Array.from(best).slice(0,max-1).join('')+'…';
+  }
+  function terms(text){
+    const result=new Set();
+    for(const word of text.toLowerCase().match(/[\u4e00-\u9fff]+|[a-z0-9]+/g)||[])
+      for(let i=0;i+1<word.length;i++)result.add(word.slice(i,i+2));
+    return result;
+  }
+  const summary=item=>item.contextNote??('我说「'+excerpt(item.question,68)+'」  对方回复「'+excerpt(item.reply,44)+'」');
+  function blocked(item,cfg){
+    if(item.kind!=='talk')return '工具消息';
+    if(item.privateContext||item.sources?.length)return '含私密资料或生活引用';
+    if(item.at<=cfg.cut)return '早于本次起点';
+    if(item.usedContext&&item.contextVersion!==cfg.version)return '参考过已变更的上下文';
+    if(!item.reply)return '没有回复';
+    return '';
+  }
+  function prepare(query){
+    const t=thread(),cfg=settings(t);
+    const result={depth:cfg.depth,version:cfg.version,raw:'',notes:'',rawIds:[],noteIds:[]};
+    if(!t?.ids.length||(!cfg.depth&&!cfg.notes))return result;
+    const recent=[],older=[],topic=terms(query);
+    let left=4800,full=false;
+    for(const id of t.ids.slice(-windowSize).reverse()){
+      const item=message(t,id);
+      if(blocked(item,cfg)||item.contextNote==='')continue;
+      const date=iso(new Date(item.at));
+      if(!full&&recent.length<cfg.depth&&item.contextNote==null){
+        const pair=date+'\n我：'+item.question+'\n'+current().name+'：'+item.reply;
+        if(pair.length+2<=left){
+          recent.unshift(pair);left-=pair.length+2;result.rawIds.unshift(id);continue;
+        }
+        full=true;
+      }
+      if(!cfg.notes)continue;
+      const note=summary(item);
+      let score=0;for(const word of terms(note))if(topic.has(word))score++;
+      older.push({id,text:date+' '+note,order:older.length,manual:item.contextNote!=null,score});
+    }
+    older.sort((a,b)=>b.score-a.score||Number(b.manual)-Number(a.manual)||a.order-b.order);
+    let budget=1200;
+    const chosen=[];
+    for(const row of older){
+      if(row.text.length+1>budget)continue;
+      chosen.push(row);budget-=row.text.length+1;
+      if(chosen.length===12)break;
+    }
+    chosen.sort((a,b)=>b.order-a.order);
+    result.raw=recent.join('\n\n');result.notes=chosen.map(r=>r.text).join('\n');
+    result.noteIds=chosen.map(r=>r.id);
+    return result;
+  }
+  function limitChange(edit){
+    idle();
+    const t=thread();if(!t)return notify('当前会话还没有消息');
+    change((role,w)=>{
+      const topic=thread(role);
+      if(!topic||t.id!==topic.id)throw Error('请重新打开当前会话。');
+      const cfg=settings(topic);
+      edit(cfg,topic,w,role);
+      topic.context=cfg;
+    });
+  }
+  function configure(){
+    idle();
+    const cfg=settings(thread()),p=dialog('上下文设置');
+    const group=div(p,'preference-rows');
+    const depth=conversationStyle.selectRow(group,'最近问答',limits.map(v=>[String(v),v?v+' 轮':'关闭']),String(cfg.depth));
+    const notes=check(p,'整理更早的问答摘要',cfg.notes);
+    sub(p,'本机在最近 '+windowSize+' 轮中先保留完整问答，再按相关性选取最多 12 条摘要。发给模型前分别勾选。');
+    if(cfg.cut)sub(p,'仅参考 '+new Date(cfg.cut).toLocaleString('zh-CN')+' 之后的消息。');
+    btn(p,'保存设置',()=>{
+      limitChange(next=>{next.depth=Number(depth.value);next.notes=notes.checked;});
+      open();
+    },'primary');
+    btn(p,'从现在重新开始',()=>confirmAction('重新开始上下文？','保留历史消息。从现在起，旧问答和摘要不再自动参与当前会话的上下文选择。',()=>{
+      limitChange(next=>{next.cut=Date.now();next.version=uuid();});open();
+    },'重新开始'),'danger');
+    btn(p,'返回',()=>open(),'soft');
+  }
+  function edit(item,back=()=>open()){
+    idle();const t=thread();
+    if(!t?.ids.includes(item.id))throw Error('原消息已删除。');
+    const cfg=settings(t),why=blocked(item,cfg);
+    const p=dialog('问答摘要');
+    sub(p,iso(new Date(item.at))+'  ·  '+(why||(!summary(item)?'不参与上下文':item.contextNote?'已手动纠正':'本机自动摘录')));
+    btn(p,'回到原文',()=>jump(item.id),'soft');
+    if(why){sub(p,'这轮问答不参与自动上下文。');return btn(p,'返回',back);}
+    const value=field(p,'只影响后续引用',summary(item),240,'area');
+    sub(p,'纠正后按摘要引用，不再自动附带这轮原文。曾参考旧上下文的回复也会从后续候选中排除。');
+    function write(note){
+      limitChange((next,topic,w,r)=>{
+        if(!topic.ids.includes(item.id))throw Error('原消息已移除。');
+        const changed={...message(t,item.id)};
+        if(note==null)delete changed.contextNote;
+        else changed.contextNote=note;
+        next.version=uuid();
+        // The corrected turn itself is still usable. Other answers relying on the
+        // previous version must not silently reintroduce it.
+        if(changed.usedContext)changed.contextVersion=next.version;
+        w[key(r,t.id,item.id)]=changed;
+      });
+      back();
+    }
+    btn(p,'保存纠正',()=>value.value.trim()?write(value.value.trim()):notify('请填写摘要，或选择不再引用。'),'primary');
+    if(item.contextNote!=null)btn(p,'恢复自动摘录',()=>write(null),'soft');
+    if(item.contextNote!=='')btn(p,'不再引用这轮',()=>write(''),'danger');
+    btn(p,'取消',back);
+  }
+  function open(offset=0){
+    idle();const t=thread(),p=dialog('上下文与摘要');
+    if(!t?.ids?.length){sub(p,'还没有问答。聊过几轮后可以在这里核对摘要和原文。');return;}
+    const selected=prepare(draft),cfg=settings(t);
+    sub(p,'当前草稿可选 '+selected.rawIds.length+' 轮原文、'+selected.noteIds.length+' 条摘要。未勾选不会发送。');
+    btn(p,'设置范围与起点',configure,'soft','settings');
+    const ids=t.ids.slice().reverse();
+    for(const id of ids.slice(offset,offset+pageSize)){
+      const item=message(t,id),reason=blocked(item,cfg);
+      const group=div(p,'memory-item');
+      const state=reason||(!summary(item)?'已排除':selected.rawIds.includes(id)?'可附原文':
+        selected.noteIds.includes(id)?'可附摘要':item.contextNote?'手动摘要':'未选用');
+      sub(group,iso(new Date(item.at))+'  ·  '+state);
+      if(!reason&&summary(item))el('p',group,'prose',summary(item));
+      const bar=div(group,'line');
+      btn(bar,'原文',()=>jump(item.id),'chip soft');
+      if(!reason)btn(bar,item.contextNote===''?'恢复引用':'纠正或排除',()=>edit(item,()=>open(offset)),'chip');
+    }
+    const bar=div(p,'line');
+    if(offset)btn(bar,'较新的消息',()=>open(offset-pageSize),'soft flex');
+    if(offset+pageSize<t.ids.length)btn(bar,'更早的消息',()=>open(offset+pageSize),'soft flex');
+  }
+  return {prepare,edit,open};
+}
 // Android's bundled document only. Keep provider keys, grants and temporary chat out of storage.
 const companion=window.Journal?.chatRead && window.Journal?.chatWrite ? createCompanion(window.Journal) : null;
 const mobileProfiles=!!companion&&window.Journal.supportsProfiles?.()===true;
@@ -998,7 +1347,7 @@ function createCompanion(port){
     if(!book||temp||!dirty)return;
     change((r,w)=>{
       const has=!!draft.trim(),t=has?ensure(r):thread(r);
-      w[key(r)]=has?{draft,mode,target,sources:draftSources}:null;
+      w[key(r)]=has?{draft,mode,target,sources:draftSources,replay:draftReplay,sensitive:draftSensitive}:null;
       if(!t)return;
       t.draft=has;
       if(has)t.at=Date.now();
@@ -1014,7 +1363,9 @@ function createCompanion(port){
   function restore(record=!temp&&thread()?.draft?read(key(current())):null){
     const r=current();
     if(!temp&&thread()?.draft&&!record)throw Error('无法读取草稿，请重新打开。');
+    conversationStyle.reset();
     clearTimeout(timer);dirty=false;mem.clear();cache.clear();offset=0;focusId='';
+    draftReplay=!!record?.replay;draftSensitive=!!record?.sensitive;
     draftSources=record?.sources||(record?.target?[record.target]:[]);
     draft=record?.draft||'';mode=r.life&&record?.mode||'talk';target=r.life&&record?.target||'';
     answerText=lastPrompt=answerMode=answerTarget='';
@@ -1058,17 +1409,51 @@ function createCompanion(port){
     if(memoryId)mem.set(memoryId,value);
     return render();
   }
+  function jump(id){
+    idle();
+    const t=thread(),position=t?.ids.indexOf(id);
+    if(!t||position<0)return notify('原消息已移除。');
+    offset=Math.floor((t.ids.length-1-position)/pageSize)*pageSize;
+    focusId=id;return render();
+  }
+  const context=createThreadContext({current,thread,message,change,key,idle,jump});
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
-  function leaveTemp(){
-    idle();
-    const record=thread()?.draft?read(key(current())):null;
-    if(thread()?.draft&&!record)throw Error('无法读取原会话的草稿，请重试。');
-    temp=null;restore(record);return render();
+  function exitChat(){
+    stopWaiting();
+    conversationStyle.reset();
+    if(!temp){flush();return;}
+    temp.length=0;temp=null;
+    draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+    draftReplay=draftSensitive=false;draftSources=[];mem.clear();cache.clear();
+    try{restore();}
+    catch{book=null;notify('临时聊天已清除，请重新打开原会话。');}
   }
-  function saveReply(question,reply,kind,parent,sources=[]){
-    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent,sources};
+  function leaveTemp(){exitChat();return render();}
+  function assertCurrent(){
+    const next=read('root');
+    if((next?.revision||0)!==book.revision||next&&next.active!==book.active)
+      throw Error('角色或会话已更新，请重新打开后核对内容。');
+  }
+  function output(action,item){
+    idle();const t=thread();
+    if(!t?.ids.length||temp||!port.chatText)return notify('当前会话没有可用的普通问答');
+    port.chatText(action,current().id,t.id,item?.id||'',String(book.revision));
+  }
+  function exportSheet(){
+    const p=dialog('导出当前会话');
+    sub(p,'只导出本次会话的普通问答。生活引用、工具操作、带隐私标记的问答、草稿和摘要会跳过。');
+    sub(p,'导出的是未加密的 TXT 文件。请先核对聊天内容，再选择本机保存位置。');
+    btn(p,'导出全部普通问答',()=>output('thread'),'primary');
+    btn(p,'仅导出收藏的普通问答',()=>output('stars'),'soft');
+    btn(p,'取消',hide);
+  }
+  function preferences(settings){
+    idle();change(r=>{r.settings=settings;});
+  }
+  function saveReply(question,reply,kind,parent,sources=[],meta={}){
+    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent,sources,...meta};
     if(kind==='life'){
       Object.assign(turn,lifeAssistant.parse(reply));
       mode='talk';
@@ -1080,7 +1465,7 @@ function createCompanion(port){
       t.ids.push(turn.id);t.at=turn.at;t.draft=false;
       w[key(r,t.id,turn.id)]=turn;w[key(r)]=null;
     });
-    clearTimeout(timer);dirty=false;draftSources=[];draft=target='';mem.clear();offset=0;
+    clearTimeout(timer);dirty=false;draftSources=[];draftReplay=draftSensitive=false;draft=target='';mem.clear();offset=0;
   }
   function recent(sources=new Set()){
     if(mode!=='talk')return '';
@@ -1088,7 +1473,7 @@ function createCompanion(port){
     const ids=temp||t?.ids||[];
     for(let i=ids.length-1;i>=0 && lines.length<6;i--){
       const item=temp?ids[i]:message(t,ids[i]);
-      if(item.kind!=='talk')continue;
+      if(item.kind!=='talk'||item.privateContext)continue;
       const line='我：'+item.question+'\n'+current().name+'：'+item.reply;
       if(line.length>remaining)break;
       for(const id of item.sources||[])sources.add(id);
@@ -1136,7 +1521,10 @@ function createCompanion(port){
   function roles(){
     idle();
     const p=dialog('角色管理');
-    btn(p,'记忆库',()=>memories(false),'soft','memory');
+    const actions=div(p,'sheet-tools');
+    btn(actions,'回复与相处偏好',conversationStyle.preferences,'','settings');
+    btn(actions,'我的资料与授权',conversationStyle.profile,'','pen');
+    btn(actions,'记忆库',()=>memories(false),'','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');
     const archive=check(p,'只看已归档');
@@ -1272,11 +1660,24 @@ function createCompanion(port){
     const p=dialog('管理消息'),t=thread();
     const stamp=new Date(item.at);
     sub(p,dateLabel(item.at)+' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes())+' · '+item.question.slice(0,128));
-    if(item.kind==='talk')btn(p,'编辑后重发',()=>{
-      const edit=()=>{mem.clear();return setText(item.question,'talk','',item.sources);};
-      if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，修改后再预览发送。',edit,'替换');
-      return edit();
-    },'soft','pen');
+    if(item.kind==='talk'){
+      function replay(again){
+        const edit=async()=>{
+          mem.clear();await setText(item.question,'talk','',item.sources,true,!!item.privateContext);
+          if(again)return previewSend();
+        };
+        if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，未发送的草稿会被替换。',edit,'替换');
+        return edit();
+      }
+      const actions=div(p,'sheet-tools');
+      btn(actions,'编辑后重发',()=>replay(false),'','pen');
+      btn(actions,'再答一次',()=>replay(true),'','ai');
+      if(port.chatText&&!item.privateContext&&!item.sources?.length){
+        btn(actions,'复制提问',()=>output('question',item),'','task');
+        btn(actions,'复制回复',()=>output('reply',item),'','task');
+        btn(actions,'导出这轮问答',()=>output('single',item),'','arrow');
+      }
+    }
     btn(p,item.star?'取消收藏':'收藏消息',()=>{
       change((r,w)=>w[key(r,t.id,item.id)]={...item,star:!item.star});
       focusId=item.id;return render();
@@ -1285,17 +1686,20 @@ function createCompanion(port){
       const text='> '+item.reply.replace(/\n/g,'\n> ')+'\n'+draft;
       if(text.length>16000)return notify('引用后超过 16000 字，请先缩短草稿。');
       draftSources=[...new Set([...draftSources,...(item.sources||[])])];
+      draftReplay=true;draftSensitive||=!!item.privateContext;
       draft=text;mode='talk';target='';schedule();return render();
     });
     if(current().life&&item.reply.length<=8192){
       const diary=item.kind==='review';
       btn(p,diary?'另存为日记':'另存为备忘',()=>write(diary?1:2,diary?current().name+'复盘':item.question.slice(0,65),item.reply,today(),item.sources||[]));
     }
+    if(item.kind==='talk')btn(p,'问答摘要与引用',()=>context.edit(item,()=>manage(message(thread(),item.id))),'soft','review');
     if(item.kind==='talk')btn(p,'从这里另开分支',()=>confirmAction('另开分支','复制截至这条消息的聊天问答和当前草稿，跳过生活助手操作。之后两边独立编辑。',()=>{
       // As in NextChat forkSession, allocate new message IDs for the independent copy.
       return activate((r,w)=>{
         const old=r.current;r.current=uuid();
         const branch=ensure(r);branch.title=t.title;branch.branch=true;
+        if(t.context)branch.context={...t.context};
         for(const id of t.ids){
           const turn=message(t,id);
           if(turn.kind==='talk'){
@@ -1310,6 +1714,7 @@ function createCompanion(port){
     btn(p,'删除本轮',()=>confirmAction('删除本轮','会移除这次提问和回复，保留草稿、独立分支与已保存的生活记录。',()=>{
       return activate((r,w)=>{
         const topic=thread(r),first=topic.ids[0]===item.id;
+        topic.context={...topic.context,version:uuid()};
         topic.ids=topic.ids.filter(id=>id!==item.id);w[key(r,topic.id,item.id)]=null;
         if(!topic.ids.length&&!topic.draft)r.sessions=r.sessions.filter(x=>x.id!==topic.id);
         else if(first&&!topic.renamed)topic.title=topic.ids.length?message(t,topic.ids[0]).question.slice(0,48):'新会话';
@@ -1362,7 +1767,7 @@ function createCompanion(port){
       question.dataset.turn=item.id;
       const result=div(root,'reply stack'),bar=div(result,'row');
       el('h2',bar,'',(item.star?'★ ':'')+(item.kind==='talk'?current().name:modes[item.kind][0]));
-      sub(bar,time);
+      sub(bar,(item.kind==='talk'&&item.caption?item.caption+'  ·  ':'')+time);
       if(item.kind==='talk'){
         result.classList.add('chat-reply');
         if(item.star)result.classList.add('starred');
@@ -1412,7 +1817,7 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,openFound,fromReview,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,fromReview,exitChat,preferences,context,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }
 // Android adaptation of EchoDot's windows/dashboard/life-assistant.js and fluent/chat.py.
@@ -1523,6 +1928,7 @@ const lifeAssistant=(()=>{
 function mobileComposer(stack,conversation,life,temp){
   const dock=div(stack,'chat-dock');
   function select(k){
+    if(k!=='talk'&&conversationStyle.quiet)conversationStyle.reset();
     mode=k;
     if(k!=='plan')target='';
     if(k==='life')mem.clear();
@@ -1531,6 +1937,7 @@ function mobileComposer(stack,conversation,life,temp){
   }
   function toolsSheet(){
     const p=dialog('聊天工具');
+    btn(p,'陪伴方式  ·  '+conversationStyle.label,conversationStyle.sheet,'sheet-action','ai');
     if(life&&!temp){
       const actions=div(p,'sheet-tools');
       for(const [k,ico] of [['life','task'],['sort','pen'],['plan','add'],['review','review']]){
@@ -1540,17 +1947,20 @@ function mobileComposer(stack,conversation,life,temp){
       }
       if(mode!=='life')btn(actions,'引用记录',pickNote,'','calendar');
     }
+    if(!temp)btn(p,'上下文与摘要',()=>companion.context.open(),'sheet-action','review');
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
+    if(!temp&&window.Journal?.chatText)btn(p,'导出当前会话',companion.exportSheet,'sheet-action','arrow');
     if(window.Journal?.enterPrivacy)btn(p,'开启隐私模式',()=>{
       // Even if a draft fails to save, keep it in memory and cover the conversation.
       try{companion.flush();}finally{hide();window.Journal.enterPrivacy();}
     },'sheet-action','shield');
     if(draft||mem.size||target)btn(p,'清空输入',()=>{
-      draftSources=[];draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+      draftSources=[];draftReplay=draftSensitive=false;draft=answerText=target=lastPrompt=answerMode=answerTarget='';
       mem.clear();companion.schedule();keepCompanion();return render();
     },'sheet-action','close');
   }
+  conversationStyle.show(dock);
   if(mode!=='talk'||mem.size){
     const info=div(dock,'line mode-info');
     if(mode!=='talk')btn(info,modes[mode][0],()=>select('talk'),'soft','close','返回对话').disabled=pendingAI;
@@ -1559,19 +1969,19 @@ function mobileComposer(stack,conversation,life,temp){
   }
   if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
   const box=div(dock,'composer');
-  if(!temp||draft)btn(box,'',toolsSheet,'chat-plus','add','聊天工具').disabled=pendingAI;
+  btn(box,'',toolsSheet,'chat-plus','add','聊天工具').disabled=pendingAI;
   const capsule=div(box,'chat-field');
   const input=el('textarea',capsule);
   input.setAttribute('aria-label','给'+companion.current().name+'的内容');
   input.rows=1;input.maxLength=16000;input.readOnly=pendingAI;input.value=draft;
-  input.placeholder=mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
+  input.placeholder=conversationStyle.quiet?'安静陪伴中，想聊时再发消息…':mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
   function fit(){
     const nearEnd=conversation.scrollHeight-conversation.scrollTop-conversation.clientHeight<45;
     input.style.height='auto';
     input.style.height=Math.min(input.scrollHeight,Math.max(48,window.innerHeight*0.22))+'px';
     if(nearEnd)conversation.scrollTop=conversation.scrollHeight;
   }
-  input.oninput=()=>{draft=input.value;if(!draft&&!target)draftSources=[];companion.schedule();fit();};
+  input.oninput=()=>{if(!pendingAI)requestToken++;draft=input.value;if(!draft&&!target){draftSources=[];draftReplay=draftSensitive=false;}companion.schedule();fit();};
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   requestAnimationFrame(fit);
   let lastHeight=conversation.clientHeight;
@@ -1583,7 +1993,7 @@ function mobileComposer(stack,conversation,life,temp){
   };
   window.addEventListener('resize',resize);
   mobileComposer.detach=()=>window.removeEventListener('resize',resize);
-  if(pendingAI)btn(capsule,'',()=>{pendingAI=false;requestToken++;return render();},'send','stop','停止等待');
+  if(pendingAI)btn(capsule,'',()=>{stopWaiting();return render();},'send','stop','停止等待');
   else btn(capsule,'',previewSend,'primary send','send','预览发送');
 }
 const providers={
@@ -1620,7 +2030,7 @@ function resumeCompanion(){
   }
 }
 // Keep only stable local IDs alongside drafts. A user can tighten access while a draft is parked.
-let draftSources=[];
+let draftSources=[],draftReplay=false,draftSensitive=false;
 async function checkSources(ids){
   if(!ids.length||!mobileLife)return;
   await unlockModule('notes');
@@ -1638,7 +2048,8 @@ async function useText(text,p,id='',sources=id?[id]:[]){
   }
   return setText(text,p,id,sources);
 }
-function setText(text,p,id,sources){
+function setText(text,p,id,sources,replay=false,sensitive=false){
+  draftReplay=replay;draftSensitive=sensitive;
   draftSources=sources||[];draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
 }
 function endpoint(kind,url,model){
@@ -1806,24 +2217,37 @@ function extract(k,raw){
   if(typeof text!=='string'||!text.trim()||text.length>60000)throw Error();
   return text.trim();
 }
+function stopWaiting(){
+  requestToken++;pendingAI=false;
+  if(typeof cancelChatRequest==='function')cancelChatRequest();
+}
 async function previewSend(){
-  const scope=requestToken;
+  if(pendingAI)return;
+  const scope=++requestToken;
+  const snapshot=()=>JSON.stringify([draft,mode,target,draftReplay,draftSensitive,draftSources,[...mem]]);
+  const form=snapshot();
+  const unchanged=()=>scope===requestToken&&page==='ai'&&snapshot()===form;
   companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
   const question=draft.trim(),parent=target,role=companion?.current();
+  const local=companion&&!draftReplay&&conversationStyle.command(question);
+  if(local)return conversationStyle.choose(local,0,true);
+  const tone=companion&&mode==='talk'?conversationStyle.prompt(question):null;
   const canAdd=mobileLife&&role?.life&&!companion.temporary;
-  const kind=mode==='talk'&&canAdd&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
+  const kind=mode==='talk'&&canAdd&&!conversationStyle.quiet&&tone?.intent==='normal'&&
+    !draftReplay&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
   if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
   if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
-    if(scope!==requestToken||page!=='ai')return;
+    if(!unchanged())return;
     for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
   const sources=[...draftSources],recentSources=new Set();
   if(sources.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用。请清空输入或切换角色。');
   await checkSources(sources);
-  if(scope!==requestToken||page!=='ai')return;
-  const recent=kind==='life'?null:companion?.recent(recentSources);
+  if(!unchanged())return;
+  const history=kind==='talk'&&companion&&!companion.temporary?companion.context.prepare(question):null;
+  const recent=kind==='talk'?(history?history.raw:companion?.recent(recentSources)):'';
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
@@ -1834,35 +2258,48 @@ async function previewSend(){
     return btn(p,'编辑角色',companion.editCurrent,'primary');
   }
   else sub(p,'尚未配置模型。下方是将发送的完整文字。');
-  const include=recent?check(p,'附带最近问答（最多 6 轮）'):null;
+  const personal=kind==='talk'&&tone?.personal?check(p,'本次附带已授权的个人资料'):null;
+  const include=recent?check(p,'附带最近问答（最多 '+(history?.depth||6)+' 轮）'):null;
+  const notes=history?.notes?check(p,'附带较早的摘要（'+history.noteIds.length+' 条）'):null;
+  if(companion&&conversationStyle.quiet)sub(p,'安静陪伴仍在继续，只有确认后才会向模型发送这一条。');
   if(kind==='life')sub(p,'生活助手只生成草稿。核对并确认添加后才会写入生活空间。');
   const preview=el('p',p,'card prose');
   function updatePreview(){
     if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);return;}
     preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
+      kind==='talk'&&tone?.prompt,personal?.checked&&'用户授权的个人资料\n'+tone.personal,
+      notes?.checked&&'较早的问答摘要（仅供参考）\n'+history.notes,
       include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
       '用户内容\n'+question].filter(Boolean).join('\n\n');
   }
   if(include)include.onchange=updatePreview;
+  if(personal)personal.onchange=updatePreview;
+  if(notes)notes.onchange=updatePreview;
   updatePreview();
   sub(p,'这次仅把上面的文字提交给所选第三方服务。请先核对隐私信息和接收地址。');
   if(!cfg)return btn(p,'设置 API',config,'primary');
   btn(p,'确认发送',async()=>{
-    if(pendingAI||scope!==requestToken)return;
+    if(pendingAI||!unchanged()||!p.isConnected||shade.hidden)return;
     const prompt=preview.textContent;
+    const meta={caption:kind==='talk'&&tone&&tone.intent!=='normal'?tone.label:'',
+      privateContext:!!personal?.checked||mem.size>0||draftSensitive||sources.length>0,
+      usedContext:!!(include?.checked||notes?.checked),contextVersion:history?.version||''};
     const references=[...new Set(include?.checked?[...sources,...recentSources]:sources)];
     if(references.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用，请取消附带最近问答。');
     if(kind!=='life'&&mem.size){
       const valid=new Map(await memoryCall('memory'));
-      if(scope!==requestToken||pendingAI)return;
+      if(!unchanged()||pendingAI||shade.hidden||!p.isConnected)return;
       for(const [id,value] of mem)if(valid.get(id)!==value){mem.clear();await render();return notify('记忆已更新，请重新选择。');}
     }
+    if(!p.isConnected||shade.hidden||preview.textContent!==prompt||!unchanged())return;
+    if(companion&&!companion.temporary)companion.assertCurrent();
     const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
       await render();
       if(token!==requestToken)return;
       await checkSources(references);
       if(token!==requestToken)return;
+      if(companion&&!companion.temporary)companion.assertCurrent();
       const body=JSON.stringify(payload(cfg,prompt));
       const [[raw]]=profile
         ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body)
@@ -1870,7 +2307,7 @@ async function previewSend(){
       if(token!==requestToken)return;
       let reply;
       try{reply=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
-      if(companion)companion.saveReply(question,reply,kind,parent,references);
+      if(companion)companion.saveReply(question,reply,kind,parent,references,meta);
       else{answerText=reply;lastPrompt=question;answerMode=kind;answerTarget=parent;}
     }finally{if(token===requestToken){pendingAI=false;if(page==='ai')await render();}}
   },'primary');

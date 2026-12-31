@@ -32,7 +32,7 @@ function resumeCompanion(){
   }
 }
 // Keep only stable local IDs alongside drafts. A user can tighten access while a draft is parked.
-let draftSources=[];
+let draftSources=[],draftReplay=false,draftSensitive=false;
 async function checkSources(ids){
   if(!ids.length||!mobileLife)return;
   await unlockModule('notes');
@@ -50,7 +50,8 @@ async function useText(text,p,id='',sources=id?[id]:[]){
   }
   return setText(text,p,id,sources);
 }
-function setText(text,p,id,sources){
+function setText(text,p,id,sources,replay=false,sensitive=false){
+  draftReplay=replay;draftSensitive=sensitive;
   draftSources=sources||[];draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
 }
 function endpoint(kind,url,model){
@@ -218,24 +219,37 @@ function extract(k,raw){
   if(typeof text!=='string'||!text.trim()||text.length>60000)throw Error();
   return text.trim();
 }
+function stopWaiting(){
+  requestToken++;pendingAI=false;
+  if(typeof cancelChatRequest==='function')cancelChatRequest();
+}
 async function previewSend(){
-  const scope=requestToken;
+  if(pendingAI)return;
+  const scope=++requestToken;
+  const snapshot=()=>JSON.stringify([draft,mode,target,draftReplay,draftSensitive,draftSources,[...mem]]);
+  const form=snapshot();
+  const unchanged=()=>scope===requestToken&&page==='ai'&&snapshot()===form;
   companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
   const question=draft.trim(),parent=target,role=companion?.current();
+  const local=companion&&!draftReplay&&conversationStyle.command(question);
+  if(local)return conversationStyle.choose(local,0,true);
+  const tone=companion&&mode==='talk'?conversationStyle.prompt(question):null;
   const canAdd=mobileLife&&role?.life&&!companion.temporary;
-  const kind=mode==='talk'&&canAdd&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
+  const kind=mode==='talk'&&canAdd&&!conversationStyle.quiet&&tone?.intent==='normal'&&
+    !draftReplay&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
   if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
   if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
-    if(scope!==requestToken||page!=='ai')return;
+    if(!unchanged())return;
     for(const [id,s] of mem)if(valid.get(id)!==s){mem.clear();return notify('记忆已更新，请重新选择。');}
   }
   const sources=[...draftSources],recentSources=new Set();
   if(sources.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用。请清空输入或切换角色。');
   await checkSources(sources);
-  if(scope!==requestToken||page!=='ai')return;
-  const recent=kind==='life'?null:companion?.recent(recentSources);
+  if(!unchanged())return;
+  const history=kind==='talk'&&companion&&!companion.temporary?companion.context.prepare(question):null;
+  const recent=kind==='talk'?(history?history.raw:companion?.recent(recentSources)):'';
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
   const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
@@ -246,35 +260,48 @@ async function previewSend(){
     return btn(p,'编辑角色',companion.editCurrent,'primary');
   }
   else sub(p,'尚未配置模型。下方是将发送的完整文字。');
-  const include=recent?check(p,'附带最近问答（最多 6 轮）'):null;
+  const personal=kind==='talk'&&tone?.personal?check(p,'本次附带已授权的个人资料'):null;
+  const include=recent?check(p,'附带最近问答（最多 '+(history?.depth||6)+' 轮）'):null;
+  const notes=history?.notes?check(p,'附带较早的摘要（'+history.noteIds.length+' 条）'):null;
+  if(companion&&conversationStyle.quiet)sub(p,'安静陪伴仍在继续，只有确认后才会向模型发送这一条。');
   if(kind==='life')sub(p,'生活助手只生成草稿。核对并确认添加后才会写入生活空间。');
   const preview=el('p',p,'card prose');
   function updatePreview(){
     if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);return;}
     preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
+      kind==='talk'&&tone?.prompt,personal?.checked&&'用户授权的个人资料\n'+tone.personal,
+      notes?.checked&&'较早的问答摘要（仅供参考）\n'+history.notes,
       include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
       '用户内容\n'+question].filter(Boolean).join('\n\n');
   }
   if(include)include.onchange=updatePreview;
+  if(personal)personal.onchange=updatePreview;
+  if(notes)notes.onchange=updatePreview;
   updatePreview();
   sub(p,'这次仅把上面的文字提交给所选第三方服务。请先核对隐私信息和接收地址。');
   if(!cfg)return btn(p,'设置 API',config,'primary');
   btn(p,'确认发送',async()=>{
-    if(pendingAI||scope!==requestToken)return;
+    if(pendingAI||!unchanged()||!p.isConnected||shade.hidden)return;
     const prompt=preview.textContent;
+    const meta={caption:kind==='talk'&&tone&&tone.intent!=='normal'?tone.label:'',
+      privateContext:!!personal?.checked||mem.size>0||draftSensitive||sources.length>0,
+      usedContext:!!(include?.checked||notes?.checked),contextVersion:history?.version||''};
     const references=[...new Set(include?.checked?[...sources,...recentSources]:sources)];
     if(references.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用，请取消附带最近问答。');
     if(kind!=='life'&&mem.size){
       const valid=new Map(await memoryCall('memory'));
-      if(scope!==requestToken||pendingAI)return;
+      if(!unchanged()||pendingAI||shade.hidden||!p.isConnected)return;
       for(const [id,value] of mem)if(valid.get(id)!==value){mem.clear();await render();return notify('记忆已更新，请重新选择。');}
     }
+    if(!p.isConnected||shade.hidden||preview.textContent!==prompt||!unchanged())return;
+    if(companion&&!companion.temporary)companion.assertCurrent();
     const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
       await render();
       if(token!==requestToken)return;
       await checkSources(references);
       if(token!==requestToken)return;
+      if(companion&&!companion.temporary)companion.assertCurrent();
       const body=JSON.stringify(payload(cfg,prompt));
       const [[raw]]=profile
         ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body)
@@ -282,7 +309,7 @@ async function previewSend(){
       if(token!==requestToken)return;
       let reply;
       try{reply=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
-      if(companion)companion.saveReply(question,reply,kind,parent,references);
+      if(companion)companion.saveReply(question,reply,kind,parent,references,meta);
       else{answerText=reply;lastPrompt=question;answerMode=kind;answerTarget=parent;}
     }finally{if(token===requestToken){pendingAI=false;if(page==='ai')await render();}}
   },'primary');

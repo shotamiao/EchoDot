@@ -3,6 +3,7 @@
 function mobileComposer(stack,conversation,life,temp){
   const dock=div(stack,'chat-dock');
   function select(k){
+    if(k!=='talk'&&conversationStyle.quiet)conversationStyle.reset();
     mode=k;
     if(k!=='plan')target='';
     if(k==='life')mem.clear();
@@ -11,6 +12,7 @@ function mobileComposer(stack,conversation,life,temp){
   }
   function toolsSheet(){
     const p=dialog('聊天工具');
+    btn(p,'陪伴方式  ·  '+conversationStyle.label,conversationStyle.sheet,'sheet-action','ai');
     if(life&&!temp){
       const actions=div(p,'sheet-tools');
       for(const [k,ico] of [['life','task'],['sort','pen'],['plan','add'],['review','review']]){
@@ -20,17 +22,20 @@ function mobileComposer(stack,conversation,life,temp){
       }
       if(mode!=='life')btn(actions,'引用记录',pickNote,'','calendar');
     }
+    if(!temp)btn(p,'上下文与摘要',()=>companion.context.open(),'sheet-action','review');
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
+    if(!temp&&window.Journal?.chatText)btn(p,'导出当前会话',companion.exportSheet,'sheet-action','arrow');
     if(window.Journal?.enterPrivacy)btn(p,'开启隐私模式',()=>{
       // Even if a draft fails to save, keep it in memory and cover the conversation.
       try{companion.flush();}finally{hide();window.Journal.enterPrivacy();}
     },'sheet-action','shield');
     if(draft||mem.size||target)btn(p,'清空输入',()=>{
-      draftSources=[];draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+      draftSources=[];draftReplay=draftSensitive=false;draft=answerText=target=lastPrompt=answerMode=answerTarget='';
       mem.clear();companion.schedule();keepCompanion();return render();
     },'sheet-action','close');
   }
+  conversationStyle.show(dock);
   if(mode!=='talk'||mem.size){
     const info=div(dock,'line mode-info');
     if(mode!=='talk')btn(info,modes[mode][0],()=>select('talk'),'soft','close','返回对话').disabled=pendingAI;
@@ -39,19 +44,19 @@ function mobileComposer(stack,conversation,life,temp){
   }
   if(target)sub(dock,'拆分已有目标，保存时只追加新阶段和待办。');
   const box=div(dock,'composer');
-  if(!temp||draft)btn(box,'',toolsSheet,'chat-plus','add','聊天工具').disabled=pendingAI;
+  btn(box,'',toolsSheet,'chat-plus','add','聊天工具').disabled=pendingAI;
   const capsule=div(box,'chat-field');
   const input=el('textarea',capsule);
   input.setAttribute('aria-label','给'+companion.current().name+'的内容');
   input.rows=1;input.maxLength=16000;input.readOnly=pendingAI;input.value=draft;
-  input.placeholder=mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
+  input.placeholder=conversationStyle.quiet?'安静陪伴中，想聊时再发消息…':mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
   function fit(){
     const nearEnd=conversation.scrollHeight-conversation.scrollTop-conversation.clientHeight<45;
     input.style.height='auto';
     input.style.height=Math.min(input.scrollHeight,Math.max(48,window.innerHeight*0.22))+'px';
     if(nearEnd)conversation.scrollTop=conversation.scrollHeight;
   }
-  input.oninput=()=>{draft=input.value;if(!draft&&!target)draftSources=[];companion.schedule();fit();};
+  input.oninput=()=>{if(!pendingAI)requestToken++;draft=input.value;if(!draft&&!target){draftSources=[];draftReplay=draftSensitive=false;}companion.schedule();fit();};
   input.onkeydown=e=>{if(e.ctrlKey&&e.key==='Enter'&&!e.isComposing&&!pendingAI){e.preventDefault();previewSend().catch(fail);}};
   requestAnimationFrame(fit);
   let lastHeight=conversation.clientHeight;
@@ -63,6 +68,6 @@ function mobileComposer(stack,conversation,life,temp){
   };
   window.addEventListener('resize',resize);
   mobileComposer.detach=()=>window.removeEventListener('resize',resize);
-  if(pendingAI)btn(capsule,'',()=>{pendingAI=false;requestToken++;return render();},'send','stop','停止等待');
+  if(pendingAI)btn(capsule,'',()=>{stopWaiting();return render();},'send','stop','停止等待');
   else btn(capsule,'',previewSend,'primary send','send','预览发送');
 }

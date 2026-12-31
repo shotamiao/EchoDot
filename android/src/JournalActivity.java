@@ -22,11 +22,31 @@ public final class JournalActivity extends PrivateActivity {
     private static final String ORIGIN="https://journal.invalid/",ALIAS="EchoDot.Journal.Provider.10";
     private WebView web;
     private ChatVault chats;
+    private ChatText documents;
     private boolean companion;
     private volatile String target="",review="";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
-    private volatile HttpsURLConnection active;
+    // A slow provider must never serialize vault reads, the back action or local edits.
+    private final ExecutorService network=Executors.newFixedThreadPool(2);
+    private final ConcurrentMap<String,Call> requests=new ConcurrentHashMap<>();
+    private final ThreadLocal<Call> current=new ThreadLocal<>();
+    private final class Call implements Runnable {
+        final String id,raw;
+        volatile boolean cancelled;
+        volatile HttpsURLConnection connection;
+        Call(String id,String raw){this.id=id;this.raw=raw;}
+        void cancel(){
+            cancelled=true;
+            HttpsURLConnection opened=connection;
+            if(opened!=null)new Thread(opened::disconnect,"EchoDot-close").start();
+        }
+        @Override public void run(){
+            current.set(this);
+            try{if(!cancelled&&!stopped)dispatch(raw);}
+            finally{current.remove();requests.remove(id,this);}
+        }
+    }
 
     static int reviewMask(String key){
         if(key==null)return 0;
@@ -39,6 +59,7 @@ public final class JournalActivity extends PrivateActivity {
     }
     @Override protected void createPrivate(Bundle state){
         chats=new ChatVault(getApplicationContext());
+        documents=new ChatText(this,chats,worker);
         companion=getIntent().getBooleanExtra("companion",false);
         String source=getIntent().getStringExtra("reviewTarget");
         if(companion&&reviewMask(source)!=0)review=source;
@@ -85,11 +106,13 @@ public final class JournalActivity extends PrivateActivity {
     }
     @Override protected void resumePrivate(){if(web!=null)web.onResume();}
     @Override protected void resultPrivate(int req,int code,Intent data){
+        if(documents!=null)documents.result(req,code,data);
         if(req==87&&code==RESULT_OK&&web!=null)web.evaluateJavascript("if(page!=='ai')render()",null);
     }
     @Override public void onDestroy(){
         stopped=true;worker.shutdownNow();
-        HttpsURLConnection c=active;if(c!=null)new Thread(c::disconnect).start();
+        for(Call call:requests.values())call.cancel();
+        network.shutdownNow();requests.clear();
         if(web!=null){web.removeJavascriptInterface("Journal");web.stopLoading();web.destroy();web=null;}
         if(chats!=null)chats.close();
         super.onDestroy();
@@ -114,6 +137,9 @@ public final class JournalActivity extends PrivateActivity {
                         .putExtra("page","habits").putExtra("day",day),87));
             });
         }
+        @JavascriptInterface public void chatText(String op,String role,String session,String turn,String revision){
+            if(!stopped)runOnUiThread(()->{if(!stopped&&accessible())documents.begin(op,role,session,turn,revision);});
+        }
         @JavascriptInterface public boolean openChat(){return companion;}
         @JavascriptInterface public String searchTarget(){
             String link=target;target="";return link;
@@ -129,8 +155,22 @@ public final class JournalActivity extends PrivateActivity {
         @JavascriptInterface public boolean chatWrite(String revision,String changes){
             return !stopped&&allowed(CHAT)&&chats.saveVisible(revision,changes,allowed(MEMORY));
         }
+        @JavascriptInterface public void cancelRequest(String id){
+            if(id==null)return;
+            Call call=requests.get(id);
+            if(call!=null)call.cancel();
+        }
         @JavascriptInterface public void post(String raw){
             if(stopped||raw==null||raw.length()>500000)return;
+            int sep=raw.indexOf('|'),end=raw.indexOf('|',sep+1);
+            if(sep>0&&sep<=9&&end>sep&&raw.substring(sep+1,end).matches("askProfile|probe|discover")){
+                String id=raw.substring(0,sep);
+                if(!id.matches("[0-9]{1,9}"))return;
+                Call call=new Call(id,raw);
+                if(requests.putIfAbsent(id,call)!=null)return;
+                try{network.execute(call);}catch(RejectedExecutionException closed){requests.remove(id,call);}
+                return;
+            }
             try{worker.execute(()->dispatch(raw));}catch(RejectedExecutionException ignored){}
         }
     }
@@ -172,7 +212,7 @@ public final class JournalActivity extends PrivateActivity {
         catch(HttpFailure e){status="http"+e.code;}
         catch(Exception e){status=op.matches("askProfile|probe|discover")?"network":"error";}
         if(!status.equals("ok"))result.setLength(0);
-        answer(parts[0],status+result);
+        if(current.get()==null||!current.get().cancelled)answer(parts[0],status+result);
     }
     private void answer(String serial,String body){
         final String js="answer("+org.json.JSONObject.quote(serial+"\n"+body)+")";
@@ -247,9 +287,11 @@ public final class JournalActivity extends PrivateActivity {
     }
     String request(String address,String protocol,byte[] secret,String payload)throws Exception{
         URL url=new URL(address);
-        HttpsURLConnection c=(HttpsURLConnection)url.openConnection();active=c;
+        Call call=current.get();
+        if(stopped||call==null||call.cancelled||!allowed(CHAT))throw new IOException();
+        HttpsURLConnection c=(HttpsURLConnection)url.openConnection();call.connection=c;
         try{
-            if(stopped)throw new IOException();
+            if(stopped||call.cancelled)throw new IOException();
             c.setInstanceFollowRedirects(false);c.setUseCaches(false);c.setConnectTimeout(12000);c.setReadTimeout(65000);
             c.setRequestMethod(payload==null?"GET":"POST");
             String key=new String(secret,UTF_8);
@@ -259,7 +301,10 @@ public final class JournalActivity extends PrivateActivity {
             if(payload!=null){
                 c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");
                 byte[] data=payload.getBytes(UTF_8);c.setFixedLengthStreamingMode(data.length);
-                try(OutputStream out=c.getOutputStream()){out.write(data);}
+                try(OutputStream out=c.getOutputStream()){
+                    if(stopped||call.cancelled||!allowed(CHAT))throw new IOException();
+                    out.write(data);
+                }
             }
             int code=c.getResponseCode();
             if(code!=200)throw new HttpFailure(code);
@@ -268,6 +313,6 @@ public final class JournalActivity extends PrivateActivity {
                 if(key.length()>=8&&response.contains(key))throw new IOException();
                 return response;
             }
-        }finally{c.disconnect();active=null;}
+        }finally{call.connection=null;c.disconnect();}
     }
 }

@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 陪伴方式与摘要
+
+2026-12-31 更新。[conversation-style.js](studio/conversation-style.js) 复用 EchoDot [chat.py](fluent/chat.py) 的倾听与建议判断、偏好字段，以及 [chat_quiet.py](fluent/chat_quiet.py) 的独立指令判断。[thread-context.js](studio/thread-context.js) 把 [chat_context.py](fluent/chat_context.py) 的按句摘录、相邻字符匹配和上下文预算移植到 Android 端。只在本机检查候选问答，分开预览近期问答与摘要。更改引用后用会话版本排除依赖旧内容的回复。
+
+导出使用已有 ChatVault、系统文件选择器和 RecordFiles 的空文件检查。沿用下文 Kelivo、Jetchat 和 NextChat 的交互参考，无新增第三方运行依赖。
+
 ## Android 习惯与目标
 
 2026-12-31 更新。[HabitSchedule.weeks](android/src/HabitSchedule.java) 从 React Activity Calendar [calendar.ts](https://github.com/grubersjoe/react-activity-calendar/blob/21a493f4a002ece18d5298ad0bfdb133abdc798e/src/lib/calendar.ts) 的 `fillHoles` 与 `groupByWeeks` 移植补齐日期、周首留空和按七天切分的逻辑。改用 Java LocalDate，周一为第一天，保留月末空位，按 EchoDot 当天规则查询状态。保留 [MIT 许可](licenses/react-activity-calendar.txt)，Copyright (c) 2021 Jonathan Gruber。

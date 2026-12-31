@@ -17,6 +17,8 @@ ${get('journal.js')}
 ${get('connections.js')}
 ${get('model-profiles.js')}
 ${get('escape-string-regexp.js')}
+${get('conversation-style.js')}
+${get('thread-context.js')}
 ${get('companion.js')}
 ${get('life-assistant.js')}
 ${get('mobile-chat.js')}

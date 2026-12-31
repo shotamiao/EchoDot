@@ -259,7 +259,12 @@ async function unlockModule(name){
 }
 async function go(p){
   await unlockModule(p==='ai'?'chat':'notes');
-  if(p==='habit'&&window.Journal?.habitPage){window.Journal.habitPage(day);return;}
+  const leaving=page==='ai'&&p!=='ai'&&companion;
+  if(leaving)companion.exitChat();
+  if(p==='habit'&&window.Journal?.habitPage){
+    if(leaving){page='calendar';await render();}
+    window.Journal.habitPage(day);return;
+  }
   page=p;window.scrollTo(0,0);return render();
 }
 function start(){
@@ -268,7 +273,7 @@ function start(){
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
   icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
-    try{keepCompanion();}catch(e){return fail(e);}
+    try{if(page==='ai'&&companion)companion.exitChat();else keepCompanion();}catch(e){return fail(e);}
     return demo?notify('本地演示使用虚构记录'):rpc('back');
   };
   window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};

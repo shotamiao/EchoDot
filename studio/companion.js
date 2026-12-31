@@ -63,7 +63,7 @@ function createCompanion(port){
     if(!book||temp||!dirty)return;
     change((r,w)=>{
       const has=!!draft.trim(),t=has?ensure(r):thread(r);
-      w[key(r)]=has?{draft,mode,target,sources:draftSources}:null;
+      w[key(r)]=has?{draft,mode,target,sources:draftSources,replay:draftReplay,sensitive:draftSensitive}:null;
       if(!t)return;
       t.draft=has;
       if(has)t.at=Date.now();
@@ -79,7 +79,9 @@ function createCompanion(port){
   function restore(record=!temp&&thread()?.draft?read(key(current())):null){
     const r=current();
     if(!temp&&thread()?.draft&&!record)throw Error('无法读取草稿，请重新打开。');
+    conversationStyle.reset();
     clearTimeout(timer);dirty=false;mem.clear();cache.clear();offset=0;focusId='';
+    draftReplay=!!record?.replay;draftSensitive=!!record?.sensitive;
     draftSources=record?.sources||(record?.target?[record.target]:[]);
     draft=record?.draft||'';mode=r.life&&record?.mode||'talk';target=r.life&&record?.target||'';
     answerText=lastPrompt=answerMode=answerTarget='';
@@ -123,17 +125,51 @@ function createCompanion(port){
     if(memoryId)mem.set(memoryId,value);
     return render();
   }
+  function jump(id){
+    idle();
+    const t=thread(),position=t?.ids.indexOf(id);
+    if(!t||position<0)return notify('原消息已移除。');
+    offset=Math.floor((t.ids.length-1-position)/pageSize)*pageSize;
+    focusId=id;return render();
+  }
+  const context=createThreadContext({current,thread,message,change,key,idle,jump});
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
-  function leaveTemp(){
-    idle();
-    const record=thread()?.draft?read(key(current())):null;
-    if(thread()?.draft&&!record)throw Error('无法读取原会话的草稿，请重试。');
-    temp=null;restore(record);return render();
+  function exitChat(){
+    stopWaiting();
+    conversationStyle.reset();
+    if(!temp){flush();return;}
+    temp.length=0;temp=null;
+    draft=answerText=target=lastPrompt=answerMode=answerTarget='';
+    draftReplay=draftSensitive=false;draftSources=[];mem.clear();cache.clear();
+    try{restore();}
+    catch{book=null;notify('临时聊天已清除，请重新打开原会话。');}
   }
-  function saveReply(question,reply,kind,parent,sources=[]){
-    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent,sources};
+  function leaveTemp(){exitChat();return render();}
+  function assertCurrent(){
+    const next=read('root');
+    if((next?.revision||0)!==book.revision||next&&next.active!==book.active)
+      throw Error('角色或会话已更新，请重新打开后核对内容。');
+  }
+  function output(action,item){
+    idle();const t=thread();
+    if(!t?.ids.length||temp||!port.chatText)return notify('当前会话没有可用的普通问答');
+    port.chatText(action,current().id,t.id,item?.id||'',String(book.revision));
+  }
+  function exportSheet(){
+    const p=dialog('导出当前会话');
+    sub(p,'只导出本次会话的普通问答。生活引用、工具操作、带隐私标记的问答、草稿和摘要会跳过。');
+    sub(p,'导出的是未加密的 TXT 文件。请先核对聊天内容，再选择本机保存位置。');
+    btn(p,'导出全部普通问答',()=>output('thread'),'primary');
+    btn(p,'仅导出收藏的普通问答',()=>output('stars'),'soft');
+    btn(p,'取消',hide);
+  }
+  function preferences(settings){
+    idle();change(r=>{r.settings=settings;});
+  }
+  function saveReply(question,reply,kind,parent,sources=[],meta={}){
+    const turn={id:uuid(),at:Date.now(),question,reply,kind,parent,sources,...meta};
     if(kind==='life'){
       Object.assign(turn,lifeAssistant.parse(reply));
       mode='talk';
@@ -145,7 +181,7 @@ function createCompanion(port){
       t.ids.push(turn.id);t.at=turn.at;t.draft=false;
       w[key(r,t.id,turn.id)]=turn;w[key(r)]=null;
     });
-    clearTimeout(timer);dirty=false;draftSources=[];draft=target='';mem.clear();offset=0;
+    clearTimeout(timer);dirty=false;draftSources=[];draftReplay=draftSensitive=false;draft=target='';mem.clear();offset=0;
   }
   function recent(sources=new Set()){
     if(mode!=='talk')return '';
@@ -153,7 +189,7 @@ function createCompanion(port){
     const ids=temp||t?.ids||[];
     for(let i=ids.length-1;i>=0 && lines.length<6;i--){
       const item=temp?ids[i]:message(t,ids[i]);
-      if(item.kind!=='talk')continue;
+      if(item.kind!=='talk'||item.privateContext)continue;
       const line='我：'+item.question+'\n'+current().name+'：'+item.reply;
       if(line.length>remaining)break;
       for(const id of item.sources||[])sources.add(id);
@@ -201,7 +237,10 @@ function createCompanion(port){
   function roles(){
     idle();
     const p=dialog('角色管理');
-    btn(p,'记忆库',()=>memories(false),'soft','memory');
+    const actions=div(p,'sheet-tools');
+    btn(actions,'回复与相处偏好',conversationStyle.preferences,'','settings');
+    btn(actions,'我的资料与授权',conversationStyle.profile,'','pen');
+    btn(actions,'记忆库',()=>memories(false),'','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');
     const archive=check(p,'只看已归档');
@@ -337,11 +376,24 @@ function createCompanion(port){
     const p=dialog('管理消息'),t=thread();
     const stamp=new Date(item.at);
     sub(p,dateLabel(item.at)+' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes())+' · '+item.question.slice(0,128));
-    if(item.kind==='talk')btn(p,'编辑后重发',()=>{
-      const edit=()=>{mem.clear();return setText(item.question,'talk','',item.sources);};
-      if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，修改后再预览发送。',edit,'替换');
-      return edit();
-    },'soft','pen');
+    if(item.kind==='talk'){
+      function replay(again){
+        const edit=async()=>{
+          mem.clear();await setText(item.question,'talk','',item.sources,true,!!item.privateContext);
+          if(again)return previewSend();
+        };
+        if(draft.trim())return confirmAction('替换当前草稿？','原问答会保留。旧问题将放入输入框，未发送的草稿会被替换。',edit,'替换');
+        return edit();
+      }
+      const actions=div(p,'sheet-tools');
+      btn(actions,'编辑后重发',()=>replay(false),'','pen');
+      btn(actions,'再答一次',()=>replay(true),'','ai');
+      if(port.chatText&&!item.privateContext&&!item.sources?.length){
+        btn(actions,'复制提问',()=>output('question',item),'','task');
+        btn(actions,'复制回复',()=>output('reply',item),'','task');
+        btn(actions,'导出这轮问答',()=>output('single',item),'','arrow');
+      }
+    }
     btn(p,item.star?'取消收藏':'收藏消息',()=>{
       change((r,w)=>w[key(r,t.id,item.id)]={...item,star:!item.star});
       focusId=item.id;return render();
@@ -350,17 +402,20 @@ function createCompanion(port){
       const text='> '+item.reply.replace(/\n/g,'\n> ')+'\n'+draft;
       if(text.length>16000)return notify('引用后超过 16000 字，请先缩短草稿。');
       draftSources=[...new Set([...draftSources,...(item.sources||[])])];
+      draftReplay=true;draftSensitive||=!!item.privateContext;
       draft=text;mode='talk';target='';schedule();return render();
     });
     if(current().life&&item.reply.length<=8192){
       const diary=item.kind==='review';
       btn(p,diary?'另存为日记':'另存为备忘',()=>write(diary?1:2,diary?current().name+'复盘':item.question.slice(0,65),item.reply,today(),item.sources||[]));
     }
+    if(item.kind==='talk')btn(p,'问答摘要与引用',()=>context.edit(item,()=>manage(message(thread(),item.id))),'soft','review');
     if(item.kind==='talk')btn(p,'从这里另开分支',()=>confirmAction('另开分支','复制截至这条消息的聊天问答和当前草稿，跳过生活助手操作。之后两边独立编辑。',()=>{
       // As in NextChat forkSession, allocate new message IDs for the independent copy.
       return activate((r,w)=>{
         const old=r.current;r.current=uuid();
         const branch=ensure(r);branch.title=t.title;branch.branch=true;
+        if(t.context)branch.context={...t.context};
         for(const id of t.ids){
           const turn=message(t,id);
           if(turn.kind==='talk'){
@@ -375,6 +430,7 @@ function createCompanion(port){
     btn(p,'删除本轮',()=>confirmAction('删除本轮','会移除这次提问和回复，保留草稿、独立分支与已保存的生活记录。',()=>{
       return activate((r,w)=>{
         const topic=thread(r),first=topic.ids[0]===item.id;
+        topic.context={...topic.context,version:uuid()};
         topic.ids=topic.ids.filter(id=>id!==item.id);w[key(r,topic.id,item.id)]=null;
         if(!topic.ids.length&&!topic.draft)r.sessions=r.sessions.filter(x=>x.id!==topic.id);
         else if(first&&!topic.renamed)topic.title=topic.ids.length?message(t,topic.ids[0]).question.slice(0,48):'新会话';
@@ -427,7 +483,7 @@ function createCompanion(port){
       question.dataset.turn=item.id;
       const result=div(root,'reply stack'),bar=div(result,'row');
       el('h2',bar,'',(item.star?'★ ':'')+(item.kind==='talk'?current().name:modes[item.kind][0]));
-      sub(bar,time);
+      sub(bar,(item.kind==='talk'&&item.caption?item.caption+'  ·  ':'')+time);
       if(item.kind==='talk'){
         result.classList.add('chat-reply');
         if(item.star)result.classList.add('starred');
@@ -477,6 +533,6 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,openFound,fromReview,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,fromReview,exitChat,preferences,context,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }

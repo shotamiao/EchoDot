@@ -27,13 +27,21 @@ function answer(raw){
 }
 const edge=window.chrome?.webview;
 if(edge)edge.addEventListener('message',e=>answer(e.data));
+function cancelChatRequest(){
+  for(const [id,job] of pending){
+    if(!['ask','askProfile'].includes(job.op))continue;
+    clearTimeout(job.timer);pending.delete(id);window.Journal?.cancelRequest?.(id);
+    // The caller checks its invalidated request token before reading the answer.
+    job.resolve([['']]);
+  }
+}
 function rpc(op,...args){
   return new Promise((resolve,reject)=>{
     if(args.some(s=>String(s).includes('\0')))return reject(Error('文本包含无效字符。'));
     const id=String(++serial),raw=[id,op,...args.map(s=>hex(String(s)))].join('|');
     if(raw.length>500000)return reject(Error('选中的文字太长，请减少内容。'));
-    const timer=setTimeout(()=>{pending.delete(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:op==='unlock'?120000:16000);
-    pending.set(id,{resolve,reject,timer});
+    const timer=setTimeout(()=>{pending.delete(id);window.Journal?.cancelRequest?.(id);reject(Error('等待超时，请检查连接。'));},['ask','askProfile','stream','probe','discover'].includes(op)?95000:op==='unlock'?120000:16000);
+    pending.set(id,{op,resolve,reject,timer});
     if(edge)edge.postMessage(raw);else window.Journal.post(raw);
   });
 }

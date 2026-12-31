@@ -71,6 +71,16 @@
 .pocket .sheet-tools button:nth-child(4) svg{background:#067766}
 .pocket .sheet-action svg{background:#c23e65}
 .pocket #panel .sheet-action{background:var(--paper);border-radius:16px}
+.pocket .talk-inset{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;border-top:1px solid var(--line);padding-inline:6px}
+.pocket .talk-inset button{min-height:48px;background:transparent;color:var(--accent);padding:8px;font-size:15px}
+.pocket .quiet-clock{font-size:15px;font-variant-numeric:tabular-nums;line-height:1.5;color:var(--ink)}
+.pocket .preference-rows{display:grid;border-radius:16px;background:var(--paper);overflow:hidden}
+.pocket #panel .talk-option,.pocket #panel .talk-choice{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:6px 12px;min-height:54px;padding:8px 15px;font-size:16px;font-weight:400;color:var(--ink);background:var(--paper);min-width:0}
+.pocket #panel .talk-option select{width:auto;max-width:100%;min-width:0;margin:0;min-height:44px;border:none;color:var(--accent);text-align:end;background:var(--paper)}
+.pocket #panel .talk-choice{flex-direction:row-reverse;justify-content:space-between;border-radius:0;text-align:start}
+.pocket #panel .talk-choice[aria-pressed=true]{color:var(--accent);font-weight:600}
+.pocket #panel .talk-choice[aria-pressed=false]{flex-direction:row}
+.pocket #panel .preference-rows>*+*{border-top:1px solid var(--line)}
 .pocket .thread-list .thread-open{padding-top:8px}
 .pocket .thread-list h3{font-weight:500;color:var(--muted);font-size:14px}
 .pocket .thread-snippet{line-height:1.55}
