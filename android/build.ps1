@@ -51,7 +51,14 @@ Invoke-AndroidTool javac -encoding UTF-8 -source 8 -target 8 '-Xlint:-options' -
 Invoke-AndroidTool jar cf "$out\app.jar" -C $classes .
 [IO.File]::WriteAllText("$out\classpath.txt", $classes)
 Invoke-AndroidTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --release --min-api 26 --lib $api --output "$out\dex" "$out\app.jar"
-Invoke-AndroidTool jar uf "$out\base.apk" -C "$out\dex" classes.dex
+# Retain attribution with the APK as well as in source distributions.
+$notices = "$out\notices-$([Guid]::NewGuid().ToString('N'))"
+New-Item -ItemType Directory -Path "$notices\assets\licenses" -Force | Out-Null
+Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY.md' -Destination "$notices\assets"
+foreach ($notice in @('Mindwtr','super-productivity','TimetableView','whph','kizitonwose-calendar','react-activity-calendar','escape-string-regexp','pixy','Kelivo')) {
+    Copy-Item -LiteralPath "licenses\$notice.txt" -Destination "$notices\assets\licenses"
+}
+Invoke-AndroidTool jar uf "$out\base.apk" -C "$out\dex" classes.dex -C $notices assets
 Invoke-AndroidTool "$tools\zipalign.exe" -f 4 "$out\base.apk" "$out\aligned.apk"
 $keystore = "$private\android.p12"
 $pwFile = "$private\android-password.txt"

@@ -32,6 +32,13 @@ public final class LifeReminder extends BroadcastReceiver {
         boolean quiet=start.isBefore(end)?!t.isBefore(start)&&t.isBefore(end):!t.isBefore(start)||t.isBefore(end);
         return quiet?now.toLocalDate().plusDays(t.isBefore(end)?0:1).atTime(end):null;
     }
+    static boolean notificationsEnabled(Context c){
+        if(!prefs(c).getBoolean("push",true))return false;
+        NotificationManager nm=c.getSystemService(NotificationManager.class);
+        if(nm==null||!nm.areNotificationsEnabled())return false;
+        NotificationChannel channel=nm.getNotificationChannel(CHANNEL);
+        return channel==null||channel.getImportance()!=NotificationManager.IMPORTANCE_NONE;
+    }
     static void schedule(Context c){
         if(!LifeStore.file(c).exists())return;
         try(LifeStore store=new LifeStore(c)){schedule(c,store);}catch(RuntimeException ignored){}

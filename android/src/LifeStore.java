@@ -112,6 +112,7 @@ final class LifeStore implements AutoCloseable {
             execute("mobileMoodRestore",a[0],"bin:"+ticket);
             execute("mobileReviewRestore",a[0],"bin:"+ticket);
             execute("mobileMemoryRestore",a[0],"bin:"+ticket);
+            execute("mobileClassRestore",a[0],"bin:"+ticket);
             execute("mobileHabitRuleRestore",a[0],"bin:"+ticket);
             execute("mobileHabitSkipRestore",a[0],"bin:"+ticket);
             execute("mobileGoalRestore",a[0],"bin:"+ticket);
@@ -261,7 +262,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
             db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");
             // Keep local-only task details with their original record if an ED1 restore changes the owner.
-            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series UNION SELECT owner FROM mobile_tags UNION "+sql.get("mobileReviewVersion")+" UNION "+sql.get("mobileHabitVersion")+")");
+            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series UNION SELECT owner FROM mobile_tags UNION "+sql.get("mobileReviewVersion")+" UNION "+sql.get("mobileHabitVersion")+" UNION "+sql.get("mobileClassVersion")+")");
             // Preserve excluded rows in memory and check their parent links against the new hierarchy.
             db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
             db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");

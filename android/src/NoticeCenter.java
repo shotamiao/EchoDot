@@ -56,6 +56,7 @@ final class NoticeCenter extends Dialog {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=g.dp(10);
         list.addView(b,p);return b;
     }
+    void showSettings(){tab=2;offset=0;render();}
     void render(){
         if(!host.accessible())return;
         root.removeAllViews();

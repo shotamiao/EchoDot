@@ -33,6 +33,7 @@ final class ReviewHub {
         a.page("回顾",a::finish);a.mainAction("重新读取",true,this::reload);
         String page=a.getIntent().getStringExtra("page");
         if("goals".equals(page))goals(0,a::finish);
+        else if("courses".equals(page))new CoursePlanner(this).open();
         else if("habits".equals(page))new HabitTracker(this,a::finish).open(a.getIntent().getStringExtra("habit"));
         else reload();
     }

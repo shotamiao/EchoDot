@@ -489,6 +489,7 @@ public class LifeActivity extends PrivateActivity {
         LinearLayout main=menuGroup(content);
         menuItem(main,menu,"book","手帐与复盘",()->journal(false));
         menuItem(main,menu,"done","习惯打卡",()->reviewPage("habits"));
+        menuItem(main,menu,"clock","课程表",()->reviewPage("courses"));
         menuItem(main,menu,"bell","通知中心与免打扰",this::notices);
         menuItem(main,menu,"screen","应用用量与预算",()->startActivity(new Intent(this,UsageActivity.class)));
         LinearLayout settings=menuGroup(content);
@@ -1477,6 +1478,9 @@ public class LifeActivity extends PrivateActivity {
         if(req==80||req==81){
             if(req==81&&code==RESULT_OK)refresh();
             if(code==RESULT_OK&&data!=null){
+                if(req==81&&data.getBooleanExtra("noticeSettings",false)){
+                    notices();if(center!=null)center.showSettings();return;
+                }
                 String review=data.getStringExtra("reviewTarget");
                 if(req==81&&JournalActivity.reviewMask(review)!=0){
                     launchModule(CHAT|JournalActivity.reviewMask(review),()->startActivityForResult(

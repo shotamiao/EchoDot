@@ -89,6 +89,10 @@
 
 导出使用已有 ChatVault、系统文件选择器和 RecordFiles 的空文件检查。沿用下文 Kelivo、Jetchat 和 NextChat 的交互参考，无新增第三方运行依赖。
 
+## Android 课程表
+
+从 [TimetableView · ScheduleSupport.splitSubjectWithDay](https://github.com/zfman/TimetableView/blob/dfaf1acd5c2fded7de1319bca45428c14964288c/AndroidTimetableView/TimetableView/src/com/zhuangfei/timetable/model/ScheduleSupport.java#L207-L219) 移植一周七天的课次分组，版权归壮飞，见 [MIT 许可](licenses/TimetableView.txt)。[CourseStore.split](android/src/CourseStore.java) 按本机日历实际日期和所选周过滤，使用类型安全列表，时间顺序由 SQL 保证。[学期与调课](android/src/CoursePlanner.java) 复用 EchoDot 现有日历、回收站和提醒。后续在手机核对周一跨年、双周末课、调课与撤销重复排课。
+
 ## Android 习惯与目标
 
 2026-12-31 更新。[HabitSchedule.weeks](android/src/HabitSchedule.java) 从 React Activity Calendar [calendar.ts](https://github.com/grubersjoe/react-activity-calendar/blob/21a493f4a002ece18d5298ad0bfdb133abdc798e/src/lib/calendar.ts) 的 `fillHoles` 与 `groupByWeeks` 移植补齐日期、周首留空和按七天切分的逻辑。改用 Java LocalDate，周一为第一天，保留月末空位，按 EchoDot 当天规则查询状态。保留 [MIT 许可](licenses/react-activity-calendar.txt)，Copyright (c) 2021 Jonathan Gruber。

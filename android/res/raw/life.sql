@@ -430,3 +430,26 @@
 /*mobileModelSplit*/SELECT model,sum(attempts),sum(input),sum(output),sum(reported),sum(priced),sum(micros) FROM mobile_model_meter WHERE role=? AND day>=? AND day<=? GROUP BY model ORDER BY sum(attempts) DESC,model
 /*mobileModelWipe*/DELETE FROM mobile_model_meter WHERE role=?
 /*mobileModelPrune*/DELETE FROM mobile_model_meter WHERE day<?
+/*mobileInitStudyTerms*/CREATE TABLE IF NOT EXISTS mobile_terms(id TEXT PRIMARY KEY,name TEXT NOT NULL,monday TEXT NOT NULL,weeks INTEGER NOT NULL CHECK(weeks BETWEEN 1 AND 52),archived INTEGER NOT NULL DEFAULT 0)
+/*mobileInitStudyCourses*/CREATE TABLE IF NOT EXISTS mobile_courses(id TEXT PRIMARY KEY,term TEXT NOT NULL,name TEXT NOT NULL,room TEXT NOT NULL,teacher TEXT NOT NULL)
+/*mobileInitStudyLinks*/CREATE TABLE IF NOT EXISTS mobile_classes(entry TEXT PRIMARY KEY,course TEXT NOT NULL,style INTEGER NOT NULL,week INTEGER NOT NULL,original TEXT NOT NULL,since TEXT NOT NULL,until TEXT NOT NULL)
+/*mobileInitStudyByCourse*/CREATE INDEX IF NOT EXISTS class_index ON mobile_classes(course,style,week)
+/*mobileInitStudyBin*/CREATE TRIGGER IF NOT EXISTS store_class_link AFTER INSERT ON recycle WHEN new.kind IN (3,6) AND new.reason IN ('deleted','conflict','task-details') BEGIN UPDATE mobile_classes SET entry='bin:'||new.ticket WHERE entry=new.id; END
+/*mobileInitStudyPurge*/CREATE TRIGGER IF NOT EXISTS purge_class_link AFTER DELETE ON recycle WHEN old.kind IN (3,6) BEGIN DELETE FROM mobile_classes WHERE entry='bin:'||old.ticket; END
+/*mobileClassRestore*/UPDATE mobile_classes SET entry=? WHERE entry=?
+/*mobileClassVersion*/SELECT entry FROM mobile_classes WHERE entry NOT LIKE 'bin:%'
+/*mobileStudyTerms*/SELECT id,name,monday,weeks,archived FROM mobile_terms ORDER BY archived,monday DESC,rowid DESC
+/*mobileStudyTerm*/SELECT id,name,monday,weeks,archived FROM mobile_terms WHERE id=?
+/*mobileStudyNewTerm*/INSERT INTO mobile_terms(id,name,monday,weeks) VALUES(?,?,?,?)
+/*mobileStudyArchive*/UPDATE mobile_terms SET archived=? WHERE id=?
+/*mobileStudyCourses*/SELECT id,term,name,room,teacher FROM mobile_courses WHERE term=? ORDER BY name,id
+/*mobileStudyCourse*/SELECT id,term,name,room,teacher FROM mobile_courses WHERE id=?
+/*mobileStudyNewCourse*/INSERT INTO mobile_courses VALUES(?,?,?,?,?)
+/*mobileStudyLink*/INSERT INTO mobile_classes VALUES(?,?,?,?,?,?,?)
+/*mobileStudySlot*/SELECT course,style,week,original,since,until FROM mobile_classes WHERE entry=?
+/*mobileStudyItems*/SELECT e.*,l.course,l.style,l.week,l.original,l.since,l.until FROM mobile_classes l JOIN mobile_courses c ON c.id=l.course JOIN entries e ON e.id=l.entry WHERE c.term=? AND ((l.style IN (0,2) AND e.kind=6) OR (l.style=1 AND e.kind=3)) ORDER BY e.day,e.start,e.end,e.title,e.id
+/*mobileStudySame*/SELECT e.id FROM mobile_classes l JOIN entries e ON e.id=l.entry WHERE l.course=?1 AND l.style=0 AND e.id<>?2 AND ((e.day=?3 AND e.start=?4 AND e.end=?5) OR (l.original=?3 AND l.since=?4 AND l.until=?5)) LIMIT 1
+/*mobileStudyLinked*/SELECT 1 FROM mobile_classes l JOIN mobile_courses c ON c.id=l.course WHERE c.term=? LIMIT 1
+/*mobileStudyRemoveCourses*/DELETE FROM mobile_courses WHERE term=?
+/*mobileStudyRemoveTerm*/DELETE FROM mobile_terms WHERE id=?
+/*mobileStudyMatch*/SELECT id FROM mobile_courses WHERE term=? AND name=? AND room=? AND teacher=? LIMIT 1

@@ -1,4 +1,4 @@
-# 在 Windows 上构建 EchoDot v0.12
+# 在 Windows 上构建 EchoDot v0.13
 
 项目源码使用 `VERSION` 的两段式版本号。Android 构建号见 `android/AndroidManifest.xml`。Windows 资源补两位零，Node.js 包补一位零。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
 
