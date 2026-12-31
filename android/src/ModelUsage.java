@@ -92,13 +92,21 @@ final class ModelUsage {
         if(a[3].isEmpty()&&a[4].isEmpty())db.execute("mobileModelRemovePrice",a[0],a[2]);
         else db.execute("mobileModelUpdatePrice",a[0],a[2],number(a[3],6),number(a[4],6),RecordFiles.uid());
     }
+    private void star(String[] a){
+        check(a.length==4&&a[3].matches("[01]"));
+        String[] cfg=profile(a[0],a[1]);
+        ProfileRoutes.endpoint(new String[]{cfg[0],cfg[1],a[2]});
+        db.execute("1".equals(a[3])?"mobileModelStar":"mobileModelUnstar",a[0],a[2]);
+    }
     static void forgetProfile(LifeStore db,String id){
-        db.execute("mobileModelClearPrice",id);
+        db.execute("mobileModelClearStars",id);db.execute("mobileModelClearPrice",id);
     }
     void dispatch(String op,String[] a,StringBuilder out){
         db.atomic(()->{
             check(host.allowed(CHAT));
             switch(op){
+                case "modelStars":JournalActivity.rows(db,"mobileModelStars",new String[0],out);break;
+                case "modelStar":star(a);break;
                 case "modelStats":describe(a,out);break;
                 case "modelLimit":limit(a);break;
                 case "modelPrice":setPrice(a);break;

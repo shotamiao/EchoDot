@@ -255,7 +255,7 @@ public final class JournalActivity extends PrivateActivity {
                 new CareRequests(this,db,chats).dispatch(op,a,result);
             }else if(op.matches("lifeStates|lifeAdd|lifeUndo")){
                 LifeAssistant.dispatch(db,chats,op,a,result,getSharedPreferences("life_focus",0).getString("task",""));
-            }else if(op.matches("modelStats|modelLimit|modelPrice|modelWipe")){
+            }else if(op.matches("modelStars|modelStar|modelStats|modelLimit|modelPrice|modelWipe")){
                 new ModelUsage(db,this).dispatch(op,a,result);
             }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);

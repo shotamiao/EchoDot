@@ -1,4 +1,4 @@
-# EchoDot v0.11 多设备使用指南
+# EchoDot v0.12 多设备使用指南
 
 建议先打开 **EchoDot.html**，展开设备卡片中的“设备详情”，再到时间轴下点“在线统计”。这里全是模拟数据，无需密钥，也不会连接真实服务。
 
@@ -34,7 +34,7 @@
 | [EchoDot.html](preview/index.html#fleet) | 四台虚构设备，右上角可以切换场景。按手机、电脑或在线筛选，点按时间轴比较同一时刻。 |
 | [DeviceList.html](preview/device-list.html) | 本地编排真实设备，导出不含密钥的清单。 |
 | EchoDot.exe | Windows 10 / 11 x64 托盘程序。可以直接运行，关闭窗口会收起到托盘。 |
-| EchoDot.apk | Android 8 及以上，独立包名 `me.echodot.presence.preview`，安装后显示“EchoDot v0.11”。 |
+| EchoDot.apk | Android 8 及以上，独立包名 `me.echodot.presence.preview`，安装后显示“EchoDot v0.12”。 |
 | [server](server/) | 可独立部署的 Vercel 服务。首页支持管理员密码和访客主题。 |
 
 从源码构建时，用 [构建说明](BUILD.md) 的独立构建命令生成这些文件。源码目录里的离线页面对应 [状态页](preview/index.html#fleet) 和 [设备清单](preview/device-list.html)。两份本地页面不会上传设置。真实页面从同一站点的 `/v1/devices` 读取数据，公开内容取决于设备清单和客户端上报。

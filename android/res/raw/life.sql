@@ -408,9 +408,14 @@
 /*mobileMemoryList*/SELECT e.id,substr(e.body,14),coalesce(m.meta,'{}') FROM readable_entries e LEFT JOIN mobile_memory_detail m ON m.id=e.id WHERE e.kind=2 AND substr(e.body,1,13)='#ED10:memory'||char(10) ORDER BY e.rowid DESC
 /*mobileMemorySet*/INSERT OR REPLACE INTO mobile_memory_detail(id,meta) VALUES(?,?)
 /*mobileMemoryForgetMeta*/DELETE FROM mobile_memory_detail WHERE id=?
+/*mobileInitModelStars*/CREATE TABLE IF NOT EXISTS mobile_model_stars(profile TEXT NOT NULL,model TEXT NOT NULL,PRIMARY KEY(profile,model))
 /*mobileInitModelPrice*/CREATE TABLE IF NOT EXISTS mobile_model_price(profile TEXT NOT NULL,model TEXT NOT NULL,inRate TEXT NOT NULL,outRate TEXT NOT NULL,version TEXT NOT NULL,PRIMARY KEY(profile,model))
 /*mobileInitModelLimit*/CREATE TABLE IF NOT EXISTS mobile_model_limit(role TEXT PRIMARY KEY,dayCalls INTEGER NOT NULL,monthCalls INTEGER NOT NULL,dayMoney INTEGER NOT NULL,monthMoney INTEGER NOT NULL,version TEXT NOT NULL)
 /*mobileInitModelMeter*/CREATE TABLE IF NOT EXISTS mobile_model_meter(role TEXT NOT NULL,day TEXT NOT NULL,profile TEXT NOT NULL,model TEXT NOT NULL,marker TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,input INTEGER NOT NULL DEFAULT 0,output INTEGER NOT NULL DEFAULT 0,reported INTEGER NOT NULL DEFAULT 0,priced INTEGER NOT NULL DEFAULT 0,micros INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(role,day,profile,model))
+/*mobileModelStars*/SELECT profile,model FROM mobile_model_stars ORDER BY rowid DESC
+/*mobileModelStar*/INSERT OR IGNORE INTO mobile_model_stars VALUES(?,?)
+/*mobileModelUnstar*/DELETE FROM mobile_model_stars WHERE profile=? AND model=?
+/*mobileModelClearStars*/DELETE FROM mobile_model_stars WHERE profile=?
 /*mobileModelPrice*/SELECT inRate,outRate,version FROM mobile_model_price WHERE profile=? AND model=?
 /*mobileModelUpdatePrice*/INSERT OR REPLACE INTO mobile_model_price VALUES(?,?,?,?,?)
 /*mobileModelRemovePrice*/DELETE FROM mobile_model_price WHERE profile=? AND model=?

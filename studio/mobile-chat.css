@@ -148,5 +148,8 @@
 .pocket .meter-warning{color:var(--accent);font-size:15px}
 .pocket #panel .profile-editor{gap:14px}
 .pocket #panel .profile-bar button,.pocket #panel .profile-bar select{min-height:48px;border-radius:13px}
+.pocket #panel .favorite-models{align-items:center;justify-content:flex-end}
+.pocket #panel .favorite-models select{min-width:min(165px,100%);margin:0}
+.pocket #panel .model-verified{color:var(--accent);overflow-wrap:anywhere}
 .pocket #panel .profile-editor .profile-actions{gap:8px}
 .pocket #panel .profile-editor .profile-actions button{flex:1 0 auto}

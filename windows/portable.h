@@ -40,7 +40,7 @@ static int batteryEvent(int *state,int level,int charge){
     return previous==*state?0:*state;
 }
 static BOOL newer(const char *tag){
-    const int versionMajor=0,versionMinor=11;
+    const int versionMajor=0,versionMinor=12;
     if(*tag++!='v')return FALSE;
     int part[2]={0};
     for(int i=0;i<2;i++){

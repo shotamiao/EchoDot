@@ -18,6 +18,21 @@ const modelProfiles=(()=>{
  }
  async function editor({journal=false,stream=true,mobile=false,done,cancel}){
   const rows=await rpc('profiles'),active=current(rows);
+  const favoriteSupport=mobile&&window.Journal?.supportsModelTools?.()===true;
+  const favorites=new Map();
+  let favoriteState='loading',showFavorites=()=>{};
+  async function loadFavorites(){
+    favoriteState='loading';showFavorites();
+    try{
+      for(const [profile,id] of await rpc('modelStars')){
+        if(!favorites.has(profile))favorites.set(profile,new Set());
+        favorites.get(profile).add(id);
+      }
+      favoriteState='ready';
+    }catch{favoriteState='error';}
+    showFavorites();
+  }
+  if(favoriteSupport)loadFavorites();
   const visible=rows.filter(r=>journal||r[2]==='chat');
   function make(tag,text='',cls=''){
    const node=document.createElement(tag);node.className=cls;node.textContent=text;return node;
@@ -67,10 +82,58 @@ const modelProfiles=(()=>{
      await rpc('profileUse',row[0],...(mobile?[row[7]]:[]));await finish((mobile?'全局':'')+'已切换到 '+row[1]);
     },'profile-accent'));
    }
+   const favoriteBar=make('div','','profile-bar favorite-models');
+   const saved=select('favoriteModels','当前连接收藏的模型');
+   const verified=make('small','','model-verified');verified.hidden=true;
+   const starSet=favorites.get(row?.[0])||new Set();
+   if(row)favorites.set(row[0],starSet);
+   let tested='';
+   const star=button('收藏模型',async()=>{
+    const [protocol,address,id]=form.read();
+    if(!row||row[2]!==protocol||row[3]!==address)throw Error('请先保存这套连接。');
+    endpoint(protocol,address,id);
+    const adding=!starSet.has(id);
+    await rpc('modelStar',row[0],row[7],id,adding?'1':'0');
+    if(adding)starSet.add(id);else starSet.delete(id);
+    updateFavorites();
+    if(search.oninput){search.oninput();list.value=id;}
+    report(adding?'已加入本连接的收藏。':'已取消收藏。');
+   },'profile-accent');
+   function updateFavorites(){
+    if(!favoriteSupport)return;
+    const id=form.model.value.trim();
+    let same=false;
+    try{
+      const [k,url]=form.read(true);same=!!row&&k===row[2]&&url===row[3];
+    }catch{}
+    verified.hidden=!tested||tested!==id;
+    favoriteBar.hidden=!same;
+    if(!same)return;
+    if(favoriteState==='error'){
+      favoriteBar.replaceChildren(make('small','收藏暂时无法读取，仍可编辑连接。'),button('重试收藏',loadFavorites));return;
+    }
+    if(favoriteState==='loading'){favoriteBar.replaceChildren(make('small','正在读取收藏…'));return;}
+    if(!favoriteBar.contains(saved))favoriteBar.replaceChildren(saved,star);
+    saved.replaceChildren(new Option('已收藏 · '+starSet.size+' 个',''));
+    for(const value of starSet)saved.add(new Option(value,value));
+    saved.value=starSet.has(id)?id:'';saved.hidden=!starSet.size;
+    star.textContent=starSet.has(id)?'取消收藏':'收藏模型';
+    star.disabled=!id;
+    star.setAttribute('aria-pressed',String(starSet.has(id)));
+   }
+   saved.onchange=()=>{
+    if(!saved.value)return;
+    form.model.value=saved.value;form.model.dispatchEvent(new Event('input',{bubbles:true}));
+    report('已填入模型，保存后生效。');
+   };
+   if(favoriteSupport){
+    showFavorites=updateFavorites;updateFavorites();
+   }
    const clearList=()=>{list.hidden=search.hidden=true;search.value='';search.oninput=null;list.replaceChildren();report('')};
    for(const f of form.root.querySelectorAll('input,select')){
     f.addEventListener(f.tagName==='SELECT'?'change':'input',()=>{
-     if(f===form.model){list.value=f.value;report('')}else clearList();
+     if(f===form.model){list.value=f.value;report('')}else{tested='';clearList();}
+     updateFavorites();
     });
    }
    list.onchange=()=>{
@@ -88,9 +151,11 @@ const modelProfiles=(()=>{
     clearList();
     let prefix='';
     if(test){
+     tested='';updateFavorites();
      report('正在测试连接…');const start=performance.now();
      if(!validReply(await fetchData('probe')))throw Error('未收到有效的模型回复，请检查模型 ID 和接口。');
      if(!live())return;
+     tested=fields[2];verified.textContent='本次已测试通过 · '+tested;updateFavorites();
      prefix='连接成功 · '+(mobile?fields[2]+' · ':'')+((performance.now()-start)/1000).toFixed(2)+' 秒。';
     }
     report(prefix+'正在获取模型…');
@@ -100,7 +165,7 @@ const modelProfiles=(()=>{
      search.oninput=()=>{
       const q=search.value.trim().toLowerCase(),matches=models.filter(id=>id.toLowerCase().includes(q));
       list.replaceChildren(new Option(matches.length?'选择模型 · 共 '+matches.length+' 个':'没有匹配的模型',''));
-      for(const id of matches)list.add(new Option(id,id));
+      for(const id of matches)list.add(new Option((favoriteSupport&&starSet.has(id)?'★ ':'')+id,id));
      };
      search.oninput();search.hidden=!mobile;
      list.hidden=false;
@@ -133,9 +198,10 @@ const modelProfiles=(()=>{
    const pair=make('div','','profile-pair');
    pair.append(label,form.service.parentNode);form.root.prepend(pair);
    const note=make('small',(!journal&&active&&active[2]!=='chat'?'当前连接仅供手帐使用。':'')+
-    (mobile?'在「编辑角色」里指定连接。修改配置会影响使用它的角色。':'陪伴与手帐共用配置，')+
+    (mobile?'在「编辑角色」里指定连接。修改配置会影响使用它的角色。'+
+      (favoriteSupport?(row?'切换服务地址或协议并保存会清除此连接的收藏和单价。':'保存后可收藏模型。'):''):'陪伴与手帐共用配置，')+
     '密钥在本机加密。测试仅发送「Reply OK」，可能计费，成功后自动获取模型。');
-   root.replaceChildren(toolbar,form.root,note,checks,search,list,status,actions);
+   root.replaceChildren(toolbar,form.root,...(favoriteSupport?[favoriteBar,verified]:[]),note,checks,search,list,status,actions);
   }
   render(visible.includes(active)?active:undefined);
   return root;

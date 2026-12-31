@@ -93,7 +93,7 @@ static void stFree(StRequest *job){
 static DWORD WINAPI stHttp(void *ptr){
     StRequest *j=ptr;
     DWORD redirect=WINHTTP_OPTION_REDIRECT_POLICY_NEVER,flags=WINHTTP_DISABLE_COOKIES|WINHTTP_DISABLE_AUTHENTICATION;
-    HINTERNET s=WinHttpOpen(L"EchoDot/0.11",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
+    HINTERNET s=WinHttpOpen(L"EchoDot/0.12",WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,NULL,NULL,0),conn=NULL,req=NULL;
     DWORD bytes=0,size=0,status=0,len=sizeof status;
     char *buf=NULL;
     if(!s||!WinHttpSetTimeouts(s,7000,10000,12000,65000))goto done;
