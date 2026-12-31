@@ -401,3 +401,10 @@
 /*mobileCareVisible*/SELECT id,session,turn,event,due FROM mobile_follow WHERE shown=1 AND role=?1 AND (session=?2 OR session='') ORDER BY (id=?3) DESC,due DESC LIMIT 1
 /*mobileCareClearNotices*/DELETE FROM mobile_notices WHERE id LIKE 'checkin:%' AND id NOT IN (SELECT id FROM mobile_follow WHERE shown=1)
 /*mobileCareSource*/SELECT e.title,e.day,e.start,e.end,e.body FROM mobile_follow f JOIN readable_entries e ON e.id=f.event AND e.kind=6 WHERE f.id=?1 AND f.role=?2 AND e.id=?3
+/*mobileInitMemoryDetails*/CREATE TABLE IF NOT EXISTS mobile_memory_detail(id TEXT PRIMARY KEY,meta TEXT NOT NULL)
+/*mobileInitMemoryReplaced*/CREATE TRIGGER IF NOT EXISTS replace_memory_detail BEFORE INSERT ON entries WHEN EXISTS(SELECT 1 FROM mobile_memory_detail WHERE id=new.id) AND NOT EXISTS(SELECT 1 FROM entries WHERE id=new.id AND kind=new.kind AND body=new.body) BEGIN DELETE FROM mobile_memory_detail WHERE id=new.id; END
+/*mobileInitMemoryRemoved*/CREATE TRIGGER IF NOT EXISTS remove_memory_detail AFTER DELETE ON entries WHEN old.kind=2 BEGIN DELETE FROM mobile_memory_detail WHERE id=old.id; END
+/*mobileInitMemoryHide*/CREATE TRIGGER IF NOT EXISTS hide_memory_detail AFTER INSERT ON entry_privacy BEGIN DELETE FROM mobile_memory_detail WHERE id=new.id; END
+/*mobileMemoryList*/SELECT e.id,substr(e.body,14),coalesce(m.meta,'{}') FROM readable_entries e LEFT JOIN mobile_memory_detail m ON m.id=e.id WHERE e.kind=2 AND substr(e.body,1,13)='#ED10:memory'||char(10) ORDER BY e.rowid DESC
+/*mobileMemorySet*/INSERT OR REPLACE INTO mobile_memory_detail(id,meta) VALUES(?,?)
+/*mobileMemoryForgetMeta*/DELETE FROM mobile_memory_detail WHERE id=?

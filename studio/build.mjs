@@ -20,6 +20,9 @@ ${get('escape-string-regexp.js')}
 ${get('conversation-style.js')}
 ${get('thread-context.js')}
 ${get('care.js')}
+${get('memory-rules.js')}
+${get('memory-exchange.js')}
+${get('memory-center.js')}
 ${get('companion.js')}
 ${get('life-assistant.js')}
 ${get('mobile-chat.js')}

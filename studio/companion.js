@@ -135,6 +135,15 @@ function createCompanion(port){
   }
   const context=createThreadContext({current,thread,message,change,key,idle,jump});
   const care=createCheckIns({port,current,thread,message,idle,activate,jump,isTemp:()=>!!temp});
+  function reloadMemory(expected,next){
+    if(expected===next)return;
+    if(!book||temp||book.revision!==expected)throw Error('会话已更新，请重新打开陪伴。');
+    const latest=read('root');
+    if(!latest||latest.revision!==next||latest.active!==book.active)throw Error('记忆已更改，请重新打开陪伴核对。');
+    book=latest;cache.clear();
+  }
+  const center=createMemoryCenter({port,current,revision:()=>book.revision,reload:reloadMemory,
+    thread,idle,activate,isTemp:()=>!!temp,assertCurrent});
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
@@ -201,6 +210,10 @@ function createCompanion(port){
   }
   async function memory(op,...args){
     if(temp)throw Error('临时聊天不使用记忆。');
+    if(center){
+      if(op==='memory')return center.rows();
+      throw Error('请从记忆中心操作。');
+    }
     const owner=current().id;
     await unlockModule('memory');
     if(temp||current().id!==owner)throw Error('角色已切换，请重新打开记忆库。');
@@ -243,7 +256,7 @@ function createCompanion(port){
     btn(actions,'回复与相处偏好',conversationStyle.preferences,'','settings');
     btn(actions,'我的资料与授权',conversationStyle.profile,'','pen');
     if(care)btn(actions,'主动关心',care.settings,'','history');
-    btn(actions,'记忆库',()=>memories(false),'','memory');
+    btn(actions,center?'记忆中心':'记忆库',()=>memories(false),'','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');
     const archive=check(p,'只看已归档');
@@ -359,14 +372,16 @@ function createCompanion(port){
             return history();
           },'primary');
         },'chip');
-        btn(actions,'删除',()=>confirmAction('删除会话','会同时删除这段聊天和草稿。独立分支、记忆与已保存的生活记录会保留。',async()=>{
+        const erase=async()=>{
           await activate((r,w)=>{
             for(const id of t.ids)w[key(r,t.id,id)]=null;
             w[key(r,t.id)]=null;r.sessions=r.sessions.filter(x=>x.id!==t.id);
             if(r.current===t.id)r.current=r.sessions.slice().sort((a,b)=>b.at-a.at)[0]?.id||uuid();
           });
-          history();
-        },'确认删除'),'chip danger');
+          return history();
+        };
+        btn(actions,'删除',()=>center?center.remove(t,null,erase,history):
+          confirmAction('删除会话','会同时删除这段聊天和草稿。独立分支、记忆与已保存的生活记录会保留。',erase,'确认删除'),'chip danger');
         count++;
       }
       if(!count)sub(list,word||fav.checked?'没有匹配的会话':'还没有会话，发消息或写下草稿后会保存在这里。');
@@ -376,7 +391,10 @@ function createCompanion(port){
   }
   function manage(item){
     idle();
-    const p=dialog('管理消息'),t=thread();
+    const t=thread();
+    if(!t?.ids.includes(item.id))return notify('原消息已移除');
+    item=message(t,item.id);
+    const p=dialog('管理消息');
     const stamp=new Date(item.at);
     sub(p,dateLabel(item.at)+' '+pad(stamp.getHours())+':'+pad(stamp.getMinutes())+' · '+item.question.slice(0,128));
     if(item.kind==='talk'){
@@ -392,14 +410,18 @@ function createCompanion(port){
       btn(actions,'编辑后重发',()=>replay(false),'','pen');
       btn(actions,'再答一次',()=>replay(true),'','ai');
       if(care)btn(actions,'稍后关心我',()=>care.schedule(item),'','history');
+      if(center&&!item.privateContext&&!item.sources?.length)
+        btn(actions,'记住这段',()=>center.remember(item,()=>manage(item)),'','memory');
       if(port.chatText&&!item.privateContext&&!item.sources?.length){
         btn(actions,'复制提问',()=>output('question',item),'','task');
         btn(actions,'复制回复',()=>output('reply',item),'','task');
         btn(actions,'导出这轮问答',()=>output('single',item),'','arrow');
       }
     }
+    if(center&&item.memoryRefs?.length)btn(p,'这次用了哪些记忆',()=>center.usage(item,()=>manage(item)),'soft','memory');
     btn(p,item.star?'取消收藏':'收藏消息',()=>{
-      change((r,w)=>w[key(r,t.id,item.id)]={...item,star:!item.star});
+      const latest=message(thread(),item.id);
+      change((r,w)=>w[key(r,t.id,item.id)]={...latest,star:!latest.star});
       focusId=item.id;return render();
     },'soft');
     btn(p,'引用回复',()=>{
@@ -431,15 +453,15 @@ function createCompanion(port){
         if(t.draft){branch.draft=true;w[key(r)]=read(key(r,old));}
       });
     },'创建分支'),'soft');
-    btn(p,'删除本轮',()=>confirmAction('删除本轮','会移除这次提问和回复，保留草稿、独立分支与已保存的生活记录。',()=>{
-      return activate((r,w)=>{
+    const erase=()=>activate((r,w)=>{
         const topic=thread(r),first=topic.ids[0]===item.id;
         topic.context={...topic.context,version:uuid()};
         topic.ids=topic.ids.filter(id=>id!==item.id);w[key(r,topic.id,item.id)]=null;
         if(!topic.ids.length&&!topic.draft)r.sessions=r.sessions.filter(x=>x.id!==topic.id);
         else if(first&&!topic.renamed)topic.title=topic.ids.length?message(t,topic.ids[0]).question.slice(0,48):'新会话';
       });
-    },'确认删除'),'danger');
+    btn(p,'删除本轮',()=>center?center.remove(t,item.id,erase,()=>manage(item)):
+      confirmAction('删除本轮','会移除这次提问和回复，保留草稿、独立分支与已保存的生活记录。',erase,'确认删除'),'danger');
   }
   function entries(){
     const t=thread(),rows=temp||t?.ids||[],end=rows.length-offset;
@@ -537,6 +559,6 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,openFound,fromReview,exitChat,preferences,context,care,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,fromReview,exitChat,preferences,context,care,center,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }

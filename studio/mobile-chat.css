@@ -126,3 +126,14 @@
 .pocket #panel .care-event{display:grid;justify-content:stretch;text-align:start;gap:3px;padding:12px 15px;background:var(--paper);border-radius:0;min-height:60px;overflow-wrap:anywhere;color:var(--ink)}
 .pocket #panel .care-event strong{font-size:16px;font-weight:500}
 .pocket #panel .care-event span{font-size:14px;color:var(--muted)}
+.pocket #panel .memory-top{gap:8px;align-items:center}
+.pocket #panel .memory-top strong{overflow-wrap:anywhere;font-size:18px;flex:1 1 5em}
+.pocket #panel .memory-link{width:100%;display:flex;text-align:left;align-items:center;justify-content:space-between;gap:10px;padding:8px 0;border:0;background:transparent;border-radius:0;font-size:16px;line-height:1.55;font-weight:400;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
+.pocket #panel .memory-link span{min-width:0;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:4;overflow:hidden}
+.pocket #panel .memory-link svg{width:18px;height:18px;flex:none;color:var(--muted)}
+.pocket #panel .memory-copy{font-size:16px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;margin:6px 0;padding:6px 0}
+.pocket #panel .memory-item .check{min-height:48px;line-height:1.55;overflow-wrap:anywhere}
+.pocket #panel .memory-item .talk-option{padding-inline:0;border-top:1px solid var(--line)}
+.pocket #panel .memory-bottom{position:sticky;bottom:0;padding:10px 0 4px;background:var(--group);border-top:1px solid var(--line);z-index:1}
+.pocket #panel .memory-list{scroll-padding-bottom:78px}
+.pocket #panel .memory-item:has(input:checked){outline:1px solid var(--accent);outline-offset:-1px}

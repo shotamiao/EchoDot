@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 记忆中心
+
+2026-12-31 更新。在 [memory-rules.js](studio/memory-rules.js) 中将 Chevey339 / Kelivo 的 [MemoryTokenizer](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/core/services/memory/memory_tokenizer.dart) 从 Dart 移植为 JavaScript，保留中日文相邻双字、英文及数字分词、停用词和按顺序去重最多 8 项的规则。改用正则分段，移除 SQL 转义。只计算本机推荐，不向模型发送候选项。[AGPL-3.0 许可](licenses/Kelivo.txt)。
+
+[MemoryFormat](android/src/MemoryFormat.java)、[memory-exchange.js](studio/memory-exchange.js) 和 [memory-center.js](studio/memory-center.js) 沿用 EchoDot Windows [chat_memory_io.py](fluent/chat_memory_io.py) 和 [chat_memory.py](fluent/chat_memory.py) 的 JSON 字段、30/90 天淡出、标准化查重、否定词对比、同一事项和相似措辞候选逻辑。Android 通过 [MemoryShelf](android/src/MemoryShelf.java) 独立校验角色和共享权限。
+
 ## Android 主动关心
 
 2026-12-31 更新。[care.js](studio/care.js) 与 [CareClock.java](android/src/CareClock.java) 移植 EchoDot Windows [chat_care.py](fluent/chat_care.py) 的日期范围识别、问候时间建议、停止指令、回复间隔、免打扰和限额规则。Android 复用 [LifeReminder](android/src/LifeReminder.java) 和通知中心，用本机编号关联日程和会话。沿用下文 Jetchat、Kelivo 的聊天工具交互参考，未引入新的第三方依赖。

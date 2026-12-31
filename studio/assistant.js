@@ -88,6 +88,7 @@ async function config(){
 }
 const memoryCall=(op,...args)=>companion?companion.memory(op,...args):rpc(op,...args);
 async function memories(select=false){
+  if(companion?.center)return companion.center.open(select);
   const token=requestToken;
   const rows=await memoryCall('memory');
   if(token!==requestToken||page!=='ai')return;
@@ -291,8 +292,9 @@ async function previewSend(){
     const references=[...new Set(include?.checked?[...sources,...recentSources]:sources)];
     if(references.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用，请取消附带最近问答。');
     if(kind!=='life'&&mem.size){
-      const valid=new Map(await memoryCall('memory'));
+      const visible=await memoryCall('memory'),valid=new Map(visible);
       if(!unchanged()||pendingAI||shade.hidden||!p.isConnected)return;
+      if(companion?.center)meta.memoryRefs=visible.filter(([id])=>mem.has(id)).map(([id,,tag])=>[id,tag]);
       for(const [id,value] of mem)if(valid.get(id)!==value){mem.clear();await render();return notify('记忆已更新，请重新选择。');}
     }
     if(!p.isConnected||shade.hidden||preview.textContent!==prompt||!unchanged())return;

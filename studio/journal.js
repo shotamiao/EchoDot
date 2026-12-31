@@ -53,6 +53,11 @@ function check(p,label,on=false){
 }
 function empty(p,s,label,fn){const e=div(p,'empty',s);if(label){el('br',e);btn(e,label,fn,'soft');}}
 function hide(){shade.hidden=true;panel.replaceChildren();$('#layout').inert=false;document.body.style.overflow='';}
+function dismissSheet(){
+  const sheet=panel.firstElementChild;
+  if(sheet?.onReturn)return sheet.onReturn();
+  hide();
+}
 function dialog(title){
   clearTimeout(notifyTimer);$('#toast').hidden=true;
   $('#panel-title').textContent=title;panel.replaceChildren();shade.hidden=false;$('#layout').inert=true;
@@ -271,12 +276,12 @@ function start(){
   window.flushJournal=()=>companion?.flush();
   resumeCompanion();
   for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
-  icon($('#dismiss'),'close');$('#dismiss').onclick=hide;
+  icon($('#dismiss'),'close');$('#dismiss').onclick=dismissSheet;
   icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
     try{if(page==='ai'&&companion)companion.exitChat();else keepCompanion();}catch(e){return fail(e);}
     return demo?notify('本地演示使用虚构记录'):rpc('back');
   };
-  window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
+  window.studioBack=()=>{if(!shade.hidden)dismissSheet();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();window.studioBack();}});
   if(directChat&&companion){
     const checkIn=window.Journal.careTarget?.();

@@ -23,6 +23,7 @@ public final class JournalActivity extends PrivateActivity {
     private WebView web;
     private ChatVault chats;
     private ChatText documents;
+    private MemoryBridge memory;
     private boolean companion;
     private volatile String target="",review="",checkIn="";
     private final Runnable refreshCare=()->{
@@ -63,6 +64,7 @@ public final class JournalActivity extends PrivateActivity {
     @Override protected void createPrivate(Bundle state){
         chats=new ChatVault(getApplicationContext());
         documents=new ChatText(this,chats,worker);
+        memory=new MemoryBridge(this,chats,worker);
         companion=getIntent().getBooleanExtra("companion",false);
         String notice=getIntent().getStringExtra("checkIn");
         if(companion&&notice!=null&&notice.matches("checkin:[0-9a-f]{32}")){
@@ -118,6 +120,7 @@ public final class JournalActivity extends PrivateActivity {
     }
     @Override protected void resultPrivate(int req,int code,Intent data){
         if(documents!=null)documents.result(req,code,data);
+        if(memory!=null)memory.result(req,code,data);
         if(req==87&&code==RESULT_OK&&web!=null)web.evaluateJavascript("if(page!=='ai')render()",null);
     }
     @Override public void onDestroy(){
@@ -136,7 +139,19 @@ public final class JournalActivity extends PrivateActivity {
         }
         return new String(stream.toByteArray(),UTF_8);
     }
+    void memoryResult(String ticket,String error,String body){
+        if(stopped||web==null||!accessible())return;
+        String callback="window.memoryAnswer("+org.json.JSONObject.quote(ticket)+","+
+            org.json.JSONObject.quote(error)+","+org.json.JSONObject.quote(body)+")";
+        web.evaluateJavascript(callback,null);
+    }
     private final class Port {
+        @JavascriptInterface public boolean supportsMemoryCenter(){return true;}
+        @JavascriptInterface public void memoryRequest(String ticket,String op,String role,String revision,String input){
+            if(!stopped)runOnUiThread(()->{
+                if(!stopped)memory.begin(ticket,op,role,revision,input);
+            });
+        }
         @JavascriptInterface public void enterPrivacy(){
             runOnUiThread(()->{if(!stopped&&accessible())enterShield();});
         }
@@ -183,9 +198,9 @@ public final class JournalActivity extends PrivateActivity {
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
         @JavascriptInterface public boolean hasModuleLock(){return configured(JournalActivity.this)!=0;}
-        @JavascriptInterface public String chatRead(String key){return stopped||!allowed(CHAT)?null:chats.visible(key,allowed(MEMORY));}
+        @JavascriptInterface public String chatRead(String key){return stopped||!allowed(CHAT)?null:chats.visible(key,false);}
         @JavascriptInterface public boolean chatWrite(String revision,String changes){
-            return !stopped&&allowed(CHAT)&&chats.saveVisible(revision,changes,allowed(MEMORY));
+            return !stopped&&allowed(CHAT)&&chats.saveVisible(revision,changes,false);
         }
         @JavascriptInterface public void cancelRequest(String id){
             if(id==null)return;
@@ -224,8 +239,9 @@ public final class JournalActivity extends PrivateActivity {
                     if(!stopped)requireModules(scope,()->answer(parts[0],"ok"),()->answer(parts[0],"locked"));
                 });return;
             }
-            int needed=op.matches("pin|edit|unpin|clear|memory")?MEMORY:
-                op.matches("month|day|goals|notes|entry|habits|check|ticks|uncheck|archive|restore|insert|batch|derived")?NOTES:
+            // All memory operations must be scoped to an active role by MemoryBridge.
+            if(op.matches("pin|edit|unpin|clear|memory"))throw new IllegalArgumentException();
+            int needed=op.matches("month|day|goals|notes|entry|habits|check|ticks|uncheck|archive|restore|insert|batch|derived")?NOTES:
                 op.equals("back")||op.equals("open")?0:CHAT;
             if(!allowed(needed)){answer(parts[0],"locked");return;}
             if(op.equals("back")||op.equals("open")){
