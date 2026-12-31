@@ -292,3 +292,20 @@
 /*mobileInitPurgeDetail*/CREATE TRIGGER IF NOT EXISTS purge_bin_detail AFTER DELETE ON recycle BEGIN DELETE FROM mobile_bin_detail WHERE ticket=old.ticket; END
 /*mobileRecoverDetail*/SELECT source,pos,due,pinned,mood FROM mobile_bin_detail WHERE ticket=?
 /*mobileLeaveSeries*/DELETE FROM mobile_series WHERE id=?
+-- Tags and personal writing templates are private Android data.
+/*mobileInitTags*/CREATE TABLE IF NOT EXISTS mobile_tags(owner TEXT NOT NULL,tag TEXT NOT NULL COLLATE NOCASE,PRIMARY KEY(owner,tag))
+/*mobileInitTagIndex*/CREATE INDEX IF NOT EXISTS mobile_tag_filter ON mobile_tags(tag,owner)
+/*mobileInitTagBin*/CREATE TRIGGER IF NOT EXISTS store_tag_version AFTER INSERT ON recycle WHEN new.reason IN ('deleted','conflict','task-details') BEGIN UPDATE mobile_tags SET owner='bin:'||new.ticket WHERE owner=new.id; END
+/*mobileInitTagPurge*/CREATE TRIGGER IF NOT EXISTS purge_tag_version AFTER DELETE ON recycle BEGIN DELETE FROM mobile_tags WHERE owner='bin:'||old.ticket; END
+/*mobileTags*/SELECT tag FROM mobile_tags WHERE owner=? ORDER BY rowid
+/*mobileTagsRestore*/UPDATE mobile_tags SET owner=? WHERE owner=?
+/*mobileTagDelete*/DELETE FROM mobile_tags WHERE owner=?
+/*mobileTagAdd*/INSERT INTO mobile_tags(owner,tag) VALUES(?,?)
+/*mobileAllTags*/SELECT t.tag,count(*) FROM mobile_tags t JOIN studio_cards c ON c.id=t.owner AND c.kind<3 GROUP BY t.tag ORDER BY count(*) DESC,t.tag LIMIT 120
+/*mobileNotePage*/SELECT c.* FROM studio_cards c LEFT JOIN android_details d ON c.id=d.id WHERE c.kind=?1 AND (?2='all' OR (?2='pinned' AND d.pinned=1) OR (?2='mood' AND d.mood<>'') OR (?2='tag' AND EXISTS(SELECT 1 FROM mobile_tags t WHERE t.owner=c.id AND t.tag=?4))) ORDER BY coalesce(d.pinned,0) DESC,c.seq DESC LIMIT 41 OFFSET ?3
+/*mobileNoteSearch*/SELECT c.id,c.kind,c.title,e.body,c.day,c.start FROM studio_cards c JOIN entries e ON e.id=c.id WHERE (?2='-1' OR c.kind=CAST(?2 AS INTEGER)) AND (?3='' OR c.day BETWEEN ?3 AND ?4) AND (?1='' OR instr(lower(c.title),lower(?1))>0 OR instr(lower(e.body),lower(?1))>0 OR c.kind<3 AND EXISTS (SELECT 1 FROM mobile_tags t WHERE t.owner=c.id AND instr('#'||lower(t.tag),lower(?1))>0)) ORDER BY c.seq DESC LIMIT ?5
+/*mobileInitTemplates*/CREATE TABLE IF NOT EXISTS mobile_templates(id TEXT PRIMARY KEY,title TEXT NOT NULL,body TEXT NOT NULL)
+/*mobileTemplates*/SELECT id,title FROM mobile_templates ORDER BY rowid DESC
+/*mobileTemplate*/SELECT title,body FROM mobile_templates WHERE id=?
+/*mobileSetTemplate*/INSERT OR REPLACE INTO mobile_templates VALUES(?,?,?)
+/*mobileRemoveTemplate*/DELETE FROM mobile_templates WHERE id=?

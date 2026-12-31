@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 收件箱和写作
+
+2026-12-30 更新。参考 Markwon [CorePlugin](https://github.com/noties/Markwon/blob/2ea148c30a07f91ffa37c0aa36af1cf2670441af/markwon-core/src/main/java/io/noties/markwon/core/CorePlugin.java#L141-L171) 的块级分类及 [HeadingSpan](https://github.com/noties/Markwon/blob/2ea148c30a07f91ffa37c0aa36af1cf2670441af/markwon-core/src/main/java/io/noties/markwon/core/spans/HeadingSpan.java#L17-L57) 的分级标题样式。[NoteFormat.java](android/src/NoteFormat.java) 使用 Android 文本样式独立实现一组常用 Markdown 格式。未复制 Markwon 源码，未引入 HTML 解析器或远程图片加载。
+
+[ShareInboxActivity.java](android/src/ShareInboxActivity.java) 复用 EchoDot 的模块锁、私有记录编辑器和 [EditorFiles.java](android/src/EditorFiles.java) 的临时副本流程。只传递本次授权的内容 URI 和限定长度的纯文本，不转发外部 Intent 或长期持有权限。
+
 ## Android 日历与空档
 
 2026-12-30 将 Kizitonwose Calendar 的 [MonthData.kt](https://github.com/kizitonwose/Calendar/blob/c2711b3c7fdf027e9a6bad55be9a7d979a288699/data/src/main/java/com/kizitonwose/calendar/data/MonthData.kt#L47-L66) 月初补位、末行补齐和固定六行计算从 Kotlin 移植到 [AgendaMath.java](android/src/AgendaMath.java)，保留 [Kizito Nwose 的 MIT 许可](licenses/kizitonwose-calendar.txt)。周一作为一周起点，月视图补齐末行，年视图按六行对齐。

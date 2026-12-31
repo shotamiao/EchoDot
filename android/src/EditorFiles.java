@@ -78,6 +78,19 @@ final class EditorFiles implements AutoCloseable {
         Set<Uri> uris=new LinkedHashSet<>();ClipData clip=data.getClipData();
         if(data.getData()!=null)uris.add(data.getData());
         if(clip!=null)for(int i=0;i<clip.getItemCount()&&uris.size()<=MAX_COUNT;i++)uris.add(clip.getItemAt(i).getUri());
+        copySelected(uris);
+    }
+    void receive(List<Uri> incoming){
+        if(closed||!a.allowed(PrivateActivity.MEDIA)||!a.accessible())return;
+        if(!loaded)open();
+        copySelected(new LinkedHashSet<>(incoming));
+    }
+    String attachmentTitle(){
+        if(added.isEmpty())return "";
+        boolean photos=true;for(Item f:added)if(!f.image())photos=false;
+        return photos?added.size()+" 张图片":added.size()+" 个附件";
+    }
+    private void copySelected(Set<Uri> uris){
         if(uris.isEmpty())return;
         if(count()+uris.size()>MAX_COUNT){message("每条记录最多 16 个附件，请减少选择");return;}
         Set<String> keys=new HashSet<>();int remaining=RecordExchange.MAX_BYTES;

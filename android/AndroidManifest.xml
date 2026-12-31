@@ -27,6 +27,24 @@
             android:grantUriPermissions="true" android:exported="false"/>
         <activity android:name=".JournalActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".UsageActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
+        <activity android:name=".ShareInboxActivity" android:exported="true" android:excludeFromRecents="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:label="保存到回响收件箱">
+            <intent-filter>
+                <action android:name="android.intent.action.SEND"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="image/*"/>
+                <data android:mimeType="video/*"/>
+                <data android:mimeType="audio/*"/>
+                <data android:mimeType="application/*"/>
+                <data android:mimeType="text/csv"/>
+                <data android:mimeType="text/markdown"/>
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.SEND_MULTIPLE"/>
+                <category android:name="android.intent.category.DEFAULT"/>
+                <data android:mimeType="*/*"/>
+            </intent-filter>
+        </activity>
         <activity android:name=".LibraryActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".LifeActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"/>
         <receiver android:name=".LifeReminder" android:exported="false"/>

@@ -181,7 +181,7 @@ final class LocalSearch extends Dialog {
                 Found found=new Found();
                 Pattern match=Pattern.compile(Pattern.quote(word),Pattern.CASE_INSENSITIVE|Pattern.UNICODE_CASE);
                 if(!blank&&kind!=-2){
-                    try(LifeStore db=host.openStore();Cursor c=db.read(notes?"globalSearch":"plannerGlobalSearch",word,""+kind,lo,hi,""+(life+1))){
+                    try(LifeStore db=host.openStore();Cursor c=db.read(notes?"mobileNoteSearch":"plannerGlobalSearch",word,""+kind,lo,hi,""+(life+1))){
                         while(c.moveToNext()){
                             if(Thread.currentThread().isInterrupted())return;
                             Hit h=new Hit();h.id=c.getString(0);h.title=c.getString(2);

@@ -69,10 +69,11 @@ public class LifeActivity extends PrivateActivity {
     private int resumeY;
     private Dialog editor;
     private EditorFiles editorFiles;
+    private boolean sharingFiles;
     private String quickDraft="";
     private boolean quickTask;
     private List<String[]> lastCapture;
-    private String taskFilter="all",noteFilter="all";
+    private String taskFilter="all",noteFilter="all",noteTag="";
     private FocusTimer timer;
     private TaskBatch lastTasks;
     private int surface;
@@ -108,7 +109,9 @@ public class LifeActivity extends PrivateActivity {
     @Override public void onCreate(Bundle state){
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
+        boolean expiredShare=state!=null&&getIntent().hasExtra("sharedFiles");
         super.onCreate(state);
+        if(expiredShare)finish();
     }
     @Override protected void createPrivate(Bundle state){
         try{store=openStore();timer=new FocusTimer(this,this::completeFocus);}
@@ -177,6 +180,23 @@ public class LifeActivity extends PrivateActivity {
             d.getYear(),d.getMonthValue()-1,d.getDayOfMonth());
         dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);dialog.show();
     }
+    @Override protected int initialModules(){
+        return getIntent()!=null&&getIntent().hasExtra("sharedFiles")?NOTES|MEDIA:0;
+    }
+    @SuppressWarnings("deprecation")
+    private void reviewSharedFiles(){
+        Intent source=getIntent();
+        ArrayList<android.net.Uri> files=Build.VERSION.SDK_INT>=34?
+            source.getParcelableArrayListExtra("sharedFiles",android.net.Uri.class):source.getParcelableArrayListExtra("sharedFiles");
+        if(files==null||files.isEmpty()){finish();return;}
+        String[] row=LifeStore.fresh(0,LocalDate.now().toString(),"");
+        row[2]=source.getStringExtra("sharedSubject");row[3]=source.getStringExtra("sharedCaption");
+        requireModules(NOTES|MEDIA,()->{
+            setIntent(new Intent(this,LifeActivity.class));
+            sharingFiles=true;showEditor(row,false,"",0);
+            if(editorFiles!=null)editorFiles.receive(files);
+        },this::finish);
+    }
     @Override protected void resumePrivate(){
         visible=true;LifeReminder.listen(updateInbox);
         if(tab>=1&&tab<=3&&!allowed(NOTES)){tab=offset=0;parent="";}
@@ -196,6 +216,7 @@ public class LifeActivity extends PrivateActivity {
             ScrollView shown=viewport;
             int y=resumeY;
             shown.post(()->shown.scrollTo(0,y));
+            if(getIntent().hasExtra("sharedFiles")){reviewSharedFiles();return;}
             if(getIntent().hasExtra("quickText")){
                 quickDraft=getIntent().getStringExtra("quickText");
                 getIntent().removeExtra("quickText");
@@ -372,8 +393,12 @@ public class LifeActivity extends PrivateActivity {
             }
             LinearLayout section=add(items,box(true),-1,0,2);pad(section,16,0);
             if(p!=null)add(section,action("上一级",false,this::goBack),-2,0,0);
-            if(tab==4||tab<=3)add(section,action(filterName(),false,this::pickFilter),-2,0,0);
-            add(section,new View(this),0,1,0);
+            if(tab==4||tab<=3){
+                TextView filter=add(section,action(filterName(),false,this::pickFilter),0,1,0);
+                filter.setGravity(Gravity.START|Gravity.CENTER_VERTICAL);
+                filter.setSingleLine(true);filter.setEllipsize(TextUtils.TruncateAt.END);
+            }
+            if(tab>4)add(section,new View(this),0,1,0);
             int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
             if(tab==6&&calendarMode!=PlannerCalendar.LIST)section.setVisibility(View.GONE);
             else if(tab==6)add(section,action("返回本周",false,()->calendarAt(LocalDate.now(),PlannerCalendar.WEEK)),-2,0,0);
@@ -387,7 +412,7 @@ public class LifeActivity extends PrivateActivity {
             String pos=""+offset;
             try(Cursor c=tab==0?store.read("mobileAgenda",day.toString(),LocalDate.now().toString(),pos,allowed(NOTES)?"1":"0"):
                 tab==4?store.read("mobileTaskPage",taskFilter,LocalDate.now().toString(),pos):
-                tab<=3?store.read("androidNotes",""+KINDS[tab],noteFilter,pos):
+                tab<=3?store.read("mobileNotePage",""+KINDS[tab],noteFilter,pos,noteTag):
                 tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
                 while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
             }
@@ -533,23 +558,38 @@ public class LifeActivity extends PrivateActivity {
     }
     private static final String[] TASK_KEYS={"all","today","ready","high","follow","waiting","blocked","upcoming","unscheduled","late","done"};
     private static final String[] TASK_NAMES={"全部待办","今天","可执行","高优先级","需要跟进","等待中","前置未完成","即将到来","未排期","已逾期","已完成"};
-    private static final String[] NOTE_KEYS={"all","pinned","mood"};
-    private static final String[] NOTE_NAMES={"全部记录","已置顶","有心情"};
+    private static final String[] NOTE_KEYS={"all","pinned","mood","tag"};
+    private static final String[] NOTE_NAMES={"全部记录","已置顶","有心情","按标签筛选"};
     private String filterName(){
+        if(tab!=4&&noteFilter.equals("tag"))return "#"+noteTag+"  ⌄";
         int i=Arrays.asList(tab==4?TASK_KEYS:NOTE_KEYS).indexOf(tab==4?taskFilter:noteFilter);
         return (tab==4?TASK_NAMES:NOTE_NAMES)[Math.max(0,i)]+"  ⌄";
     }
     private void pickFilter(){
         boolean tasks=tab==4;
         show(new AlertDialog.Builder(this).setTitle("选择列表").setItems(tasks?TASK_NAMES:NOTE_NAMES,(d,i)->{
+            if(!tasks&&NOTE_KEYS[i].equals("tag")){pickTag();return;}
             if(tasks)taskFilter=TASK_KEYS[i];else noteFilter=NOTE_KEYS[i];
             offset=pages[tab]=positions[tab]=0;draw();
         }));
     }
+    private void pickTag(){
+        if(!allowed(NOTES))return;
+        List<String> choices=new ArrayList<>(),labels=new ArrayList<>();
+        try(Cursor c=store.read("mobileAllTags")){
+            while(c.moveToNext()){
+                choices.add(c.getString(0));labels.add("#"+c.getString(0)+"  ·  "+c.getString(1)+" 条");
+            }
+        }
+        if(choices.isEmpty()){note("还没有标签，可在记录编辑页添加");return;}
+        show(new AlertDialog.Builder(this).setTitle("常用标签").setItems(labels.toArray(new String[0]),(d,i)->{
+            noteFilter="tag";noteTag=choices.get(i);offset=pages[tab]=positions[tab]=0;draw();
+        }).setNegativeButton("取消",null).setNeutralButton("全部记录",(d,w)->{noteFilter="all";offset=0;draw();}));
+    }
     private void scheduleInbox(){
         List<String[]> rows=new ArrayList<>();
         List<String> labels=new ArrayList<>();
-        try(Cursor c=store.read("androidNotes","0",noteFilter,""+offset)){
+        try(Cursor c=store.read("mobileNotePage","0",noteFilter,""+offset,noteTag)){
             while(rows.size()<40&&c.moveToNext()){
                 String[] row=store.one(c.getString(0));
                 if(row==null||!"0".equals(row[1]))continue;
@@ -728,7 +768,7 @@ public class LifeActivity extends PrivateActivity {
         try{
             store.atomic(()->{
                 for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
-                    store.flags(row[0])!=0||store.hasFiles(row[0])||TaskPlan.annotated(store,row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                    store.flags(row[0])!=0||store.hasFiles(row[0])||store.hasTags(row[0])||TaskPlan.annotated(store,row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
                 for(String[] row:rows)store.execute("delete",row[0]);
             });
         }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
@@ -775,6 +815,10 @@ public class LifeActivity extends PrivateActivity {
             }
         }
         if(extra!=null&&k<3)meta+=(extra[3].equals("1")?"  已置顶":"")+"  "+extra[4];
+        if(k<3&&allowed(NOTES)){
+            List<String> tags=NoteTools.labels(store,r[0]);
+            if(!tags.isEmpty())meta+="  #"+String.join("  #",tags.subList(0,Math.min(3,tags.size())))+(tags.size()>3?"  …":"");
+        }
         int privacy=store.flags(r[0]);
         if(privacy!=0)meta+="  "+LifeStore.label(privacy);
         if((configured(this)&MEDIA)==0){
@@ -914,13 +958,15 @@ public class LifeActivity extends PrivateActivity {
         expand.setTag("details");expand.setOnClickListener(v->{details.setVisibility(details.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE);describe.run();});
         Spinner link=add(form,new Spinner(this),-1,0,6);ArrayList<String> ids=new ArrayList<>();
         form.removeView(link);form.addView(link,3);
+        NoteTools writing=new NoteTools(this,store,g,r[0],title,body,date);
+        add(form,writing.panel,-1,0,8);writing.visible(Integer.parseInt(r[1])<3);
         TaskEditor taskPlan=new TaskEditor(this,store,g,r[0],r[1].equals("3"));
         add(form,taskPlan.panel,-1,0,12);
         kind.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){
             public void onNothingSelected(AdapterView<?> v){}
             public void onItemSelected(AdapterView<?> v,View item,int at,long id){
                 due.setVisibility(at==3?View.VISIBLE:View.GONE);
-                taskPlan.panel.setVisibility(at==3?View.VISIBLE:View.GONE);
+                taskPlan.panel.setVisibility(at==3?View.VISIBLE:View.GONE);writing.visible(at<3);
                 if(at==6){details.setVisibility(View.VISIBLE);describe.run();}
                 title.setHint(at<3?"标题（选填）":LifeStore.TYPES[at]+"名称");
                 ids.clear();link.setVisibility(at==3||at==5?View.VISIBLE:View.GONE);
@@ -934,7 +980,7 @@ public class LifeActivity extends PrivateActivity {
             }
         });
         int originalFlags=store.flags(r[0]),inherited=store.inherited(r,info[0]);
-        int initial=originalFlags|inherited;
+        int initial=originalFlags|inherited|(sharingFiles?1:0);
         LinearLayout privacy=add(form,box(false),-1,0,12);
         privacy.setBackground(g.fill(surface,18,0));pad(privacy,14,5);
         TextView scope=add(privacy,action("",false,()->{}),-1,0,0);
@@ -958,7 +1004,7 @@ public class LifeActivity extends PrivateActivity {
         String[] originalDetails=store.record("androidDetail",r[0]);
         EditorFiles files=new EditorFiles(this,store,g,r[0]);editorFiles=files;
         add(form,files.panel,-1,0,12);
-        java.util.function.BooleanSupplier unchanged=()->!files.dirty()&&!taskPlan.dirty()&&mask.getAsInt()==initial&&
+        java.util.function.BooleanSupplier unchanged=()->!files.dirty()&&!taskPlan.dirty()&&!writing.dirty()&&mask.getAsInt()==initial&&
             title.getText().toString().equals(r[2])&&body.getText().toString().equals(r[3])&&info[2].equals(metadata(r[0])[2])&&
                date.getText().toString().equals(r[4])&&start.getText().toString().equals(r[5])&&end.getText().toString().equals(r[6])&&
                alarm.getText().toString().equals(r[9])&&kind.getSelectedItemPosition()==Integer.parseInt(r[1])&&
@@ -997,6 +1043,7 @@ public class LifeActivity extends PrivateActivity {
         editor.setCancelable(false);
         editor.setOnDismissListener(d->{
             files.close();if(editorFiles==files)editorFiles=null;
+            if(sharingFiles){sharingFiles=false;if(!isFinishing()&&!isDestroyed())finish();return;}
             releaseHome();
             if(again&&!isDestroyed())queue(750);
             if(!isDestroyed()&&LifeReminder.OPEN.equals(getIntent().getAction()))root.post(this::notices);
@@ -1027,7 +1074,7 @@ public class LifeActivity extends PrivateActivity {
             if(body.getLayout()!=null)scroll.smoothScrollTo(0,body.getTop()+body.getLayout().getLineTop(body.getLayout().getLineForOffset(position)));
         });
         Runnable cancel=()->{
-            if(unchanged.getAsBoolean()){
+            if(!sharingFiles&&unchanged.getAsBoolean()){
                 editor.dismiss();return;
             }
             show(new AlertDialog.Builder(this).setTitle("放弃未保存的更改？").setNegativeButton("继续写",null)
@@ -1066,10 +1113,12 @@ public class LifeActivity extends PrivateActivity {
                 String first=a[3].trim().split("\\r?\\n",2)[0];
                 a[2]=first.substring(0,first.offsetByCodePoints(0,Math.min(32,first.codePointCount(0,first.length()))));
             }
+            if(a[2].isEmpty()&&k<3)a[2]=files.attachmentTitle();
             if(a[2].isEmpty()){title.setError("请填写标题");return;}
             if(k==5 && a[7].isEmpty()){note("请先创建并选择一个目标");return;}
             if(k==6 && (a[5].isEmpty()||a[6].isEmpty())){note("日程需要日期和起止时间");return;}
             if(k<=1 && a[4].isEmpty())a[4]=LocalDate.now().toString();
+            if(k>=3&&writing.dirty()){note("有未保存的标签，请先按记录类型保存");return;}
             if(k!=3&&taskPlan.dirty()){note("有未保存的任务安排，请切回待办保存");return;}
             String[] meta=info.clone();int chosen=mask.getAsInt();
             if(k!=3){meta[0]="";meta[1]="0";meta[2]="";}
@@ -1083,14 +1132,16 @@ public class LifeActivity extends PrivateActivity {
                 db.save(a);
                 db.execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
                 if(k==3)taskPlan.save(db);
+                if(k<3)writing.save(db);
             },()->{
+                if(sharingFiles){setResult(RESULT_OK);note("已保存到"+LifeStore.TYPES[k]);}
                 editor.dismiss();refresh();
                 if(!a[9].isEmpty()&&Build.VERSION.SDK_INT>=33&&checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)!=0)
                     requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS},7);
             },()->{details.setVisibility(View.VISIBLE);describe.run();note("请检查日期、时间先后、计划层级和可用空间");}));
         };
         Runnable verifyEdit=()->{
-            if(originalFlags!=0&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
+            if((originalFlags!=0||sharingFiles)&&mask.getAsInt()==0)show(new AlertDialog.Builder(this).setTitle("移除这条记录的限制？")
                 .setMessage("保存后，这条记录可以参与同步、备份和 AI 引用。下级记录保留原限制。")
                 .setNegativeButton("取消",null).setPositiveButton("移除并保存",(d,i)->requireModules(kind.getSelectedItemPosition()<3?NOTES:0,commitEdit)));
             else if(kind.getSelectedItemPosition()<3)requireModules(NOTES,commitEdit);

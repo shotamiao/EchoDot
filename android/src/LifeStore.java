@@ -106,6 +106,7 @@ final class LifeStore implements AutoCloseable {
             save(a);
             if(meta!=null)execute("androidDetailSave",a[0],meta[0],meta[1],meta[2],meta[3],meta[4]);
             execute("mobileRecoverFiles",a[0],old,ticket);
+            execute("mobileTagsRestore",a[0],"bin:"+ticket);
             if("3".equals(a[1]))TaskPlan.restore(this,ticket,a[0]);
             if("3".equals(a[1])||"6".equals(a[1]))execute("mobileSeriesRestore",a[0],"bin:"+ticket);
             execute("purge",ticket);
@@ -117,6 +118,7 @@ final class LifeStore implements AutoCloseable {
     }
     void execute(String name,String... r){db.execSQL(sql.get(name),r);}
     void filePart(String id,int seq,byte[] data){db.execSQL(sql.get("mobileAddPart"),new Object[]{id,seq,data});}
+    boolean hasTags(String id){return record("mobileTags",id)!=null;}
     boolean hasFiles(String id){return !"0".equals(record("mobileFileCount",id)[0]);}
     void insertOnly(String[] row){validate(row);execute("mobileInsertOnly",row);}
     void atomic(Runnable change){
@@ -250,7 +252,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
             db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");
             // Keep local-only task details with their original record if an ED1 restore changes the owner.
-            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series)");
+            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series UNION SELECT owner FROM mobile_tags)");
             // Preserve excluded rows in memory and check their parent links against the new hierarchy.
             db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
             db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
