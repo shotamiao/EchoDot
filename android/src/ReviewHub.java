@@ -31,7 +31,10 @@ final class ReviewHub {
     }
     void open(){
         a.page("回顾",a::finish);a.mainAction("重新读取",true,this::reload);
-        reload();
+        String page=a.getIntent().getStringExtra("page");
+        if("goals".equals(page))goals(0,a::finish);
+        else if("habits".equals(page))new HabitTracker(this,a::finish).open(a.getIntent().getStringExtra("habit"));
+        else reload();
     }
     void reload(){
         if(section==0)mood.load();
@@ -93,14 +96,17 @@ final class ReviewHub {
         a.secure(picker);
     }
     void dateBar(String label,LocalDate previous,LocalDate next,String unit){
-        LinearLayout bar=a.add(a.body,a.box(true),8);
-        arrow(bar,false,previous,"上"+unit);
-        TextView title=a.flex(bar,a.action(label,()->pick(day,this::select)));a.pad(title,2,4);
-        title.setTextColor(g.ink);title.setContentDescription(label+"，选择日期");
-        arrow(bar,true,next,"下"+unit);
+        dateBar(label,day,previous,next,unit,this::select);
     }
-    private void arrow(LinearLayout bar,boolean forward,LocalDate date,String description){
-        TextView t=a.action("",()->select(date));bar.addView(t,-2,-2);
+    void dateBar(String label,LocalDate selected,LocalDate previous,LocalDate next,String unit,Consumer<LocalDate> change){
+        LinearLayout bar=a.add(a.body,a.box(true),8);
+        arrow(bar,false,previous,"上"+unit,change);
+        TextView title=a.flex(bar,a.action(label,()->pick(selected,change)));a.pad(title,2,4);
+        title.setTextColor(g.ink);title.setContentDescription(label+"，选择日期");
+        arrow(bar,true,next,"下"+unit,change);
+    }
+    private void arrow(LinearLayout bar,boolean forward,LocalDate date,String description,Consumer<LocalDate> change){
+        TextView t=a.action("",()->change.accept(date));bar.addView(t,-2,-2);
         boolean ok=!date.isBefore(MIN)&&!date.isAfter(LocalDate.now());
         t.setEnabled(ok);t.setContentDescription(description);
         t.setCompoundDrawablesWithIntrinsicBounds(g.icon(forward?"next":"back",22,ok?g.accent:g.secondary),null,null,null);
@@ -161,7 +167,8 @@ final class ReviewHub {
             }
             if(kind==8){
                 a.row(list,"sun","心情 "+r[3]+" 分",r[4],()->openMood(parse(r[0])));
-            }else if(kind==7)a.row(list,"check",r[3],"习惯打卡",null);
+            }else if(kind==7)a.row(list,"1".equals(r[5])?"check":"clock",r[3],"1".equals(r[5])?"习惯打卡":"习惯跳过",
+                ()->new HabitTracker(this,returnHere(),parse(r[0])).open(r[2]));
             else{
                 String detail=LifeStore.TYPES[kind];
                 if(kind==3)detail+="  ·  "+("1".equals(r[5])?"已完成":"待完成");
@@ -173,6 +180,7 @@ final class ReviewHub {
         }
         if(list==null)a.hint(filter==63?"这段时间还没有带日期的生活记录。":"没有符合筛选的记录。");
         a.pages(offset,journal.days.size()>PAGE,PAGE,n->{offset=n;timeline();});
+        if((filter&16)!=0)a.row(a.group(),"check","习惯打卡与历史",null,()->new HabitTracker(this,returnHere()).open(null));
         if((filter&4)!=0)a.row(a.group(),"check","全部目标与进度","含没有日期的目标",()->goals(0));
     }
     private void filters(){
@@ -232,37 +240,5 @@ final class ReviewHub {
         a.mainAction(finished?"保存修改":"完成复盘",true,()->save.accept(true));
     }
     void goals(int pos){goals(pos,returnHere());}
-    private void goals(int pos,Runnable parent){
-        a.work("正在读取目标",db->rows(db,"mobileReviewGoals",""+pos),items->{
-            a.page("目标进度",parent);
-            if(items.isEmpty())a.hint("在计划里添加一个目标，再用里程碑和待办拆解它。");
-            else{
-                a.hint("在手机上完成最后一项待办时会记下首次实现日期。旧目标可手动补记。");
-                LinearLayout group=a.group();
-                for(int i=0;i<Math.min(items.size(),PAGE);i++){
-                    String[] item=items.get(i);
-                    String progress="0".equals(item[2])?"还没有待办":item[3]+"/"+item[2]+" 项完成";
-                    a.row(group,null,item[1],progress+(item[4].isEmpty()?"":"  ·  "+item[4]+" 实现"),()->goal(item,pos,parent));
-                }
-            }
-            a.pages(pos,items.size()>PAGE,PAGE,n->goals(n,parent));
-        });
-    }
-    private void goal(String[] item,int pos,Runnable parent){
-        String id=item[0],old=item[4];
-        Consumer<String> change=date->a.work("正在保存实现日期",db->{
-            db.atomic(()->{
-                if(db.record("mobileReviewGoal",id)==null)throw new RecordFiles.Changed();
-                String[] m=db.record("mobileMoment",id);
-                if(!old.equals(m==null?"":m[0]))throw new RecordFiles.Changed();
-                saveMoment(db,id,date,m!=null&&"1".equals(m[1]));db.execute("mobileTouch");
-            });return true;
-        },ok->goals(pos,parent));
-        AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle(item[1]).setMessage(
-            (old.isEmpty()?"手动补记已实现的目标":"首次实现于 "+old)+"。修改日期不改变待办状态。")
-            .setNegativeButton("打开目标",(d,w)->a.finishWith(id))
-            .setPositiveButton(old.isEmpty()?"补记日期":"修改日期",(d,w)->pick(old.isEmpty()?day:parse(old),date->change.accept(date.toString())));
-        if(!old.isEmpty())dialog.setNeutralButton("清除日期",(d,w)->a.confirm("清除实现日期？","进度与待办会保留。","清除",()->change.accept("")));
-        a.show(dialog);
-    }
+    private void goals(int pos,Runnable parent){new GoalShelf(this,parent).show(pos);}
 }

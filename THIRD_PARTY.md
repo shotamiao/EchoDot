@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 习惯与目标
+
+2026-12-31 更新。[HabitSchedule.weeks](android/src/HabitSchedule.java) 从 React Activity Calendar [calendar.ts](https://github.com/grubersjoe/react-activity-calendar/blob/21a493f4a002ece18d5298ad0bfdb133abdc798e/src/lib/calendar.ts) 的 `fillHoles` 与 `groupByWeeks` 移植补齐日期、周首留空和按七天切分的逻辑。改用 Java LocalDate，周一为第一天，保留月末空位，按 EchoDot 当天规则查询状态。保留 [MIT 许可](licenses/react-activity-calendar.txt)，Copyright (c) 2021 Jonathan Gruber。
+
+参考 Loop Habit Tracker [Entry.kt](https://github.com/iSoron/uhabits/blob/82c1ff287a8ac05321bfa95b61399fa8a2d1da5b/uhabits-core/src/commonMain/kotlin/org/isoron/uhabits/core/models/Entry.kt) 的完成、跳过和未记录状态，以及 [HistoryCard.kt](https://github.com/iSoron/uhabits/blob/82c1ff287a8ac05321bfa95b61399fa8a2d1da5b/uhabits-core/src/commonMain/kotlin/org/isoron/uhabits/core/ui/screens/habits/show/views/HistoryCard.kt) 的日历交互。未引入其代码或依赖。[HabitTracker](android/src/HabitTracker.java) 和 [GoalShelf](android/src/GoalShelf.java) 沿用 EchoDot 原生页面、生活条目和模块锁。
+
 ## Android 心情与回顾
 
 2026-12-31 更新。[ReviewStore.Trend](android/src/ReviewStore.java) 将 Pixy 的 [getTagsDistributionData](https://github.com/mrzmyr/pixy-mood-tracker-app/blob/75687c9325af626a6844e3287d962e97535674db/src/features/statistics/tags-distribution.ts) 与 [getMoodAvgData](https://github.com/mrzmyr/pixy-mood-tracker-app/blob/75687c9325af626a6844e3287d962e97535674db/src/features/statistics/mood-avg.ts) 的标签计数、降序排列和按日分组逻辑改写为 Java。EchoDot 每日只保存一个手动分数，用 1–5 分的三个区间计数，跳过空日，只列出现最多的三个原因。未引入 React Native、Lodash 和示例数据。保留 [Pixy MIT 许可](licenses/pixy.txt)，Copyright (c) 2022 mrzmyr。

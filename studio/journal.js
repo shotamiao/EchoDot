@@ -259,6 +259,7 @@ async function unlockModule(name){
 }
 async function go(p){
   await unlockModule(p==='ai'?'chat':'notes');
+  if(p==='habit'&&window.Journal?.habitPage){window.Journal.habitPage(day);return;}
   page=p;window.scrollTo(0,0);return render();
 }
 function start(){

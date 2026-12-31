@@ -112,6 +112,9 @@ final class LifeStore implements AutoCloseable {
             execute("mobileMoodRestore",a[0],"bin:"+ticket);
             execute("mobileReviewRestore",a[0],"bin:"+ticket);
             execute("mobileMemoryRestore",a[0],"bin:"+ticket);
+            execute("mobileHabitRuleRestore",a[0],"bin:"+ticket);
+            execute("mobileHabitSkipRestore",a[0],"bin:"+ticket);
+            execute("mobileGoalRestore",a[0],"bin:"+ticket);
             if("3".equals(a[1]))TaskPlan.restore(this,ticket,a[0]);
             if("3".equals(a[1])||"6".equals(a[1]))execute("mobileSeriesRestore",a[0],"bin:"+ticket);
             execute("purge",ticket);
@@ -257,7 +260,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
             db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");
             // Keep local-only task details with their original record if an ED1 restore changes the owner.
-            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series UNION SELECT owner FROM mobile_tags UNION "+sql.get("mobileReviewVersion")+")");
+            db.execSQL("CREATE TEMP TABLE saved_tasks AS SELECT * FROM entries WHERE id IN ("+sql.get("mobilePlanVersion")+" UNION SELECT id FROM mobile_series UNION SELECT owner FROM mobile_tags UNION "+sql.get("mobileReviewVersion")+" UNION "+sql.get("mobileHabitVersion")+")");
             // Preserve excluded rows in memory and check their parent links against the new hierarchy.
             db.execSQL("CREATE TEMP TABLE retained AS SELECT * FROM entries WHERE id IN (SELECT id FROM entry_privacy)");
             db.execSQL("CREATE TEMP TABLE retained_notices AS SELECT * FROM mobile_notices WHERE id IN (SELECT id FROM retained)");
@@ -280,7 +283,7 @@ final class LifeStore implements AutoCloseable {
             db.execSQL("DROP TABLE retained_notices");
             db.execSQL("DROP TABLE retained_silent");
             db.execSQL("DROP TABLE retained");
-            db.execSQL("INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',t.* FROM saved_tasks t WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=t.id AND e.kind=t.kind AND e.title=t.title AND e.body=t.body)");
+            db.execSQL("INSERT INTO recycle(reason,id,kind,title,body,day,start,end,parent,done,alarm) SELECT 'task-details',t.* FROM saved_tasks t WHERE NOT EXISTS(SELECT 1 FROM entries e WHERE e.id=t.id AND e.kind=t.kind AND e.title=t.title AND (e.body=t.body OR (e.kind=2 AND e.day=t.day AND e.body IN ('#ED10:habit','#ED10:archive') AND t.body IN ('#ED10:habit','#ED10:archive'))))");
             db.execSQL("DROP TABLE saved_tasks");
             execute("mobileDetachMissing");
             db.execSQL("DROP TABLE saved_owners");

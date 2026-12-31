@@ -403,6 +403,7 @@ public class LifeActivity extends PrivateActivity {
             int k=p==null?KINDS[tab]:p[1].equals("4")?5:3;
             if(tab==6&&calendarMode!=PlannerCalendar.LIST)section.setVisibility(View.GONE);
             else if(tab==6)add(section,action("返回本周",false,()->calendarAt(LocalDate.now(),PlannerCalendar.WEEK)),-2,0,0);
+            if(tab==5&&parent.isEmpty())add(section,action("进度与归档",false,()->reviewPage("goals")),-2,0,0);
             if(tab==4)add(section,action("多选",false,()->batch().choose(taskFilter,offset)),-2,0,0);
             if(tab==1)add(section,action("批量排期",false,this::scheduleInbox),-2,0,0);
             add(section,icon("plus","新建"+LifeStore.TYPES[k],()->create(k)),-2,0,0);
@@ -414,7 +415,7 @@ public class LifeActivity extends PrivateActivity {
             try(Cursor c=tab==0?store.read("mobileAgenda",day.toString(),LocalDate.now().toString(),pos,allowed(NOTES)?"1":"0"):
                 tab==4?store.read("mobileTaskPage",taskFilter,LocalDate.now().toString(),pos):
                 tab<=3?store.read("mobileNotePage",""+KINDS[tab],noteFilter,pos,noteTag):
-                tab==5?store.read("children",parent,pos):store.read("kind",""+KINDS[tab],pos)){
+                tab==5?store.read("mobileGoalList",parent,pos):store.read("kind",""+KINDS[tab],pos)){
                 while(c.moveToNext()){if(++count>40)break;card(LifeStore.fields(c));}
             }
             if(count==0){
@@ -424,6 +425,7 @@ public class LifeActivity extends PrivateActivity {
                 t.setGravity(Gravity.CENTER);t.setCompoundDrawablesWithIntrinsicBounds(null,new Mark("book",accent,32),null,null);t.setCompoundDrawablePadding(g.dp(14));
                 if(offset==0)add(empty,action(today?"写一篇日记":"新建"+LifeStore.TYPES[k],false,()->create(today?1:k)),-2,0,10);
             }
+            if(today&&offset==0&&!day.isAfter(LocalDate.now())&&(configured(this)&NOTES)==0)habitSummary();
             if(offset>0)add(items,action("上一页",false,()->{offset-=40;draw();}),-1,0,10);
             if(count>40)add(items,action("下一页",false,()->{offset+=40;draw();}),-1,0,10);
         }
@@ -482,6 +484,7 @@ public class LifeActivity extends PrivateActivity {
         add(head,action("完成",false,menu::dismiss),-2,0,0);
         LinearLayout main=menuGroup(content);
         menuItem(main,menu,"book","手帐与复盘",()->journal(false));
+        menuItem(main,menu,"done","习惯打卡",()->reviewPage("habits"));
         menuItem(main,menu,"bell","通知中心与免打扰",this::notices);
         menuItem(main,menu,"screen","应用用量与预算",()->startActivity(new Intent(this,UsageActivity.class)));
         LinearLayout settings=menuGroup(content);
@@ -500,9 +503,21 @@ public class LifeActivity extends PrivateActivity {
         menu.setContentView(scroll);menu.setOnDismissListener(d->syncBadge=null);menu.show();
         window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,g.dp(560)),-2);
     }
-    private void review(){
+    private void habitSummary(){
+        String[] counts=store.record("mobileHabitSummary",day.toString(),""+(day.getDayOfWeek().getValue()-1));
+        if(counts==null||"0".equals(counts[0]))return;
+        LinearLayout row=add(items,box(true),-1,0,12);pad(row,15,2);row.setMinimumHeight(g.dp(54));
+        row.setBackground(g.touch(surface,15));row.setFocusable(true);
+        row.setOnClickListener(v->{if(accessible())reviewPage("habits");});
+        add(row,text("习惯打卡",17,ink,true),0,1,0);
+        TextView summary=add(row,text(counts[1]+" / "+counts[0]+" 已完成"+("0".equals(counts[2])?"":"  ·  跳过 "+counts[2]),14,muted,false),-2,0,0);
+        summary.setCompoundDrawablePadding(g.dp(8));
+        summary.setCompoundDrawablesWithIntrinsicBounds(null,null,g.icon("next",16,muted),null);
+    }
+    private void review(){reviewPage("review");}
+    private void reviewPage(String page){
         launchModule(NOTES,()->startActivityForResult(new Intent(this,LibraryActivity.class)
-            .putExtra("review",true).putExtra("day",day.toString()),81));
+            .putExtra("review",true).putExtra("page",page).putExtra("day",day.toString()),81));
     }
     private void library(boolean files){
         launchModule(NOTES|ARCHIVE|MEDIA,()->startActivityForResult(

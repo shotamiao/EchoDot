@@ -84,6 +84,9 @@ public final class JournalActivity extends PrivateActivity {
         if(web!=null){web.evaluateJavascript("if(window.flushJournal)flushJournal()",null);web.onPause();}
     }
     @Override protected void resumePrivate(){if(web!=null)web.onResume();}
+    @Override protected void resultPrivate(int req,int code,Intent data){
+        if(req==87&&code==RESULT_OK&&web!=null)web.evaluateJavascript("if(page!=='ai')render()",null);
+    }
     @Override public void onDestroy(){
         stopped=true;worker.shutdownNow();
         HttpsURLConnection c=active;if(c!=null)new Thread(c::disconnect).start();
@@ -102,6 +105,14 @@ public final class JournalActivity extends PrivateActivity {
     private final class Port {
         @JavascriptInterface public void enterPrivacy(){
             runOnUiThread(()->{if(!stopped&&accessible())enterShield();});
+        }
+        @JavascriptInterface public void habitPage(String day){
+            if(stopped||day==null||!day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))return;
+            runOnUiThread(()->{
+                if(!stopped&&accessible())launchModule(NOTES,()->startActivityForResult(
+                    new Intent(JournalActivity.this,LibraryActivity.class).putExtra("review",true)
+                        .putExtra("page","habits").putExtra("day",day),87));
+            });
         }
         @JavascriptInterface public boolean openChat(){return companion;}
         @JavascriptInterface public String searchTarget(){
