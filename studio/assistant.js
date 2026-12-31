@@ -145,6 +145,37 @@ async function memories(select=false){
     await memoryCall('clear');mem.clear();await saved('已移除');
   }),'danger');
 }
+// The native review page passes a local identifier only. Re-read the record in the
+// receiving role and require a second explicit choice before creating a draft.
+async function offerReviewed(link){
+  if(!companion||pendingAI||page!=='ai')return;
+  const token=requestToken,role=companion.current();
+  const [kind,first,second]=link.split(':');
+  const memory=kind==='memory';
+  if(memory&&role.id!==first)throw Error('角色已切换。请回到共同回忆重新选择。');
+  if(!memory&&(kind!=='entry'||!role.life))throw Error('当前角色未开启生活记录引用，请回到回顾页重新选择。');
+  async function read(){
+    if(memory)return new Map(await memoryCall('memory')).get(second);
+    await unlockModule('notes');
+    const row=(await rpc('entry',first))[0];
+    return row&&[row[0],row[1]].filter(Boolean).join('\n');
+  }
+  const source=await read();
+  if(token!==requestToken||page!=='ai')return;
+  if(!source)throw Error('往事已移除或访问权限已改变。');
+  const panel=dialog('和'+role.name+'聊这条往事');
+  sub(panel,memory?'新会话只勾选这条记忆。退出后需重新选择。':'新会话的草稿只引用标题和正文，不含附件、心情评分或其他往事。');
+  el('p',panel,'card prose',source);
+  sub(panel,'原会话和草稿会保留。发送前还可以编辑和核对。');
+  btn(panel,'新建聊天草稿',async()=>{
+    if(token!==requestToken||pendingAI)return;
+    const selected=await read();
+    if(token!==requestToken||page!=='ai'||pendingAI||!panel.isConnected||shade.hidden)return;
+    if(selected!==source)throw Error('内容已变化，请重新选择。');
+    return companion.fromReview(memory?'我想和你聊聊这段回忆。':source,memory?'':first,memory?second:'',memory?source:'');
+  },'primary');
+  btn(panel,'取消',hide);
+}
 async function pickNote(){
   await unlockModule('notes');
   const token=requestToken;
@@ -193,7 +224,7 @@ async function previewSend(){
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
   const question=draft.trim(),parent=target,role=companion?.current();
   const canAdd=mobileLife&&role?.life&&!companion.temporary;
-  const kind=mode==='talk'&&canAdd&&lifeAssistant.wants(question)?'life':mode;
+  const kind=mode==='talk'&&canAdd&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
   if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
   if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
@@ -233,6 +264,11 @@ async function previewSend(){
     const prompt=preview.textContent;
     const references=[...new Set(include?.checked?[...sources,...recentSources]:sources)];
     if(references.length&&role&&!role.life)throw Error('当前角色未开启生活记录引用，请取消附带最近问答。');
+    if(kind!=='life'&&mem.size){
+      const valid=new Map(await memoryCall('memory'));
+      if(scope!==requestToken||pendingAI)return;
+      for(const [id,value] of mem)if(valid.get(id)!==value){mem.clear();await render();return notify('记忆已更新，请重新选择。');}
+    }
     const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
       await render();

@@ -273,6 +273,8 @@ function start(){
   window.studioBack=()=>{if(!shade.hidden)hide();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();window.studioBack();}});
   if(directChat&&companion){
+    const review=window.Journal.reviewTarget?.();
+    if(review)return render().then(()=>offerReviewed(review)).catch(fail);
     const link=window.Journal.searchTarget?.();
     if(link){
       try{return companion.openFound(link);}

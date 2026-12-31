@@ -18,6 +18,7 @@ final class TaskBatch {
     private final Supplier<String> focused;
     private final Consumer<TaskBatch> completed;
     private String title,after;
+    private final Set<String> newlyCompleted=new HashSet<>();
     private final List<Change> changes=new ArrayList<>();
     private final class Change {
         final String[] before,next,notice,oldDetails,details;
@@ -241,6 +242,11 @@ final class TaskBatch {
             db.atomic(()->{
                 if(!db.revision().equals(revision))throw new TaskPlan.Changed();
                 for(Change change:changes)change.commit(false);
+                newlyCompleted.clear();
+                for(Change change:changes)if("0".equals(change.before[8])&&"1".equals(change.next[8])){
+                    String goal=ReviewStore.taskFinished(db,change.next[0]);
+                    if(goal!=null)newlyCompleted.add(goal);
+                }
                 after=db.revision();
             });
         }catch(TaskPlan.Changed changed){note(changed.getMessage());return;}
@@ -254,6 +260,7 @@ final class TaskBatch {
             db.atomic(()->{
                 if(!after.equals(db.revision()))throw new TaskPlan.Changed("本机资料已更新，未覆盖后续修改");
                 for(Change item:changes)item.commit(true);
+                for(String goal:newlyCompleted)ReviewStore.undoFinished(db,goal);
                 db.execute("mobileTouch");
             });
         }catch(TaskPlan.Changed changed){note(changed.getMessage());return false;}

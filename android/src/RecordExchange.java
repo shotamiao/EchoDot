@@ -128,7 +128,7 @@ final class RecordExchange {
             try(Cursor c=db.read("mobileImported")){
                 while(c.moveToNext()){
                     String id=c.getString(0);
-                    if(id.equals(focused)||db.hasTags(id)||TaskPlan.annotated(db,id)||db.record("mobileNewDescendants",id)!=null||
+                    if(id.equals(focused)||db.hasNoteInfo(id)||TaskPlan.annotated(db,id)||db.record("mobileNewDescendants",id)!=null||
                         !signature(db,id).equals(c.getString(1)))throw new UndoChanged();
                     ids.add(id);
                 }

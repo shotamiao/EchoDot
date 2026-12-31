@@ -110,6 +110,19 @@ function createCompanion(port){
       next.roles.find(x=>x.id===roleId).current=sessionId;
     },turnId);
   }
+  // Keep any existing draft and history intact. Start an isolated thread after explicit selection.
+  function fromReview(text,id,memoryId,value){
+    idle();
+    if(temp||current().archived||(id&&!current().life))throw Error('当前会话不能引用这条记录。');
+    const record=change((r,w)=>{
+      r.current=uuid();
+      ensure(r).draft=true;
+      w[key(r)]={draft:text,mode:'talk',target:'',sources:id?[id]:[]};
+    },true);
+    restore(record);
+    if(memoryId)mem.set(memoryId,value);
+    return render();
+  }
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
@@ -464,6 +477,6 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,openFound,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,fromReview,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }

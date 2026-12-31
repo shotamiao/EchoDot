@@ -65,6 +65,12 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 心情与回顾
+
+2026-12-31 更新。[ReviewStore.Trend](android/src/ReviewStore.java) 将 Pixy 的 [getTagsDistributionData](https://github.com/mrzmyr/pixy-mood-tracker-app/blob/75687c9325af626a6844e3287d962e97535674db/src/features/statistics/tags-distribution.ts) 与 [getMoodAvgData](https://github.com/mrzmyr/pixy-mood-tracker-app/blob/75687c9325af626a6844e3287d962e97535674db/src/features/statistics/mood-avg.ts) 的标签计数、降序排列和按日分组逻辑改写为 Java。EchoDot 每日只保存一个手动分数，用 1–5 分的三个区间计数，跳过空日，只列出现最多的三个原因。未引入 React Native、Lodash 和示例数据。保留 [Pixy MIT 许可](licenses/pixy.txt)，Copyright (c) 2022 mrzmyr。
+
+[MoodCalendar](android/src/MoodCalendar.java) 沿用下文 Calendar 的月格日期计算，绘制原生趋势图。日记恢复、私人时间线、日期标注、角色访问和聊天草稿通过 EchoDot 自有存储与模块锁实现。
+
 ## Android 收件箱和写作
 
 2026-12-30 更新。参考 Markwon [CorePlugin](https://github.com/noties/Markwon/blob/2ea148c30a07f91ffa37c0aa36af1cf2670441af/markwon-core/src/main/java/io/noties/markwon/core/CorePlugin.java#L141-L171) 的块级分类及 [HeadingSpan](https://github.com/noties/Markwon/blob/2ea148c30a07f91ffa37c0aa36af1cf2670441af/markwon-core/src/main/java/io/noties/markwon/core/spans/HeadingSpan.java#L17-L57) 的分级标题样式。[NoteFormat.java](android/src/NoteFormat.java) 使用 Android 文本样式独立实现一组常用 Markdown 格式。未复制 Markwon 源码，未引入 HTML 解析器或远程图片加载。

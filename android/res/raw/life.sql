@@ -309,3 +309,36 @@
 /*mobileTemplate*/SELECT title,body FROM mobile_templates WHERE id=?
 /*mobileSetTemplate*/INSERT OR REPLACE INTO mobile_templates VALUES(?,?,?)
 /*mobileRemoveTemplate*/DELETE FROM mobile_templates WHERE id=?
+/*mobileInitMoods*/CREATE TABLE IF NOT EXISTS mobile_moods(day TEXT PRIMARY KEY,score INTEGER NOT NULL CHECK(score BETWEEN 1 AND 5),reasons TEXT NOT NULL,note TEXT NOT NULL,entry TEXT NOT NULL DEFAULT '')
+/*mobileInitMoodLink*/CREATE INDEX IF NOT EXISTS mobile_mood_link ON mobile_moods(entry)
+/*mobileMood*/SELECT score,reasons,note,entry FROM mobile_moods WHERE day=?
+/*mobileMoodDays*/SELECT day,score,reasons FROM mobile_moods WHERE day BETWEEN ? AND ? ORDER BY day
+/*mobileMoodLetters*/SELECT e.id,e.title,coalesce(d.mood,'') FROM entries e LEFT JOIN android_details d ON d.id=e.id WHERE e.kind=1 AND e.day=? ORDER BY e.rowid DESC LIMIT 31 OFFSET ?
+/*mobileMoodSave*/INSERT OR REPLACE INTO mobile_moods(day,score,reasons,note,entry) VALUES(?,?,?,?,?)
+/*mobileMoodDelete*/DELETE FROM mobile_moods WHERE day=?
+/*mobileMoodRestore*/UPDATE mobile_moods SET entry=? WHERE entry=?
+/*mobileInitReviews*/CREATE TABLE IF NOT EXISTS mobile_reviews(grain TEXT NOT NULL,day TEXT NOT NULL,body TEXT NOT NULL,finished INTEGER NOT NULL CHECK(finished IN (0,1)),PRIMARY KEY(grain,day))
+/*mobileReview*/SELECT body,finished FROM mobile_reviews WHERE grain=? AND day=?
+/*mobileReviewSave*/INSERT OR REPLACE INTO mobile_reviews(grain,day,body,finished) VALUES(?,?,?,?)
+/*mobileReviewDelete*/DELETE FROM mobile_reviews WHERE grain=? AND day=?
+/*mobileReviewIndex*/SELECT grain,day,substr(body,1,74),finished FROM mobile_reviews WHERE (?1='all' OR finished=0) ORDER BY day DESC,grain LIMIT 31 OFFSET ?2
+/*mobileInitMoments*/CREATE TABLE IF NOT EXISTS mobile_moments(id TEXT PRIMARY KEY,achieved TEXT NOT NULL DEFAULT '',hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0,1)))
+/*mobileInitMemoryDays*/CREATE TABLE IF NOT EXISTS mobile_memory_days(role TEXT NOT NULL,id TEXT NOT NULL,day TEXT NOT NULL,hidden INTEGER NOT NULL DEFAULT 0 CHECK(hidden IN (0,1)),PRIMARY KEY(role,id))
+/*mobileInitMoodBin*/CREATE TRIGGER IF NOT EXISTS store_review_version AFTER INSERT ON recycle WHEN new.reason IN ('deleted','conflict','task-details') BEGIN UPDATE mobile_moods SET entry='bin:'||new.ticket WHERE entry=new.id; UPDATE mobile_moments SET id='bin:'||new.ticket WHERE id=new.id; UPDATE mobile_memory_days SET id='bin:'||new.ticket WHERE id=new.id AND role='00000000000000000000000000000000'; END
+/*mobileInitMoodPurge*/CREATE TRIGGER IF NOT EXISTS purge_review_version AFTER DELETE ON recycle BEGIN UPDATE mobile_moods SET entry='' WHERE entry='bin:'||old.ticket; DELETE FROM mobile_moments WHERE id='bin:'||old.ticket; DELETE FROM mobile_memory_days WHERE id='bin:'||old.ticket AND role='00000000000000000000000000000000'; END
+/*mobileReviewRestore*/UPDATE mobile_moments SET id=? WHERE id=?
+/*mobileMemoryRestore*/UPDATE mobile_memory_days SET id=? WHERE id=? AND role='00000000000000000000000000000000'
+/*mobileHasNoteInfo*/SELECT 1 FROM mobile_tags WHERE owner=?1 UNION ALL SELECT 1 FROM mobile_moods WHERE entry=?1 UNION ALL SELECT 1 FROM mobile_moments WHERE id=?1 LIMIT 1
+/*mobileReviewVersion*/SELECT entry FROM mobile_moods WHERE entry<>'' UNION SELECT id FROM mobile_moments UNION SELECT id FROM mobile_memory_days WHERE role='00000000000000000000000000000000'
+/*mobileMoment*/SELECT achieved,hidden FROM mobile_moments WHERE id=?
+/*mobileMomentSave*/INSERT OR REPLACE INTO mobile_moments(id,achieved,hidden) VALUES(?,?,?)
+/*mobileMomentClear*/DELETE FROM mobile_moments WHERE id=?
+/*mobileMemoryDays*/SELECT id,day,hidden FROM mobile_memory_days WHERE role=?
+/*mobileMemoryDate*/INSERT OR REPLACE INTO mobile_memory_days(role,id,day,hidden) VALUES(?,?,?,?)
+/*mobileMemoryUnmark*/DELETE FROM mobile_memory_days WHERE role=? AND id=?
+/*mobileReviewGoals*/SELECT c.id,c.title,c.total,c.finished,coalesce(m.achieved,'') FROM studio_cards c LEFT JOIN mobile_moments m ON m.id=c.id WHERE c.kind=4 ORDER BY c.seq DESC LIMIT 31 OFFSET ?
+/*mobileReviewGoal*/SELECT total,finished FROM studio_cards WHERE id=? AND kind=4
+/*mobileReviewGoalOf*/SELECT CASE WHEN p.kind=4 THEN p.id ELSE p.parent END FROM entries e JOIN entries p ON p.id=e.parent WHERE e.id=? AND e.kind=3 AND p.kind IN(4,5)
+/*mobileReviewDays*/SELECT * FROM (SELECT coalesce(nullif(m.achieved,''),c.day) AS d,c.kind AS k,c.id AS id,c.title AS title,c.brief AS brief,c.done AS done,c.total AS total,c.finished AS finished,c.start AS clock FROM studio_cards c LEFT JOIN mobile_moments m ON c.kind=4 AND m.id=c.id WHERE coalesce(nullif(m.achieved,''),c.day) BETWEEN ?1 AND ?2 UNION ALL SELECT DISTINCT e.day,7,h.id,h.title,'',1,0,0,'' FROM entries e JOIN entries h ON h.id=substr(e.body,13) WHERE e.kind=2 AND length(e.body)=44 AND substr(e.body,1,12)='#ED10:check:' AND h.kind=2 AND h.body IN ('#ED10:habit','#ED10:archive') AND e.day BETWEEN ?1 AND ?2 UNION ALL SELECT day,8,'',score,reasons,0,0,0,'' FROM mobile_moods WHERE day BETWEEN ?1 AND ?2) WHERE instr(?3,CAST(k AS TEXT))>0 ORDER BY d DESC,clock DESC,k,title,id LIMIT 31 OFFSET ?4
+/*mobileMoments*/SELECT c.id,c.kind,c.title,c.brief,coalesce(nullif(m.achieved,''),c.day) AS d,CASE WHEN ?3='1' THEN (SELECT count(*) FROM mobile_assets f WHERE f.owner=c.id AND f.linked=1 AND f.mime LIKE 'image/%') ELSE 0 END AS photos,coalesce(m.hidden,0) AS hidden FROM studio_cards c LEFT JOIN mobile_moments m ON m.id=c.id WHERE ((?4='0' AND coalesce(m.hidden,0)=0 AND substr(coalesce(nullif(m.achieved,''),c.day),6)=?1 AND coalesce(nullif(m.achieved,''),c.day)<?2) OR (?4='1' AND m.hidden=1)) AND (?4='1' OR c.kind=1 OR (c.kind=4 AND m.achieved<>'') OR (?3='1' AND EXISTS(SELECT 1 FROM mobile_assets f WHERE f.owner=c.id AND f.linked=1 AND f.mime LIKE 'image/%'))) ORDER BY d DESC,c.seq DESC LIMIT 31 OFFSET ?5
+/*mobileMemoryMark*/SELECT id,day,hidden FROM mobile_memory_days WHERE role=? AND id=?

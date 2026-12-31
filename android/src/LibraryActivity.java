@@ -10,7 +10,7 @@ import android.widget.*;
 import java.util.concurrent.*;
 import java.util.function.*;
 
-/** Private, native document picker and attachment manager. No grants or file data in saved state. */
+/** Native private pages. No grants, drafts or file data in saved state. */
 public final class LibraryActivity extends PrivateActivity {
     Glass g;
     LinearLayout body;
@@ -22,9 +22,10 @@ public final class LibraryActivity extends PrivateActivity {
     private boolean busy,started;
     private RecordTransfer transfer;
     private FileLibrary files;
+    private ReviewHub review;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private AutoCloseable pendingResource;
-    @Override protected int initialModules(){return NOTES|ARCHIVE|MEDIA;}
+    @Override protected int initialModules(){return getIntent().getBooleanExtra("review",false)?NOTES:NOTES|ARCHIVE|MEDIA;}
     @Override protected void onCreate(Bundle state){
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
@@ -59,13 +60,14 @@ public final class LibraryActivity extends PrivateActivity {
         setContentView(root);
         if(Build.VERSION.SDK_INT>=33)getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
             android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT,this::onBackPressed);
-        if(getIntent().getBooleanExtra("files",false))files=new FileLibrary(this);
+        if(getIntent().getBooleanExtra("review",false))review=new ReviewHub(this,getIntent().getStringExtra("day"));
+        else if(getIntent().getBooleanExtra("files",false))files=new FileLibrary(this);
         else transfer=new RecordTransfer(this);
     }
     @Override protected void resumePrivate(){
         if(started)return;
         started=true;
-        if(files!=null)files.load();else transfer.start();
+        if(review!=null)review.open();else if(files!=null)files.load();else transfer.start();
     }
     @Override public void onBackPressed(){if(!busy&&accessible()&&back!=null)back.run();}
     @Override protected void resultPrivate(int request,int result,Intent data){
@@ -116,7 +118,16 @@ public final class LibraryActivity extends PrivateActivity {
     }
     <T> void work(String label,Work<T> job,Consumer<T> ok,Runnable failed){
         if(busy||!accessible()||isFinishing())return;
-        busy=true;progress.setText(label);overlay.setVisibility(View.VISIBLE);overlay.requestFocus();
+        busy=true;progress.setText(label);
+        Runnable showProgress=()->{
+            if(!busy||isDestroyed()||isFinishing())return;
+            overlay.setAlpha(1);overlay.setVisibility(View.VISIBLE);overlay.requestFocus();
+        };
+        if(review!=null){
+            overlay.setAlpha(0);overlay.setVisibility(View.VISIBLE);
+            overlay.postDelayed(showProgress,180);
+        }
+        else showProgress.run();
         stack.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
         worker.execute(()->{
             T result=null;Exception error=null;
@@ -124,6 +135,7 @@ public final class LibraryActivity extends PrivateActivity {
             catch(Exception ex){error=ex;}
             T value=result;Exception issue=error;
             runOnUiThread(()->{
+                overlay.removeCallbacks(showProgress);
                 AutoCloseable resource=value instanceof AutoCloseable?(AutoCloseable)value:null;
                 if(isDestroyed()||isFinishing()){closeQuietly(resource);return;}
                 pendingResource=resource;
@@ -137,6 +149,7 @@ public final class LibraryActivity extends PrivateActivity {
                         issue instanceof RecordExchange.UndoChanged?"记录已改动、正在专注或有新关联。整批保留，未撤销。":
                         issue instanceof RecordFiles.Changed?"内容或访问权限已变更，请刷新后再试。":
                         issue instanceof android.database.sqlite.SQLiteFullException?"本机空间不足，无法保存。":
+                        review!=null?"请重新打开回顾，检查本机可用空间和访问权限。":
                         issue instanceof SecurityException?"无法访问所选的文件，请重新选择。":"操作未完成，请检查文件格式、可用空间和访问权限。";
                     if(!isFinishing())show(new AlertDialog.Builder(this).setTitle("未能完成操作").setMessage(msg).setPositiveButton("知道了",null));
                 });
@@ -169,6 +182,9 @@ public final class LibraryActivity extends PrivateActivity {
         TextView a=text(label,16,g.accent,true);a.setGravity(Gravity.CENTER);a.setMinWidth(g.dp(48));
         tap(a,run);pad(a,10,9);return a;
     }
+    boolean ready(){return accessible()&&!busy&&!isFinishing();}
+    int readingPosition(){return scroll.getScrollY();}
+    void restorePosition(int y){scroll.post(()->{if(ready())scroll.scrollTo(0,y);});}
     void page(String title,Runnable previous){
         back=previous;head.removeAllViews();body.removeAllViews();foot.removeAllViews();
         scroll.scrollTo(0,0);
@@ -178,6 +194,12 @@ public final class LibraryActivity extends PrivateActivity {
         TextView name=flex(head,text(title,19,g.ink,true));name.setGravity(Gravity.CENTER);
         if(Build.VERSION.SDK_INT>=28)name.setAccessibilityHeading(true);
         head.addView(new android.widget.Space(this),g.dp(48),1);
+    }
+    void headerAction(String name,String icon,Runnable action){
+        head.removeViewAt(head.getChildCount()-1);
+        TextView button=action("",action);button.setContentDescription(name);
+        button.setCompoundDrawablesWithIntrinsicBounds(g.icon(icon,23,g.accent),null,null,null);
+        head.addView(button,-2,-2);
     }
     void mainAction(String caption,boolean enabled,Runnable run){
         foot.removeAllViews();

@@ -360,6 +360,7 @@ public class LifeActivity extends PrivateActivity {
             device.setCompoundDrawablePadding(g.dp(5));device.setContentDescription("设备与设置，"+device.getText());
             inboxBell=add(hdr,icon("bell","通知中心",this::notices),-2,0,0);updateBell();
         }
+        if(tab>=1&&tab<=3)add(hdr,action("回顾",false,this::review),-2,0,0);
         if(tab==6&&calendarMode!=PlannerCalendar.LIST)
             add(hdr,icon("plus","在所选日期新建日程",()->newSlot(6,day,"","")),-2,0,0);
         add(hdr,icon("search","搜索",this::search),-2,0,0).setTag("search");
@@ -498,6 +499,10 @@ public class LifeActivity extends PrivateActivity {
         pad(add(content,text("长按首页的更多按钮也能开启。退出隐私模式需要手机锁屏密码。",13,muted,false),-1,0,7),12,0);
         menu.setContentView(scroll);menu.setOnDismissListener(d->syncBadge=null);menu.show();
         window.setLayout(Math.min(getResources().getDisplayMetrics().widthPixels,g.dp(560)),-2);
+    }
+    private void review(){
+        launchModule(NOTES,()->startActivityForResult(new Intent(this,LibraryActivity.class)
+            .putExtra("review",true).putExtra("day",day.toString()),81));
     }
     private void library(boolean files){
         launchModule(NOTES|ARCHIVE|MEDIA,()->startActivityForResult(
@@ -649,6 +654,7 @@ public class LifeActivity extends PrivateActivity {
             try{store.atomic(()->{
                 if(!version.equals(store.revision())||!Arrays.equals(store.one(id),row))throw new TaskPlan.Changed();
                 store.change("toggle",id);
+                if(done)ReviewStore.taskFinished(store,id);
             });}catch(RuntimeException e){note("待办已有变化，请重新打开");draw();return;}
             after.run();
         };
@@ -768,7 +774,7 @@ public class LifeActivity extends PrivateActivity {
         try{
             store.atomic(()->{
                 for(String[] row:rows)if(!Arrays.equals(row,store.one(row[0]))||
-                    store.flags(row[0])!=0||store.hasFiles(row[0])||store.hasTags(row[0])||TaskPlan.annotated(store,row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
+                    store.flags(row[0])!=0||store.hasFiles(row[0])||store.hasNoteInfo(row[0])||TaskPlan.annotated(store,row[0])||store.record("androidAnnotated",row[0])!=null||row[0].equals(timer.task()))throw new IllegalStateException();
                 for(String[] row:rows)store.execute("delete",row[0]);
             });
         }catch(RuntimeException ex){note("无法撤销，请检查记录是否已修改");return;}
@@ -1452,6 +1458,12 @@ public class LifeActivity extends PrivateActivity {
         if(req==80||req==81){
             if(req==81&&code==RESULT_OK)refresh();
             if(code==RESULT_OK&&data!=null){
+                String review=data.getStringExtra("reviewTarget");
+                if(req==81&&JournalActivity.reviewMask(review)!=0){
+                    launchModule(CHAT|JournalActivity.reviewMask(review),()->startActivityForResult(
+                        new Intent(this,JournalActivity.class).putExtra("companion",true).putExtra("reviewTarget",review),80));
+                    return;
+                }
                 String id=data.getStringExtra("entry");
                 if(id!=null&&!id.isEmpty()){String[] row=store.one(id);if(row!=null)edit(row,true);}
             }

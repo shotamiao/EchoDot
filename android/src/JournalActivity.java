@@ -23,15 +23,25 @@ public final class JournalActivity extends PrivateActivity {
     private WebView web;
     private ChatVault chats;
     private boolean companion;
-    private volatile String target="";
+    private volatile String target="",review="";
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     private volatile HttpsURLConnection active;
 
-    @Override protected int initialModules(){return getIntent().getBooleanExtra("companion",false)?CHAT:NOTES;}
+    static int reviewMask(String key){
+        if(key==null)return 0;
+        if(key.matches("entry:[0-9a-f]{32}"))return NOTES;
+        if(key.matches("memory:[0-9a-f]{32}:[0-9a-f]{32}"))return MEMORY;
+        return 0;
+    }
+    @Override protected int initialModules(){
+        return getIntent().getBooleanExtra("companion",false)?CHAT|reviewMask(getIntent().getStringExtra("reviewTarget")):NOTES;
+    }
     @Override protected void createPrivate(Bundle state){
         chats=new ChatVault(getApplicationContext());
         companion=getIntent().getBooleanExtra("companion",false);
+        String source=getIntent().getStringExtra("reviewTarget");
+        if(companion&&reviewMask(source)!=0)review=source;
         String link=getIntent().getStringExtra("target");
         if(companion&&link!=null&&link.matches("[0-9a-f]{32}:[0-9a-f]{32}:([0-9a-f]{32})?")){
             target=link;getIntent().removeExtra("target");
@@ -96,6 +106,10 @@ public final class JournalActivity extends PrivateActivity {
         @JavascriptInterface public boolean openChat(){return companion;}
         @JavascriptInterface public String searchTarget(){
             String link=target;target="";return link;
+        }
+        @JavascriptInterface public String reviewTarget(){
+            if(stopped||!allowed(CHAT|reviewMask(review)))return "";
+            String link=review;review="";return link;
         }
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
