@@ -232,12 +232,14 @@ async function previewSend(){
   companion?.flush();
   if(!draft.trim())return notify('请先写下想法或选择一条记录');
   const question=draft.trim(),parent=target,role=companion?.current();
+  if(companion?.care?.stopCommand(question))return companion.care.stop(unchanged);
   const local=companion&&!draftReplay&&conversationStyle.command(question);
   if(local)return conversationStyle.choose(local,0,true);
   const tone=companion&&mode==='talk'?conversationStyle.prompt(question):null;
   const canAdd=mobileLife&&role?.life&&!companion.temporary;
   const kind=mode==='talk'&&canAdd&&!conversationStyle.quiet&&tone?.intent==='normal'&&
     !draftReplay&&!draftSources.length&&!mem.size&&lifeAssistant.wants(question)?'life':mode;
+  const ticket=kind==='talk'&&!draftReplay?companion?.care?.ticket():null;
   if(kind==='life'&&!canAdd)throw Error('请先切换到允许使用生活助手的普通会话。');
   if(kind!=='life'&&mem.size){
     const valid=new Map(await memoryCall('memory'));
@@ -295,6 +297,7 @@ async function previewSend(){
     }
     if(!p.isConnected||shade.hidden||preview.textContent!==prompt||!unchanged())return;
     if(companion&&!companion.temporary)companion.assertCurrent();
+    const delay=kind==='talk'&&companion?conversationStyle.pace:0;
     const token=++requestToken;pendingAI=true;mem.clear();answerText='';
     try{
       await render();
@@ -302,6 +305,7 @@ async function previewSend(){
       await checkSources(references);
       if(token!==requestToken)return;
       if(companion&&!companion.temporary)companion.assertCurrent();
+      const started=performance.now();
       const body=JSON.stringify(payload(cfg,prompt));
       const [[raw]]=profile
         ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body)
@@ -309,7 +313,13 @@ async function previewSend(){
       if(token!==requestToken)return;
       let reply;
       try{reply=extract(cfg[0],raw);}catch{throw Error('服务返回的内容无法读取，请核对接口格式。');}
-      if(companion)companion.saveReply(question,reply,kind,parent,references,meta);
+      const wait=delay-(performance.now()-started);
+      if(wait>0)await new Promise(resolve=>setTimeout(resolve,wait));
+      if(token!==requestToken)return;
+      if(companion){
+        companion.saveReply(question,reply,kind,parent,references,meta);
+        if(ticket)companion.care.answered(ticket);
+      }
       else{answerText=reply;lastPrompt=question;answerMode=kind;answerTarget=parent;}
     }finally{if(token===requestToken){pendingAI=false;if(page==='ai')await render();}}
   },'primary');

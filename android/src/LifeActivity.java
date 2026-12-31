@@ -335,6 +335,10 @@ public class LifeActivity extends PrivateActivity {
             if(active.contains(d.toString()))point.setBackground(g.fill(on?paper:accent,4,0));
         }
     }
+    void openCheckIn(String id){
+        launchModule(CHAT,()->startActivityForResult(new Intent(this,JournalActivity.class)
+            .putExtra("companion",true).putExtra("checkIn",id),80));
+    }
     void journal(boolean chat){
         Bundle args=new Bundle();
         args.putBoolean("companion",chat);

@@ -11,9 +11,15 @@ public final class LifeReminder extends BroadcastReceiver {
     private static volatile java.lang.ref.WeakReference<Runnable> listener=new java.lang.ref.WeakReference<>(null);
     static void listen(Runnable action){listener=new java.lang.ref.WeakReference<>(action);}
     static void unlisten(Runnable action){if(listener.get()==action)listener.clear();}
+    private static volatile java.lang.ref.WeakReference<Runnable> careListener=new java.lang.ref.WeakReference<>(null);
+    static void listenCare(Runnable action){careListener=new java.lang.ref.WeakReference<>(action);}
+    static void unlistenCare(Runnable action){if(careListener.get()==action)careListener.clear();}
     private static void changed(){
         Runnable action=listener.get();
-        if(action!=null)new android.os.Handler(android.os.Looper.getMainLooper()).post(action);
+        android.os.Handler main=new android.os.Handler(android.os.Looper.getMainLooper());
+        if(action!=null)main.post(action);
+        Runnable refresh=careListener.get();
+        if(refresh!=null)main.post(refresh);
     }
     static final String OPEN="me.echodot.REMINDERS";
     static SharedPreferences prefs(Context c){return c.getSharedPreferences("reminders",0);}
@@ -44,11 +50,13 @@ public final class LifeReminder extends BroadcastReceiver {
             if(!care)db.execute("mobileRemove","care");
             else if(!visit.isAfter(now)){
                 String[] last=db.record("mobileExtraDay","care");
-                if(last==null||!day.equals(last[0]))db.execute("mobileExtra","care",visit.format(FORMAT),"1",day);
+                if(last==null||!day.equals(last[0]))db.execute("mobileExtra","care",visit.format(FORMAT),CareClock.quiet()||PrivateActivity.shielding(c)?"3":"1",day);
             }
             db.execute("mobileQuietItems");
             if(!p.getBoolean("devices",true))db.execute("mobileQuietDevices");
         });
+        LocalDateTime checkIn=null;
+        try{checkIn=CareClock.schedule(c,db,now);}catch(RuntimeException ignored){} // Never block a life alarm.
         NotificationManager nm=c.getSystemService(NotificationManager.class);
         LocalDateTime until=quietUntil(c,now);
         boolean pending=has(db,"mobilePending");
@@ -74,6 +82,7 @@ public final class LifeReminder extends BroadcastReceiver {
             if(wake==null||daily.isBefore(wake))wake=daily;
         }
         if(pending&&until!=null&&(wake==null||until.isBefore(wake)))wake=until;
+        if(checkIn!=null&&(wake==null||checkIn.isBefore(wake)))wake=checkIn;
         AlarmManager manager=c.getSystemService(AlarmManager.class);
         PendingIntent intent=PendingIntent.getBroadcast(c,707,new Intent(c,LifeReminder.class),PendingIntent.FLAG_IMMUTABLE);
         if(wake==null){manager.cancel(intent);return;}

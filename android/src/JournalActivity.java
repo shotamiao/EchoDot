@@ -24,7 +24,10 @@ public final class JournalActivity extends PrivateActivity {
     private ChatVault chats;
     private ChatText documents;
     private boolean companion;
-    private volatile String target="",review="";
+    private volatile String target="",review="",checkIn="";
+    private final Runnable refreshCare=()->{
+        if(web!=null&&accessible())web.evaluateJavascript("if(window.refreshCare)window.refreshCare()",null);
+    };
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     // A slow provider must never serialize vault reads, the back action or local edits.
@@ -61,6 +64,10 @@ public final class JournalActivity extends PrivateActivity {
         chats=new ChatVault(getApplicationContext());
         documents=new ChatText(this,chats,worker);
         companion=getIntent().getBooleanExtra("companion",false);
+        String notice=getIntent().getStringExtra("checkIn");
+        if(companion&&notice!=null&&notice.matches("checkin:[0-9a-f]{32}")){
+            checkIn=notice;getIntent().removeExtra("checkIn");
+        }
         String source=getIntent().getStringExtra("reviewTarget");
         if(companion&&reviewMask(source)!=0)review=source;
         String link=getIntent().getStringExtra("target");
@@ -102,15 +109,19 @@ public final class JournalActivity extends PrivateActivity {
     }
     @Override public void onBackPressed(){if(!accessible())return;if(web!=null)web.evaluateJavascript("window.studioBack?studioBack():Journal.post('0|back')",null);else finish();}
     @Override protected void pausePrivate(){
+        LifeReminder.unlistenCare(refreshCare);
         if(web!=null){web.evaluateJavascript("if(window.flushJournal)flushJournal()",null);web.onPause();}
     }
-    @Override protected void resumePrivate(){if(web!=null)web.onResume();}
+    @Override protected void resumePrivate(){
+        LifeReminder.listenCare(refreshCare);
+        if(web!=null){web.onResume();refreshCare.run();}
+    }
     @Override protected void resultPrivate(int req,int code,Intent data){
         if(documents!=null)documents.result(req,code,data);
         if(req==87&&code==RESULT_OK&&web!=null)web.evaluateJavascript("if(page!=='ai')render()",null);
     }
     @Override public void onDestroy(){
-        stopped=true;worker.shutdownNow();
+        stopped=true;LifeReminder.unlistenCare(refreshCare);CareClock.quiet(this,0);worker.shutdownNow();
         for(Call call:requests.values())call.cancel();
         network.shutdownNow();requests.clear();
         if(web!=null){web.removeJavascriptInterface("Journal");web.stopLoading();web.destroy();web=null;}
@@ -147,6 +158,27 @@ public final class JournalActivity extends PrivateActivity {
         @JavascriptInterface public String reviewTarget(){
             if(stopped||!allowed(CHAT|reviewMask(review)))return "";
             String link=review;review="";return link;
+        }
+        @JavascriptInterface public boolean supportsCare(){return true;}
+        @JavascriptInterface public String careTarget(){
+            if(stopped||!allowed(CHAT))return "";
+            String link=checkIn;checkIn="";return link;
+        }
+        @JavascriptInterface public void quietUntil(String timestamp){
+            if(stopped||timestamp==null||!timestamp.matches("[0-9]{1,14}"))return;
+            if(CareClock.quiet(JournalActivity.this,Long.parseLong(timestamp))){
+                try{worker.execute(()->LifeReminder.schedule(getApplicationContext()));}
+                catch(RejectedExecutionException ignored){}
+            }
+        }
+        @JavascriptInterface public void reconcileCare(){
+            if(stopped||!allowed(CHAT))return;
+            try{worker.execute(()->{
+                if(stopped||!allowed(CHAT))return;
+                try(LifeStore db=new LifeStore(getApplicationContext())){
+                    new CareRequests(JournalActivity.this,db,chats).reconcile();
+                }catch(Exception ignored){} // Never roll back a successful vault edit.
+            });}catch(RejectedExecutionException ignored){}
         }
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
@@ -201,7 +233,9 @@ public final class JournalActivity extends PrivateActivity {
                 if(!id.isEmpty()&&!id.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
                 runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("entry",id));finish();});return;
             }
-            if(op.matches("lifeStates|lifeAdd|lifeUndo")){
+            if(op.startsWith("care")){
+                new CareRequests(this,db,chats).dispatch(op,a,result);
+            }else if(op.matches("lifeStates|lifeAdd|lifeUndo")){
                 LifeAssistant.dispatch(db,chats,op,a,result,getSharedPreferences("life_focus",0).getString("task",""));
             }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);

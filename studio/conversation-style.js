@@ -23,8 +23,11 @@ const conversationStyle=(()=>{
   let selected='',quiet=null,timer=0;
   const prefs=()=>companion.temporary?{}:companion.current().settings||{};
   const active=()=>selected||(Object.prototype.hasOwnProperty.call(styles,prefs().usual)?prefs().usual:'normal');
+  function syncQuiet(){
+    window.Journal?.quietUntil?.(String(!quiet?0:quiet.duration?quiet.at+quiet.duration*60000:9999999999999));
+  }
   function reset(){
-    selected='';quiet=null;clearTimeout(timer);timer=0;
+    selected='';quiet=null;clearTimeout(timer);timer=0;syncQuiet();
   }
   function prompt(text){
     const cfg=prefs(),plain=text.split('\n').filter(l=>!l.trimStart().startsWith('>')).join('\n');
@@ -57,11 +60,12 @@ const conversationStyle=(()=>{
     const group=div(p,'preference-rows');
     const usual=selectRow(group,'平时怎么聊',Object.entries(styles).map(([k,v])=>[k,v[0]]),cfg.usual);
     const options=reply.map(([key,title,values])=>[key,selectRow(group,title,values.map(v=>[v,v]),cfg[key])]);
+    const pace=selectRow(group,'回复间隔',[['0','立即显示'],['3','至少 3 秒'],['8','至少 8 秒'],['15','至少 15 秒']],cfg.pace);
     const relation=field(p,'相处方式',cfg.relationship||'',180,'area','比如，像刚认识的朋友，慢慢熟悉');
     const limits=field(p,'交流边界',cfg.limits||'',240,'area','比如，不用亲昵称呼，不追问私事');
     sub(p,'相处方式和交流边界会显示在对话发送预览中。');
     btn(p,'保存偏好',()=>{
-      const settings={...cfg,usual:usual.value,relationship:relation.value.trim(),limits:limits.value.trim()};
+      const settings={...cfg,usual:usual.value,pace:pace.value,relationship:relation.value.trim(),limits:limits.value.trim()};
       for(const [key,option] of options)settings[key]=option.value;
       return apply(settings);
     },'primary');
@@ -119,7 +123,7 @@ const conversationStyle=(()=>{
       quiet=null;
       if(value!=='resume')selected=value;
     }
-    mode='talk';target='';companion.schedule();
+    syncQuiet();mode='talk';target='';companion.schedule();
     return render();
   }
   function sheet(){
@@ -161,7 +165,7 @@ const conversationStyle=(()=>{
     const tick=()=>{
       if(!line.isConnected||!quiet)return;
       if(quiet.duration&&Date.now()-quiet.at>=quiet.duration*60000){
-        quiet=null;label.textContent='本次陪伴已结束';
+        quiet=null;syncQuiet();window.refreshCare?.();label.textContent='本次陪伴已结束';
         const input=dock.querySelector('textarea');
         if(input)input.placeholder=mode==='talk'?'和'+companion.current().name+'说说话…':modes[mode][1];
         button.textContent='知道了';return;
@@ -176,5 +180,6 @@ const conversationStyle=(()=>{
     if(!document.hidden&&quiet)conversationStyle.tick?.();
   });
   return {sheet,profile,preferences,command,prompt,choose,show,reset,selectRow,
+    get pace(){const n=Number(prefs().pace);return [3,8,15].includes(n)?n*1000:0;},
     get quiet(){return !!quiet;},get label(){return quiet?'安静陪伴':styles[active()][0];}};
 })();

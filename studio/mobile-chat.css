@@ -116,3 +116,13 @@
 .mobile-journal .metrics b{font-weight:600}
 .mobile-journal .chart button{border-radius:7px 7px 1px 1px}
 .mobile-journal .habit .dot.active{background:#13775c;color:white}
+.pocket [hidden]{display:none!important}
+.pocket .care-inset{display:flex;align-items:center;flex-wrap:wrap;gap:0 4px;border-top:1px solid var(--line);padding:2px 0 2px 8px;font-size:15px}
+.pocket .care-inset span{flex:1 1 10em;line-height:1.45;padding:6px 0}
+.pocket .care-inset button{min-height:48px;min-width:44px;padding:8px;color:var(--accent);background:transparent;font-size:15px}
+.pocket .care-inset svg{width:21px;height:21px}
+.pocket .care-times{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,136px),1fr));gap:10px}
+.pocket .care-times label,.pocket #panel input[type=datetime-local],.pocket #panel input[type=time]{min-width:0;max-width:100%}
+.pocket #panel .care-event{display:grid;justify-content:stretch;text-align:start;gap:3px;padding:12px 15px;background:var(--paper);border-radius:0;min-height:60px;overflow-wrap:anywhere;color:var(--ink)}
+.pocket #panel .care-event strong{font-size:16px;font-weight:500}
+.pocket #panel .care-event span{font-size:14px;color:var(--muted)}

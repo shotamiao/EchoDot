@@ -114,14 +114,14 @@ final class NoticeCenter extends Dialog {
         if(id.equals("charge"))nm.cancel(61);
     }
     private void item(String[] r){
-        String id=r[0];boolean extra=r[2]==null,care=id.equals("care"),silent="1".equals(r[4]);
+        String id=r[0];boolean extra=r[2]==null,checkIn=id.startsWith(CareClock.PREFIX),care=checkIn||id.equals("care"),silent="1".equals(r[4]);
         if(!extra&&Integer.parseInt(r[2])<3&&!host.allowed(PrivateActivity.NOTES)){
             LinearLayout locked=group();
             locked.addView(button("记录已锁定 · 验证后查看",()->host.requireModules(PrivateActivity.NOTES,this::render)));
             return;
         }
         String kind=extra?(care?"陪伴":"设备"):LifeStore.TYPES[Integer.parseInt(r[2])];
-        String title=extra?(care?"今天过得怎么样？":"查看设备电量"):r[3];
+        String title=checkIn?"约好的问候":extra?(care?"今天过得怎么样？":"查看设备电量"):r[3];
         if(id.startsWith("fleet:"))for(FleetData device:Fleet.rows)
             if(id.equals("fleet:"+device.id))title=device.name+" · 低电量";
         LocalDateTime at=LocalDateTime.parse(r[1],LifeReminder.FORMAT);
@@ -134,6 +134,7 @@ final class NoticeCenter extends Dialog {
         open.setBackground(g.touch(0,10));b.addView(open);
         open.setOnClickListener(v->{
             if(!host.accessible())return;
+            if(checkIn){dismiss();host.openCheckIn(id);return;}
             if(extra){dismissItem(id);changed();}
             dismiss();
             if(care)host.journal(true);else if(extra)host.devices();else host.openFoundEntry(id,0);
@@ -143,7 +144,7 @@ final class NoticeCenter extends Dialog {
             host.changeTaskCompletion(id,true,this::changed);
         }));
         if(tab==0){
-            flex(actions,button("稍后",()->showPrivate(new AlertDialog.Builder(host).setTitle("稍后提醒")
+            if(!checkIn)flex(actions,button("稍后",()->showPrivate(new AlertDialog.Builder(host).setTitle("稍后提醒")
                 .setItems(new String[]{"10 分钟后","1 小时后","明早 9 点"},(d,n)->{
                     if(!host.accessible())return;
                     LocalDateTime now=LocalDateTime.now();
@@ -204,8 +205,8 @@ final class NoticeCenter extends Dialog {
             quiet.addView(text("可跨午夜。期间只收进通知中心，结束时合并提示尚未处理的提醒。",13,g.secondary,false));
         }
         LinearLayout care=group();
-        option(care,"每日陪伴提醒",prefs.getBoolean("care",false),on->prefs.edit().putBoolean("care",on).apply());
+        option(care,"每日陪伴入口提醒",prefs.getBoolean("care",false),on->prefs.edit().putBoolean("care",on).apply());
         if(prefs.getBoolean("care",false))time(care,"每天","visit","20:00");
-        care.addView(text("点开问候继续聊天。仅在本机定时提醒，不会自动联系模型。",13,g.secondary,false));
+        care.addView(text("这里只提醒你打开陪伴。约定某个角色的问候，请在陪伴页打开「主动关心」。",13,g.secondary,false));
     }
 }

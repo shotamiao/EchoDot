@@ -22,6 +22,7 @@ function mobileComposer(stack,conversation,life,temp){
       }
       if(mode!=='life')btn(actions,'引用记录',pickNote,'','calendar');
     }
+    if(!temp&&companion.care)btn(p,'主动关心',companion.care.settings,'sheet-action','history');
     if(!temp)btn(p,'上下文与摘要',()=>companion.context.open(),'sheet-action','review');
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,'记忆库',()=>memories(false),'sheet-action','pen');
@@ -35,6 +36,7 @@ function mobileComposer(stack,conversation,life,temp){
       mem.clear();companion.schedule();keepCompanion();return render();
     },'sheet-action','close');
   }
+  if(!temp)companion.care?.attach(dock);
   conversationStyle.show(dock);
   if(mode!=='talk'||mem.size){
     const info=div(dock,'line mode-info');

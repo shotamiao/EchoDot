@@ -256,6 +256,7 @@ final class LifeStore implements AutoCloseable {
         try{
             if(!record("state")[0].isEmpty())throw new Linked();
             execute("mute");
+            execute("mobileCareForgetEvents");
             // Restoring an older or unrelated record with a reused ID must not attach a local file.
             db.execSQL("CREATE TEMP TABLE saved_owners AS SELECT id,kind,title,body FROM entries WHERE id IN (SELECT owner FROM mobile_assets WHERE linked=1)");
             db.execSQL("CREATE UNIQUE INDEX saved_owners_key ON saved_owners(id)");

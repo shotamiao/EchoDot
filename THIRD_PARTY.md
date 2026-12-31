@@ -65,6 +65,10 @@
 
 [UsageLedger.java](android/src/UsageLedger.java) 使用 Android [UsageStatsManager](https://developer.android.com/reference/android/app/usage/UsageStatsManager) 与 [UsageEvents.Event](https://developer.android.com/reference/android/app/usage/UsageEvents.Event) 实现本机采集和跨日汇总。[UsageActivity.java](android/src/UsageActivity.java) 的报告、应用分类和时间预算参考 [Apple 屏幕时间](https://support.apple.com/zh-cn/guide/iphone/iphbfa595995/27/ios/27) 的信息层级。界面和统计库由 EchoDot 实现，未引入 Apple 资源或 WHPH 的传输模块。
 
+## Android 主动关心
+
+2026-12-31 更新。[care.js](studio/care.js) 与 [CareClock.java](android/src/CareClock.java) 移植 EchoDot Windows [chat_care.py](fluent/chat_care.py) 的日期范围识别、问候时间建议、停止指令、回复间隔、免打扰和限额规则。Android 复用 [LifeReminder](android/src/LifeReminder.java) 和通知中心，用本机编号关联日程和会话。沿用下文 Jetchat、Kelivo 的聊天工具交互参考，未引入新的第三方依赖。
+
 ## Android 陪伴方式与摘要
 
 2026-12-31 更新。[conversation-style.js](studio/conversation-style.js) 复用 EchoDot [chat.py](fluent/chat.py) 的倾听与建议判断、偏好字段，以及 [chat_quiet.py](fluent/chat_quiet.py) 的独立指令判断。[thread-context.js](studio/thread-context.js) 把 [chat_context.py](fluent/chat_context.py) 的按句摘录、相邻字符匹配和上下文预算移植到 Android 端。只在本机检查候选问答，分开预览近期问答与摘要。更改引用后用会话版本排除依赖旧内容的回复。

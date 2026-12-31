@@ -30,7 +30,7 @@ function createCompanion(port){
   function init(){
     if(book)return;
     book=read('root')||{revision:0,active:original,roles:[role(original,'小铃','',true)]};
-    try{restore();}catch(e){book=null;throw e;}
+    try{restore();port.reconcileCare?.();}catch(e){book=null;throw e;}
   }
   // A failed transaction leaves the old index and composer intact.
   function change(edit,opening=false){
@@ -50,6 +50,7 @@ function createCompanion(port){
     if(!port.chatWrite(String(book.revision),JSON.stringify(writes)))
       throw Error('保存失败，请检查存储空间。若在其他窗口改过资料，请重新打开。');
     book=next;
+    if(opening)port.reconcileCare?.();
     for(const k of Object.keys(writes))cache.delete(k);
     return restored;
   }
@@ -133,6 +134,7 @@ function createCompanion(port){
     focusId=id;return render();
   }
   const context=createThreadContext({current,thread,message,change,key,idle,jump});
+  const care=createCheckIns({port,current,thread,message,idle,activate,jump,isTemp:()=>!!temp});
   function enterTemp(){
     idle();temp=[];restore();return render();
   }
@@ -240,6 +242,7 @@ function createCompanion(port){
     const actions=div(p,'sheet-tools');
     btn(actions,'回复与相处偏好',conversationStyle.preferences,'','settings');
     btn(actions,'我的资料与授权',conversationStyle.profile,'','pen');
+    if(care)btn(actions,'主动关心',care.settings,'','history');
     btn(actions,'记忆库',()=>memories(false),'','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');
@@ -259,7 +262,7 @@ function createCompanion(port){
           else btn(bar,'切换',()=>activate((_,w,next)=>next.active=r.id),'soft');
         }
         if(r.id!==original&&r.id!==book.active)btn(bar,r.archived?'恢复':'归档',()=>{
-          change((_,w,next)=>next.roles.find(x=>x.id===r.id).archived=!r.archived);draw();
+          change((_,w,next)=>next.roles.find(x=>x.id===r.id).archived=!r.archived);port.reconcileCare?.();draw();
         });
       }
       if(!rows.length)sub(list,'没有匹配的角色');
@@ -388,6 +391,7 @@ function createCompanion(port){
       const actions=div(p,'sheet-tools');
       btn(actions,'编辑后重发',()=>replay(false),'','pen');
       btn(actions,'再答一次',()=>replay(true),'','ai');
+      if(care)btn(actions,'稍后关心我',()=>care.schedule(item),'','history');
       if(port.chatText&&!item.privateContext&&!item.sources?.length){
         btn(actions,'复制提问',()=>output('question',item),'','task');
         btn(actions,'复制回复',()=>output('reply',item),'','task');
@@ -533,6 +537,6 @@ function createCompanion(port){
   }
   document.addEventListener('visibilitychange',()=>{if(document.hidden)try{flush();}catch(e){fail(e);}});
   window.addEventListener('pagehide',()=>{try{flush();}catch(e){fail(e);}});
-  return {init,openFound,fromReview,exitChat,preferences,context,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
+  return {init,openFound,fromReview,exitChat,preferences,context,care,assertCurrent,exportSheet,flush,schedule,current,saveReply,recent,memory,entries,draw,header,markSaved,resolveProfile,editCurrent:()=>editRole(current()),
     get temporary(){return !!temp;},get localMemory(){return current().id!==original;}};
 }

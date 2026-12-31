@@ -368,3 +368,36 @@
 /*mobileInitHabitCheckIndex*/CREATE INDEX IF NOT EXISTS mobile_habit_marks ON entries(day,body) WHERE kind=2 AND length(body)=44 AND substr(body,1,12)='#ED10:check:'
 /*mobileInitHabitTransition*/CREATE TRIGGER IF NOT EXISTS respect_habit_archive AFTER INSERT ON entries WHEN new.kind=2 AND new.body IN ('#ED10:habit','#ED10:archive') BEGIN INSERT OR REPLACE INTO mobile_habit_rules(habit,since,mask,interval_days,anchor,paused) SELECT new.id,date('now','localtime'),coalesce(r.mask,127),coalesce(r.interval_days,1),coalesce(r.anchor,new.day),CASE WHEN new.body='#ED10:archive' THEN 2 ELSE 0 END FROM (SELECT 1) seed LEFT JOIN mobile_habit_rules r ON r.habit=new.id AND r.since=(SELECT max(since) FROM mobile_habit_rules WHERE habit=new.id AND since<=date('now','localtime')) WHERE (new.body='#ED10:archive' AND coalesce(r.paused,0)<>2) OR (new.body='#ED10:habit' AND r.paused=2); END
 /*mobileGoalTasks*/SELECT id,title,day,done FROM entries WHERE kind=3 AND (parent=?1 OR parent IN (SELECT id FROM entries WHERE kind=5 AND parent=?1)) ORDER BY done,(day=''),day,rowid LIMIT 31 OFFSET ?2
+/*mobileInitCare*/CREATE TABLE IF NOT EXISTS mobile_care(role TEXT PRIMARY KEY,level INTEGER NOT NULL CHECK(level BETWEEN 0 AND 2),gap INTEGER NOT NULL,quota INTEGER NOT NULL,sleep TEXT NOT NULL,wake TEXT NOT NULL,pause TEXT NOT NULL,daily TEXT NOT NULL,last TEXT NOT NULL DEFAULT '',used INTEGER NOT NULL DEFAULT 0,seen TEXT NOT NULL DEFAULT '')
+/*mobileInitFollow*/CREATE TABLE IF NOT EXISTS mobile_follow(id TEXT PRIMARY KEY,role TEXT NOT NULL,session TEXT NOT NULL,turn TEXT NOT NULL,event TEXT NOT NULL,due TEXT NOT NULL,shown INTEGER NOT NULL DEFAULT 0)
+/*mobileInitFollowEvent*/CREATE UNIQUE INDEX IF NOT EXISTS care_event ON mobile_follow(role,event) WHERE event<>''
+/*mobileInitFollowTurn*/CREATE UNIQUE INDEX IF NOT EXISTS care_turn ON mobile_follow(role,turn) WHERE turn<>''
+/*mobileInitFollowRemove*/CREATE TRIGGER IF NOT EXISTS forget_checkin AFTER DELETE ON mobile_follow BEGIN DELETE FROM mobile_notices WHERE id=old.id; END
+/*mobileInitFollowDismiss*/CREATE TRIGGER IF NOT EXISTS dismiss_checkin AFTER UPDATE OF state ON mobile_notices WHEN new.id LIKE 'checkin:%' AND new.state=3 BEGIN DELETE FROM mobile_follow WHERE id=new.id; END
+/*mobileInitFollowRemoved*/CREATE TRIGGER IF NOT EXISTS remove_checkin_entry AFTER INSERT ON recycle WHEN new.kind=6 AND new.reason IN ('deleted','conflict') BEGIN DELETE FROM mobile_follow WHERE event=new.id; END
+/*mobileInitFollowPrivacy*/CREATE TRIGGER IF NOT EXISTS block_checkin AFTER INSERT ON entry_privacy BEGIN DELETE FROM mobile_follow WHERE event=new.id; END
+/*mobileCareRoles*/SELECT role,level,gap,quota,sleep,wake,pause,daily,last,used,seen FROM mobile_care WHERE level>0
+/*mobileCareConfig*/SELECT level,gap,quota,sleep,wake,pause,daily,last,used,seen FROM mobile_care WHERE role=?
+/*mobileCareSave*/INSERT OR REPLACE INTO mobile_care(role,level,gap,quota,sleep,wake,pause,daily,last,used,seen) VALUES(?,?,?,?,?,?,?,?,?,?,?)
+/*mobileCareCount*/UPDATE mobile_care SET last=?,used=? WHERE role=?
+/*mobileCareSeen*/UPDATE mobile_care SET seen=? WHERE role=?
+/*mobileCareRemove*/DELETE FROM mobile_follow WHERE id=? AND role=?
+/*mobileCareDailyOff*/UPDATE mobile_care SET level=1 WHERE role=? AND level=2
+/*mobileCareDisable*/UPDATE mobile_care SET level=0 WHERE role=?
+/*mobileCareReset*/DELETE FROM mobile_follow WHERE role=?
+/*mobileCareUnlink*/DELETE FROM mobile_follow WHERE role=? AND event<>''
+/*mobileCareForgetEvents*/DELETE FROM mobile_follow WHERE event<>''
+/*mobileCareClearShown*/DELETE FROM mobile_follow WHERE role=?1 AND shown=1 AND (session=?2 OR session='') AND id=?3
+/*mobileCareFind*/SELECT id,role,session,turn,event,due,shown FROM mobile_follow WHERE id=?
+/*mobileCareDailyDrop*/DELETE FROM mobile_follow WHERE role=? AND session='' AND event='' AND turn=''
+/*mobileCareDue*/SELECT id,role,session,turn,event,due,shown FROM mobile_follow WHERE role=? ORDER BY due,id
+/*mobileCarePut*/INSERT INTO mobile_follow(id,role,session,turn,event,due) VALUES(?,?,?,?,?,?)
+/*mobileCareShow*/UPDATE mobile_follow SET shown=1 WHERE id=?
+/*mobileCareMove*/UPDATE mobile_follow SET due=?,shown=0 WHERE id=?
+/*mobileCareScheduled*/SELECT f.id,f.role,f.session,f.turn,f.event,f.due,f.shown,CASE WHEN e.id IS NOT NULL THEN strftime('%Y-%m-%d %H:%M',e.day||' '||e.end,'+5 minutes') ELSE '' END FROM mobile_follow f LEFT JOIN readable_entries e ON e.id=f.event AND e.kind=6 WHERE f.role=? ORDER BY f.due,f.id
+/*mobileCareEvent*/SELECT strftime('%Y-%m-%d %H:%M',day||' '||end,'+5 minutes') FROM readable_entries WHERE id=? AND kind=6
+/*mobileCareEvents*/SELECT id,title,day,start,end,strftime('%Y-%m-%d %H:%M',day||' '||end,'+5 minutes') FROM readable_entries WHERE kind=6 AND day||' '||end>=?1 ORDER BY day,start,id LIMIT 31 OFFSET ?2
+/*mobileCareOne*/SELECT id FROM mobile_follow WHERE role=?1 AND ((?2<>'' AND turn=?2) OR (?3<>'' AND event=?3)) LIMIT 1
+/*mobileCareVisible*/SELECT id,session,turn,event,due FROM mobile_follow WHERE shown=1 AND role=?1 AND (session=?2 OR session='') ORDER BY (id=?3) DESC,due DESC LIMIT 1
+/*mobileCareClearNotices*/DELETE FROM mobile_notices WHERE id LIKE 'checkin:%' AND id NOT IN (SELECT id FROM mobile_follow WHERE shown=1)
+/*mobileCareSource*/SELECT e.title,e.day,e.start,e.end,e.body FROM mobile_follow f JOIN readable_entries e ON e.id=f.event AND e.kind=6 WHERE f.id=?1 AND f.role=?2 AND e.id=?3
