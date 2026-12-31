@@ -18,7 +18,22 @@ public final class LibraryActivity extends PrivateActivity {
     private ScrollView scroll;
     private FrameLayout overlay;
     private TextView progress;
-    private Runnable back;
+    private Runnable back,clockRefresh;
+    private final Runnable clockTick=new Runnable(){
+        @Override public void run(){
+            if(clockRefresh==null||isFinishing()||isDestroyed())return;
+            boolean visible=ready()&&hasWindowFocus();
+            if(visible)clockRefresh.run();
+            if(clockRefresh!=null&&!isFinishing()){
+                body.removeCallbacks(this);
+                body.postDelayed(this,visible?60050-System.currentTimeMillis()%60000:1500);
+            }
+        }
+    };
+    void watchClock(Runnable refresh){
+        clockRefresh=refresh;body.removeCallbacks(clockTick);
+        body.postDelayed(clockTick,60050-System.currentTimeMillis()%60000);
+    }
     private boolean busy,started;
     private RecordTransfer transfer;
     private FileLibrary files;
@@ -65,10 +80,11 @@ public final class LibraryActivity extends PrivateActivity {
         else transfer=new RecordTransfer(this);
     }
     @Override protected void resumePrivate(){
-        if(started)return;
+        if(started){if(clockRefresh!=null){body.removeCallbacks(clockTick);body.post(clockTick);}return;}
         started=true;
         if(review!=null)review.open();else if(files!=null)files.load();else transfer.start();
     }
+    @Override protected void pausePrivate(){if(body!=null)body.removeCallbacks(clockTick);}
     @Override public void onBackPressed(){if(!busy&&accessible()&&back!=null)back.run();}
     @Override protected void resultPrivate(int request,int result,Intent data){
         if(busy)return;
@@ -76,6 +92,7 @@ public final class LibraryActivity extends PrivateActivity {
         else if(files!=null)files.result(request,result,data);
     }
     @Override protected void onDestroy(){
+        clockRefresh=null;if(body!=null)body.removeCallbacks(clockTick);
         worker.shutdownNow();
         if(transfer!=null)transfer.close();
         closeQuietly(pendingResource);
@@ -186,6 +203,7 @@ public final class LibraryActivity extends PrivateActivity {
     int readingPosition(){return scroll.getScrollY();}
     void restorePosition(int y){scroll.post(()->{if(ready())scroll.scrollTo(0,y);});}
     void page(String title,Runnable previous){
+        clockRefresh=null;body.removeCallbacks(clockTick);
         back=previous;head.removeAllViews();body.removeAllViews();foot.removeAllViews();
         scroll.scrollTo(0,0);
         TextView nav=action("",previous);
@@ -232,6 +250,9 @@ public final class LibraryActivity extends PrivateActivity {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,Math.max(1,g.dp(.6f)));p.leftMargin=g.dp(15);into.addView(separator,p);
     }
     LinearLayout row(LinearLayout into,String icon,String title,String detail,Runnable click){
+        return row(into,icon,title,detail,click,3);
+    }
+    LinearLayout row(LinearLayout into,String icon,String title,String detail,Runnable click,int lines){
         divide(into);
         LinearLayout line=add(into,box(true),0);
         if(icon!=null){
@@ -239,7 +260,7 @@ public final class LibraryActivity extends PrivateActivity {
             image.setPadding(0,0,g.dp(12),0);line.addView(image,-2,-2);
         }
         LinearLayout labels=flex(line,box(false));
-        TextView name=add(labels,text(title,17,g.ink,false),0);name.setMaxLines(3);name.setEllipsize(TextUtils.TruncateAt.END);
+        TextView name=add(labels,text(title,17,g.ink,false),0);if(lines>0){name.setMaxLines(lines);name.setEllipsize(TextUtils.TruncateAt.END);}
         if(detail!=null&&!detail.isEmpty())add(labels,text(detail,14,g.secondary,false),3);
         if(click!=null){
             ImageView chevron=new ImageView(this);chevron.setImageDrawable(g.icon("next",16,g.secondary));

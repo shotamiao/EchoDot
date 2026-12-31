@@ -1176,7 +1176,7 @@ public class LifeActivity extends PrivateActivity {
         save.setOnClickListener(v->{
             if(ScheduleActions.supports(r)&&kind.getSelectedItemPosition()!=Integer.parseInt(r[1])&&TaskPlan.annotated(store,r[0])){
                 show(new AlertDialog.Builder(this).setTitle("将安排改为其他类型？")
-                    .setMessage("原安排与本机任务详情会作为副本保留在回收站。新类型不再跟随原重复系列。需要原待办的事项会显示前置项已移除。")
+                    .setMessage("原安排、本机任务详情和课程关联会作为副本保留在回收站。新类型不再关联原课程和重复系列。需要原待办的事项会显示前置项已移除。")
                     .setNegativeButton("取消",null).setPositiveButton("保留副本并继续",(d,i)->verifyEdit.run()));
             }else verifyEdit.run();
         });

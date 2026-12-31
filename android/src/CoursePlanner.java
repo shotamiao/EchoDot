@@ -19,12 +19,17 @@ final class CoursePlanner {
     Term term;
     LocalDate focus;
     private int section;
+    private final CourseWork work;
+    private int workOffset;
+    private boolean history;
+    void workPage(int offset,boolean past){section=2;workOffset=offset;history=past;home();}
+    void updated(boolean past){section=2;workOffset=0;history=past;open();}
     private String selected;
     private static final String[] REPEAT={"每周","单周","双周"};
     private static final String[] REMIND={"不提醒","开始时","提前 5 分钟","提前 10 分钟","提前 15 分钟","提前 30 分钟","提前 1 小时"};
     private static final int[] LEADS={-1,0,5,10,15,30,60};
     CoursePlanner(ReviewHub hub){
-        this.hub=hub;a=hub.a;form=new PersonalForms(hub);
+        this.hub=hub;a=hub.a;form=new PersonalForms(hub);work=new CourseWork(this);
         focus=parse(a.getIntent().getStringExtra("day"));selected=hub.prefs.getString("study_term","");
     }
     void open(){
@@ -48,10 +53,11 @@ final class CoursePlanner {
             a.mainAction("新建学期",true,()->newTerm(this::home));return;
         }
         a.headerAction("管理学期","settings",this::terms);
-        a.segments(new String[]{"周课表","课程"},section,n->{section=n;home();});
-        if(section==0)weekly();else courses();
+        a.segments(new String[]{"周课表","课程","作业考试"},section,n->{section=n;workOffset=0;history=false;home();});
+        if(section!=1)work.watch(book.items,this::home);
+        if(section==0)weekly();else if(section==1)courses();else work.list(workOffset,history);
         if(term.archived)a.mainAction("管理已归档学期",true,this::terms);
-        else a.mainAction("添加课程",true,()->add(null,this::home));
+        else if(section!=2)a.mainAction("添加课程",true,()->add(null,this::home));
     }
     private void weekly(){
         int w=term.near(focus);LocalDate first=term.start(w);
@@ -92,7 +98,9 @@ final class CoursePlanner {
         a.page(c.name,this::home);
         if(!c.detail().isEmpty())a.hint(c.detail());
         Runnable parent=()->course(c,page);
+        if(!term.archived)a.row(a.group(),"clock","作业与考试","新建或关联已有待办、日程",()->work.options(c,parent));
         List<Lesson> all=book.forCourse(c);
+        work.watch(all,parent);
         a.heading("本学期  ·  "+all.size()+" 项");
         if(all.isEmpty())a.hint("没有安排。删除的课次可以从回收站恢复。");
         else{
@@ -103,6 +111,7 @@ final class CoursePlanner {
         if(!term.archived)a.mainAction("继续排课",true,()->add(c,parent));
     }
     private void lessonRow(LinearLayout group,Lesson l,boolean showDay,Runnable parent){
+        if(l.style!=CLASS){work.row(group,l,showDay,parent);return;}
         String stamp=showDay?l.day.format(SHORT)+"  "+DAYS[l.day.getDayOfWeek().getValue()-1]+"  ":"";
         String detail=l.row[3].isEmpty()?"":"\n"+limited(l.row[3],60);
         a.row(group,l.row[9].isEmpty()?null:"clock",l.row[2]+(l.moved()?"  ·  已调课":""),stamp+l.time()+detail,()->lesson(l,parent));
@@ -192,7 +201,7 @@ final class CoursePlanner {
         for(int i=0;i<result.length;i++)result[i]="第 "+(i+1)+" 周  ·  "+term.start(i+1).format(SHORT);
         return result;
     }
-    private void add(Course existing,Runnable parent){
+    void add(Course existing,Runnable parent){
         PersonalForms.Editor editor=form.new Editor(existing==null?"添加课程":"继续排课",parent);
         LinearLayout info=a.group();
         EditText name=form.line(info,"课程名称","例如 高等数学",existing==null?"":existing.name,80);

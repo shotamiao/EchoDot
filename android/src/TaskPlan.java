@@ -63,7 +63,7 @@ final class TaskPlan {
         if(!needs.isEmpty())parts.add(blockers==0?"前置已完成":blockers+" 项前置未完成");
         return String.join("  ·  ",parts);
     }
-    static boolean annotated(LifeStore db,String id){return db.record("mobileHasTaskPlan",id)!=null||db.record("mobileSeries",id)!=null;}
+    static boolean annotated(LifeStore db,String id){return db.record("mobileHasTaskPlan",id)!=null||db.record("mobileSeries",id)!=null||db.record("mobileStudySlot",id)!=null;}
     static TaskPlan read(LifeStore db,String id){
         TaskPlan result=new TaskPlan();String[] row=db.record("mobilePlan",id);
         if(row!=null){

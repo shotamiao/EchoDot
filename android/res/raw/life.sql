@@ -447,9 +447,12 @@
 /*mobileStudyNewCourse*/INSERT INTO mobile_courses VALUES(?,?,?,?,?)
 /*mobileStudyLink*/INSERT INTO mobile_classes VALUES(?,?,?,?,?,?,?)
 /*mobileStudySlot*/SELECT course,style,week,original,since,until FROM mobile_classes WHERE entry=?
-/*mobileStudyItems*/SELECT e.*,l.course,l.style,l.week,l.original,l.since,l.until FROM mobile_classes l JOIN mobile_courses c ON c.id=l.course JOIN entries e ON e.id=l.entry WHERE c.term=? AND ((l.style IN (0,2) AND e.kind=6) OR (l.style=1 AND e.kind=3)) ORDER BY e.day,e.start,e.end,e.title,e.id
+/*mobileStudyItems*/SELECT e.*,l.course,l.style,l.week,l.original,l.since,l.until,coalesce(d.due,'') FROM mobile_classes l JOIN mobile_courses c ON c.id=l.course JOIN entries e ON e.id=l.entry LEFT JOIN android_details d ON d.id=e.id WHERE c.term=? AND ((l.style IN (0,2) AND e.kind=6) OR (l.style=1 AND e.kind=3)) ORDER BY e.day,e.start,e.end,e.title,e.id
 /*mobileStudySame*/SELECT e.id FROM mobile_classes l JOIN entries e ON e.id=l.entry WHERE l.course=?1 AND l.style=0 AND e.id<>?2 AND ((e.day=?3 AND e.start=?4 AND e.end=?5) OR (l.original=?3 AND l.since=?4 AND l.until=?5)) LIMIT 1
 /*mobileStudyLinked*/SELECT 1 FROM mobile_classes l JOIN mobile_courses c ON c.id=l.course WHERE c.term=? LIMIT 1
 /*mobileStudyRemoveCourses*/DELETE FROM mobile_courses WHERE term=?
 /*mobileStudyRemoveTerm*/DELETE FROM mobile_terms WHERE id=?
 /*mobileStudyMatch*/SELECT id FROM mobile_courses WHERE term=? AND name=? AND room=? AND teacher=? LIMIT 1
+/*mobileStudyAvailable*/SELECT e.*,coalesce(d.due,'') FROM entries e LEFT JOIN android_details d ON d.id=e.id WHERE e.kind=?1 AND NOT EXISTS(SELECT 1 FROM mobile_classes l WHERE l.entry=e.id) AND (?2='' OR instr(lower(e.title),lower(?2))>0) ORDER BY e.done,CASE WHEN e.day>=?3 THEN 0 WHEN e.day='' THEN 1 ELSE 2 END,abs(julianday(e.day)-julianday(?3)),e.start,e.title,e.id LIMIT 31 OFFSET ?4
+/*mobileStudyUnlink*/DELETE FROM mobile_classes WHERE entry=?
+/*mobileStudyDuplicate*/SELECT 1 FROM mobile_classes l JOIN entries e ON e.id=l.entry WHERE l.course=? AND l.style=? AND e.title=? AND e.day=? AND e.start=? AND e.end=? LIMIT 1

@@ -53,16 +53,20 @@ final class CourseStore {
         final String[] row,link;
         final Course course;
         final LocalDate day;
+        final String due;
         final int style;
         Lesson(String[] full,Course course){
             this.course=course;row=Arrays.copyOf(full,10);link=Arrays.copyOfRange(full,10,16);
-            day=row[4].isEmpty()?null:LocalDate.parse(row[4]);style=Integer.parseInt(link[1]);
+            style=Integer.parseInt(link[1]);due=full[16];
+            String date=style==HOMEWORK&&!due.isEmpty()?due:row[4];
+            day=date.isEmpty()?null:LocalDate.parse(date);
         }
         boolean moved(){return !row[4].equals(link[3])||!row[5].equals(link[4])||!row[6].equals(link[5]);}
         String time(){return row[5]+" – "+row[6];}
         String original(){return link[3]+"  "+link[4]+" – "+link[5];}
         void check(LifeStore db){
             course.check(db);verify(row,db.one(row[0]));verify(link,db.record("mobileStudySlot",row[0]));
+            if(style==HOMEWORK&&!due.equals(deadline(db,row[0])))throw new RecordFiles.Changed();
         }
     }
     // Adapted from 壮飞's TimetableView, ScheduleSupport.splitSubjectWithDay (MIT,
@@ -162,9 +166,17 @@ final class CourseStore {
             });
         }
     }
+    static String deadline(LifeStore db,String id){
+        String[] detail=db.record("androidDetail",id);return detail==null?"":detail[2];
+    }
+    static void link(LifeStore db,Term term,Course course,String[] r,int style){
+        String week=r[4].isEmpty()?"0":""+term.week(LocalDate.parse(r[4]));
+        db.execute("mobileStudyLink",r[0],course.id,""+style,week,r[4],r[5],r[6]);
+    }
     static void insert(LifeStore db,Term term,Course course,String[] r,int style){
         db.protect(r,"",3);db.insertOnly(r);
-        db.execute("mobileStudyLink",r[0],course.id,""+style,""+term.week(LocalDate.parse(r[4])),r[4],r[5],r[6]);
+        if(style==HOMEWORK)db.execute("androidDetailSave",r[0],"","0",r[4],"0","");
+        link(db,term,course,r,style);
     }
     static Draft move(LifeStore db,Lesson old,LocalDate day,int start,int end){
         String[] r=old.row.clone();r[4]=day.toString();r[5]=AgendaMath.hhmm(start);r[6]=AgendaMath.hhmm(end);
