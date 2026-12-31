@@ -1,6 +1,7 @@
 package me.echodot.presence;
 
 final class Portable {
+    static final int VERSION_MAJOR=0,VERSION_MINOR=11;
     final int theme,range,mode;
     final String rules;
     Portable(int theme,int range,int mode,String rules){
@@ -30,6 +31,7 @@ final class Portable {
     static boolean newer(String tag){
         if(tag==null || !tag.matches("v(0|[1-9][0-9]{0,3})\\.(0|[1-9][0-9]{0,3})"))return false;
         String[] parts=tag.substring(1).split("\\.");
-        return Integer.parseInt(parts[0])>0 || Integer.parseInt(parts[1])>10;
+        int major=Integer.parseInt(parts[0]),minor=Integer.parseInt(parts[1]);
+        return major>VERSION_MAJOR || major==VERSION_MAJOR && minor>VERSION_MINOR;
     }
 }

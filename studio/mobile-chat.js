@@ -26,6 +26,7 @@ function mobileComposer(stack,conversation,life,temp){
     if(!temp)btn(p,'上下文与摘要',()=>companion.context.open(),'sheet-action','review');
     if(!temp&&mode!=='life')btn(p,'选记忆',()=>memories(true),'sheet-action','memory');
     if(!temp)btn(p,companion.center?'记忆中心':'记忆库',()=>memories(false),'sheet-action','pen');
+    if(!temp&&modelUsage)btn(p,'模型用量与预算',()=>modelUsage.open(),'sheet-action','review');
     if(!temp&&window.Journal?.chatText)btn(p,'导出当前会话',companion.exportSheet,'sheet-action','arrow');
     if(window.Journal?.enterPrivacy)btn(p,'开启隐私模式',()=>{
       // Even if a draft fails to save, keep it in memory and cover the conversation.

@@ -79,7 +79,7 @@ const modelProfiles=(()=>{
    };
    async function query(test){
     const fields=form.read(!test);
-    if(journal)endpoint(fields[0],fields[1],test?fields[2]:'list');
+    if(journal)endpoint(fields[0],fields[1],test||fields[0]==='gemini'&&!fields[1].includes('{model}')?fields[2]:'list');
     const args=[row?.[0]||'',...fields,...(mobile?[row?.[7]||'']:[])];
     async function fetchData(op){
      const response=await rpc(op,...args);

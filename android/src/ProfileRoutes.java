@@ -22,6 +22,10 @@ final class ProfileRoutes {
         if(!cfg[0].matches("chat|claude|gemini")||!model.matches("[A-Za-z0-9._/+:~-]{1,120}")||
            !template.matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/.*")||
            (template.contains("{model}")&&!cfg[0].equals("gemini")))throw new SecurityException();
+        // Gemini addresses the model in the path, never in the request body.
+        if(cfg[0].equals("gemini")&&(template.contains("{model}")?
+            template.indexOf("{model}")!=template.lastIndexOf("{model}"):
+            !template.endsWith("/models/"+model+":generateContent")))throw new Stale();
         String url=template.replace("{model}",model);
         if(url.length()>480||!url.matches("https://[A-Za-z0-9.-]+(:[0-9]{1,5})?/[A-Za-z0-9._/:+~-]+"))
             throw new SecurityException();

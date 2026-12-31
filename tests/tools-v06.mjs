@@ -5,6 +5,9 @@ import {mkdtempSync,writeFileSync,existsSync,readFileSync,mkdirSync} from 'node:
 import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 const base=fileURLToPath(new URL('../',import.meta.url));
+const currentVersion=readFileSync(join(base,'VERSION'),'utf8').trim();
+const [major,minor]=currentVersion.split('.').map(Number);
+const nextVersion=major+'.'+(minor+1);
 mkdirSync(join(base,'.build'),{recursive:true});
 const cwd=mkdtempSync(join(base,'.build','portable-'));
 const run=(file,args)=>execFileSync(file,args,{cwd,windowsHide:true,encoding:'utf8',timeout:30000});
@@ -23,7 +26,7 @@ int main(){
     int state=0;
     for(int i=0;i<12;i++)printf("%d",batteryEvent(&state,levels[i],0));
     state=0;if(batteryEvent(&state,13,1) || batteryEvent(&state,-1,0) || batteryEvent(&state,60,2)!=2)return 4;
-    if(!newer("v0.11") || newer("v0.10") || newer("v0.10-rc") || newer("v1.2/evil") || newer("v0.5"))return 5;
+    if(!newer("v${nextVersion}") || newer("v${currentVersion}") || newer("v${currentVersion}-rc") || newer("v1.2/evil") || newer("v0.5"))return 5;
     return 0;
 }
 `);
@@ -39,7 +42,7 @@ class Test {
         for(int n:new int[]{20,19,21,20,25,0,95,100,99,100,94,100})System.out.print(Portable.event(state,n,0));
         state[0]=0;
         if(Portable.event(state,13,1)!=0 || Portable.event(state,-1,0)!=0 || Portable.event(state,60,2)!=2)throw new AssertionError();
-        if(!Portable.newer("v0.11") || Portable.newer("v0.10") || Portable.newer("v0.10-rc") || Portable.newer("v1.2/evil") || Portable.newer("v0.5"))throw new AssertionError();
+        if(!Portable.newer("v${nextVersion}") || Portable.newer("v${currentVersion}") || Portable.newer("v${currentVersion}-rc") || Portable.newer("v1.2/evil") || Portable.newer("v0.5"))throw new AssertionError();
     }
 }
 `);

@@ -41,6 +41,10 @@
 | Chevey339 / Kelivo · [日期标签和分组](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L1145-L1177)、[删除后的会话选择](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/features/home/widgets/side_drawer.dart#L896-L908) · [AGPL-3.0](licenses/Kelivo.txt) | 把 Dart 的日期标签与分组规则移植为 JavaScript，改用本地日历日判断昨天，按更新时间排序，置顶会话单列。参考删除后的选择逻辑，只回到同一角色下的会话。 |
 | ChatGPTNextWeb / NextChat · [forkSession](https://github.com/ChatGPTNextWeb/NextChat/blob/1d3dc331512929a4b1d3e82354e72acce33b5c7a/app/store/chat.ts#L243-L257) | 仅参考新会话和复制消息使用新 ID 的设计。EchoDot 逐条选择分支起点前的普通对话，独立保存草稿，排除生活操作、收藏和发送授权。未复制上游代码。 |
 
+## Android 模型用量与预算
+
+2027-01-01 更新。[model-usage.js](studio/model-usage.js) 移植 Chevey339 / Kelivo 的 [estimateTokensFromBytes](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/core/utils/token_estimator.dart#L13-L19) 估算规则。按 UTF-8 字节数除以四向上取整，用于发送前的文本估算。[ModelUsage](android/src/ModelUsage.java) 参考 [UsageMeter](https://github.com/Chevey339/kelivo/blob/2c9c19d3092f4b0cc5fd3f13006a44529a4a32c4/lib/core/services/usage/usage_meter.dart) 区分估算与回执，在本机按角色、日期和连接汇总。费用只按回执和用户填写的单价计算。[AGPL-3.0 许可](licenses/Kelivo.txt)。
+
 ## Android 多模型与角色连接
 
 2026-12-27 更新。验证见 [Android 交互](tests/android-models.cjs)、[配置迁移](tests/android_profiles.py)和[原生路由](tests/ProfileRoutesTest.java)。

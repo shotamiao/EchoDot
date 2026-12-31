@@ -13,11 +13,11 @@
 #define EXIT_LIMIT 2
 #define AFTER_HIDE 3
 #define POWER_CHANGED 4
-static const WCHAR title[] = L"EchoDot v0.10  ·  电脑在线状态";
+static const WCHAR title[] = L"EchoDot v0.11  ·  电脑在线状态";
 static const WCHAR project[] = L"https://github.com/shotamiao/EchoDot";
 static HWND window,floating;
 static const WCHAR *alertNote=L"低电量 ≤ 20% 或充满时提醒。";
-static const WCHAR *updateNote=L"EchoDot v0.10  ·  正式版通道";
+static const WCHAR *updateNote=L"EchoDot v0.11  ·  正式版通道";
 static NOTIFYICONDATAW tray;
 static UINT taskbarCreated;
 static Device device;

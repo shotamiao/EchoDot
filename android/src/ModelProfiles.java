@@ -40,7 +40,10 @@ final class ModelProfiles {
         try{sealed=JournalActivity.seal(cfg,secret);}finally{Arrays.fill(secret,(byte)0);}
         db.atomic(()->{
             String[] latest=existing(a[0],a[8]);
-            if(latest!=null)db.execute("androidDelete",key);
+            if(latest!=null){
+                if(!latest[0].equals(cfg[0])||!latest[1].equals(cfg[1]))ModelUsage.forgetProfile(db,key);
+                db.execute("androidDelete",key);
+            }
             db.execute("androidInsert",key,a[1],cfg[0],cfg[1],cfg[2],sealed,id());
             if("1".equals(a[7])||latest!=null&&"1".equals(latest[5]))db.execute("androidUse",key);
         });
@@ -50,6 +53,7 @@ final class ModelProfiles {
         db.atomic(()->{
             existing(a[0],a[1]);
             if(remove){
+                ModelUsage.forgetProfile(db,a[0]);
                 db.execute("androidUnset",a[0]);
                 db.execute("androidDelete",a[0]);
             }else db.execute("androidUse",a[0]);
@@ -67,7 +71,8 @@ final class ModelProfiles {
         byte[] secret;
         if(op.equals("askProfile")){
             cfg=db.record("androidPrivate",a[0]);
-            ProfileRoutes.checkSend(cfg,a);
+            if(a.length!=10)throw new ProfileRoutes.Stale();
+            ProfileRoutes.checkSend(cfg,Arrays.copyOf(a,7));
             url=ProfileRoutes.endpoint(cfg);
             body=a[6];
             if(!cfg[0].equals("gemini")&&!cfg[2].equals(new org.json.JSONObject(body).getString("model")))
@@ -83,7 +88,12 @@ final class ModelProfiles {
             body=listing?null:probe(cfg);
             secret=credential(existing(a[0],a[5]),cfg,a[4]);
         }
-        try{return host.request(url,cfg[0],secret,body);}
+        try{
+            ModelUsage.Ticket receipt=op.equals("askProfile")?new ModelUsage(db,host).start(a):null;
+            String raw=host.request(url,cfg[0],secret,body);
+            if(receipt!=null)receipt.record(db,cfg[0],raw);
+            return raw;
+        }
         finally{Arrays.fill(secret,(byte)0);}
     }
     void dispatch(String op,String[] a,StringBuilder out)throws Exception{

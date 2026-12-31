@@ -1,4 +1,5 @@
 const {chromium}=require('playwright-core'),assert=require('node:assert/strict'),path=require('path'),{pathToFileURL}=require('url');
+const studioDir='release/v'+require('node:fs').readFileSync(path.resolve(__dirname,'../VERSION'),'utf8').trim()+'/';
 (async()=>{
  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true,args:['--disable-background-networking']});
  try{
@@ -6,7 +7,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  const page=await browser.newPage({viewport:{width:w,height:w===1040?735:844},colorScheme:w===320?'dark':'light'});
  page.setDefaultTimeout(3500);
  const errors=[];page.on('pageerror',e=>errors.push(e.message));page.on('request',r=>{if(/^https?:/.test(r.url()))errors.push('network');});
- const folder=process.env.STUDIO_TEST_DIR||'release/v0.10/';
+ const folder=process.env.STUDIO_TEST_DIR||studioDir;
  await page.goto(pathToFileURL(path.resolve(folder+'Studio-preview.html')).href);
  const click=t=>page.getByRole('button',{name:t,exact:true}).first().click();
  for(const [label,slug] of [['日历','calendar'],['习惯','habits'],['复盘','review'],['小铃','ai']]){
@@ -57,7 +58,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
  }
  // Mirror the in-process Android bridge without loading a model or a real diary.
  const phone=await browser.newPage({viewport:{width:360,height:740}});
- const dir=process.env.STUDIO_TEST_DIR||'release/v0.10/';
+ const dir=process.env.STUDIO_TEST_DIR||studioDir;
  await phone.addInitScript(()=>{
   window.Journal={
    openChat:()=>true,

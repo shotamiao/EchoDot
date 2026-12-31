@@ -1,8 +1,19 @@
-# 在 Windows 上构建 EchoDot v0.10
+# 在 Windows 上构建 EchoDot v0.11
 
-项目版本记录在 `VERSION`。Android 显示版本为 `0.10`，构建号为 `14`。已发布的 v0.10 Windows 文件版本为 `0.10.0.0`。Node.js 包版本为 `0.10.0`。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
+项目源码使用 `VERSION` 的两段式版本号。Android 构建号见 `android/AndroidManifest.xml`。Windows 资源补两位零，Node.js 包补一位零。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
 
 在解压后的仓库根目录打开 PowerShell。下面的命令只构建本地客户端，不发布服务。两端首次打开时地址和密钥均为空。
+
+## 每项功能完成时
+
+每完成一项独立功能，在提交 `main` 前运行一次。第一项参数是功能名称，后面每项是一条更新说明。
+
+```powershell
+node tools/feature-version.mjs "Android 功能名称" "简短说明用户能做什么"
+node tools/feature-version.mjs --check
+```
+
+脚本把次版本号和 Android 构建号各加一，更新双端版本比较、源码中的版本标识、包元数据及 `CHANGELOG.md`。版本改动和对应功能一起提交。一次功能内的修正、文档更新和重试沿用同一版本。源码版本与安装包发布分开，不会自动构建、部署或上传。
 
 ## Windows Fluent 与 Android
 

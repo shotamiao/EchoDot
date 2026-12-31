@@ -137,3 +137,16 @@
 .pocket #panel .memory-bottom{position:sticky;bottom:0;padding:10px 0 4px;background:var(--group);border-top:1px solid var(--line);z-index:1}
 .pocket #panel .memory-list{scroll-padding-bottom:78px}
 .pocket #panel .memory-item:has(input:checked){outline:1px solid var(--accent);outline-offset:-1px}
+.pocket .meter-tabs{display:grid;grid-template-columns:1fr 1fr;padding:3px;gap:8px;background:var(--line);border-radius:14px}
+.pocket #panel .meter-tabs button{min-height:48px;border-radius:11px;background:transparent;color:var(--muted)}
+.pocket #panel .meter-tabs button[aria-pressed=true]{background:var(--paper);color:var(--ink);font-weight:600}
+.pocket .meter-row{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:4px 12px;padding:11px 14px;min-height:48px;line-height:1.4}
+.pocket .meter-row strong,.pocket .meter-entry{font-variant-numeric:tabular-nums}
+.pocket .meter-entry{padding:12px 15px;overflow-wrap:anywhere}
+.pocket .meter-entry .sub{margin-top:4px}
+.pocket .meter-progress{display:block;width:100%;margin-top:-12px;accent-color:var(--blue);height:8px}
+.pocket .meter-warning{color:var(--accent);font-size:15px}
+.pocket #panel .profile-editor{gap:14px}
+.pocket #panel .profile-bar button,.pocket #panel .profile-bar select{min-height:48px;border-radius:13px}
+.pocket #panel .profile-editor .profile-actions{gap:8px}
+.pocket #panel .profile-editor .profile-actions button{flex:1 0 auto}

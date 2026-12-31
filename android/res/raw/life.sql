@@ -408,3 +408,20 @@
 /*mobileMemoryList*/SELECT e.id,substr(e.body,14),coalesce(m.meta,'{}') FROM readable_entries e LEFT JOIN mobile_memory_detail m ON m.id=e.id WHERE e.kind=2 AND substr(e.body,1,13)='#ED10:memory'||char(10) ORDER BY e.rowid DESC
 /*mobileMemorySet*/INSERT OR REPLACE INTO mobile_memory_detail(id,meta) VALUES(?,?)
 /*mobileMemoryForgetMeta*/DELETE FROM mobile_memory_detail WHERE id=?
+/*mobileInitModelPrice*/CREATE TABLE IF NOT EXISTS mobile_model_price(profile TEXT NOT NULL,model TEXT NOT NULL,inRate TEXT NOT NULL,outRate TEXT NOT NULL,version TEXT NOT NULL,PRIMARY KEY(profile,model))
+/*mobileInitModelLimit*/CREATE TABLE IF NOT EXISTS mobile_model_limit(role TEXT PRIMARY KEY,dayCalls INTEGER NOT NULL,monthCalls INTEGER NOT NULL,dayMoney INTEGER NOT NULL,monthMoney INTEGER NOT NULL,version TEXT NOT NULL)
+/*mobileInitModelMeter*/CREATE TABLE IF NOT EXISTS mobile_model_meter(role TEXT NOT NULL,day TEXT NOT NULL,profile TEXT NOT NULL,model TEXT NOT NULL,marker TEXT NOT NULL,attempts INTEGER NOT NULL DEFAULT 0,input INTEGER NOT NULL DEFAULT 0,output INTEGER NOT NULL DEFAULT 0,reported INTEGER NOT NULL DEFAULT 0,priced INTEGER NOT NULL DEFAULT 0,micros INTEGER NOT NULL DEFAULT 0,PRIMARY KEY(role,day,profile,model))
+/*mobileModelPrice*/SELECT inRate,outRate,version FROM mobile_model_price WHERE profile=? AND model=?
+/*mobileModelUpdatePrice*/INSERT OR REPLACE INTO mobile_model_price VALUES(?,?,?,?,?)
+/*mobileModelRemovePrice*/DELETE FROM mobile_model_price WHERE profile=? AND model=?
+/*mobileModelClearPrice*/DELETE FROM mobile_model_price WHERE profile=?
+/*mobileModelLimit*/SELECT dayCalls,monthCalls,dayMoney,monthMoney,version FROM mobile_model_limit WHERE role=?
+/*mobileModelCap*/INSERT OR REPLACE INTO mobile_model_limit VALUES(?,?,?,?,?,?)
+/*mobileModelStart*/INSERT OR IGNORE INTO mobile_model_meter(role,day,profile,model,marker) VALUES(?,?,?,?,?)
+/*mobileModelMarker*/SELECT marker FROM mobile_model_meter WHERE role=? AND day=? AND profile=? AND model=?
+/*mobileModelCount*/UPDATE mobile_model_meter SET attempts=attempts+1 WHERE role=? AND day=? AND profile=? AND model=?
+/*mobileModelFinish*/UPDATE mobile_model_meter SET reported=reported+1,input=input+?,output=output+?,priced=priced+?,micros=micros+? WHERE role=? AND day=? AND profile=? AND model=? AND marker=?
+/*mobileModelUsed*/SELECT coalesce(sum(attempts),0),coalesce(sum(input),0),coalesce(sum(output),0),coalesce(sum(reported),0),coalesce(sum(priced),0),coalesce(sum(micros),0) FROM mobile_model_meter WHERE role=? AND day>=? AND day<=?
+/*mobileModelSplit*/SELECT model,sum(attempts),sum(input),sum(output),sum(reported),sum(priced),sum(micros) FROM mobile_model_meter WHERE role=? AND day>=? AND day<=? GROUP BY model ORDER BY sum(attempts) DESC,model
+/*mobileModelWipe*/DELETE FROM mobile_model_meter WHERE role=?
+/*mobileModelPrune*/DELETE FROM mobile_model_meter WHERE day<?

@@ -17,7 +17,9 @@ function answer(raw){
     const why={401:'请检查 API 密钥',403:'请检查账户权限或可用区域',404:'请检查接口地址或模型 ID',429:'请求过于频繁或额度不足'};
     return job.reject(Error('HTTP '+code+' · '+(why[code]||'服务未接受此请求')));
   }
-  if(status==='stale')return job.reject(Error('模型连接已变化，请刷新配置并重新预览。'));
+  if(status==='limit')return job.reject(Error('当前角色已达到本机用量上限。请到「模型用量」核对。'));
+  if(status==='rate')return job.reject(Error('已启用费用预算，请先在「模型用量」填写当前模型单价。'));
+  if(status==='stale')return job.reject(Error('连接、角色或预算已变化，请刷新后重新预览。'));
   if(status==='locked')return job.reject(Error('模块仍已锁定。'));
   if(status==='changed')return job.reject(Error('记录已有变化或已撤销，本次没有改动。'));
   if(status==='listing')return job.reject(Error('此接口无法推导模型列表地址。'));

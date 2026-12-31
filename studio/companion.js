@@ -256,6 +256,7 @@ function createCompanion(port){
     btn(actions,'回复与相处偏好',conversationStyle.preferences,'','settings');
     btn(actions,'我的资料与授权',conversationStyle.profile,'','pen');
     if(care)btn(actions,'主动关心',care.settings,'','history');
+    if(modelUsage)btn(actions,'模型用量',()=>modelUsage.open(),'','review');
     btn(actions,center?'记忆中心':'记忆库',()=>memories(false),'','memory');
     btn(p,'新建角色',()=>editRole(null),'primary','add');
     const q=field(p,'搜索角色','','32','search'),list=div(p,'stack');

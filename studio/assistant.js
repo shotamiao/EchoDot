@@ -55,6 +55,9 @@ function setText(text,p,id,sources,replay=false,sensitive=false){
   draftSources=sources||[];draft=text;target=id;mode=p;answerText='';companion?.schedule();return go('ai');
 }
 function endpoint(kind,url,model){
+  if(kind==='gemini'&&window.Journal?.supportsModelTools?.()===true&&
+    (url.includes('{model}')?url.indexOf('{model}')!==url.lastIndexOf('{model}'):!url.endsWith('/models/'+model+':generateContent')))
+    throw Error('Gemini 地址与模型不一致，请核对地址，或在模型名称处使用 {model}。');
   const full=url.replace('{model}',model);
   if(!/^https:\/\/[a-zA-Z0-9.-]+(:[0-9]{1,5})?\/[a-zA-Z0-9._~/:+-]+$/.test(full)||full.length>480||
      !/^[a-zA-Z0-9._/+:~-]{1,120}$/.test(model)||!Object.hasOwn(providers,kind))throw Error('请填写完整的 HTTPS 接口路径和有效模型名，不要包含密钥、查询参数或空格。');
@@ -254,9 +257,16 @@ async function previewSend(){
   const history=kind==='talk'&&companion&&!companion.temporary?companion.context.prepare(question):null;
   const recent=kind==='talk'?(history?history.raw:companion?.recent(recentSources)):'';
   if(role&&!role.life&&kind!=='talk')throw Error('当前角色未开启生活助手。');
-  const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
   const profile=selectedProfile,pinned=!!role?.profileId;
-  if(cfg){el('strong',p,'',profile?profileLabel(profile,pinned):(modelConnections.label(cfg)||providers[cfg[0]][0])+' · '+cfg[2]);sub(p,endpoint(...cfg));}
+  const usage=profile&&modelUsage?await modelUsage.read(profile):null;
+  if(!unchanged())return;
+  const p=dialog('发送前确认'),cfg=provider?.slice(0,3);
+  if(cfg){
+    el('strong',p,'',profile?profileLabel(profile,pinned):(modelConnections.label(cfg)||providers[cfg[0]][0])+' · '+cfg[2]);
+    try{sub(p,endpoint(...cfg));}catch(error){
+      sub(p,error.message);return btn(p,'核对连接',config,'primary');
+    }
+  }
   else if(mobileProfiles&&pinned){
     if(companion.temporary)return sub(p,'角色连接已失效。请结束临时聊天后编辑角色。');
     sub(p,'角色连接已失效。请重新选择，草稿已保留。');
@@ -268,20 +278,23 @@ async function previewSend(){
   const notes=history?.notes?check(p,'附带较早的摘要（'+history.noteIds.length+' 条）'):null;
   if(companion&&conversationStyle.quiet)sub(p,'安静陪伴仍在继续，只有确认后才会向模型发送这一条。');
   if(kind==='life')sub(p,'生活助手只生成草稿。核对并确认添加后才会写入生活空间。');
+  const meter=usage?modelUsage.preview(p,usage):null;
   const preview=el('p',p,'card prose');
   function updatePreview(){
-    if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);return;}
+    if(kind==='life'){preview.textContent=lifeAssistant.prompt(question);meter?.show(preview.textContent);return;}
     preview.textContent=[modes[kind][2],role&&'角色名：'+role.name,role?.persona&&'角色设定：'+role.persona,
       kind==='talk'&&tone?.prompt,personal?.checked&&'用户授权的个人资料\n'+tone.personal,
       notes?.checked&&'较早的问答摘要（仅供参考）\n'+history.notes,
       include?.checked&&'最近问答\n'+recent,mem.size&&'本次参考的记忆\n'+[...mem.values()].join('\n'),
       '用户内容\n'+question].filter(Boolean).join('\n\n');
+    meter?.show(preview.textContent);
   }
   if(include)include.onchange=updatePreview;
   if(personal)personal.onchange=updatePreview;
   if(notes)notes.onchange=updatePreview;
   updatePreview();
   sub(p,'这次仅把上面的文字提交给所选第三方服务。请先核对隐私信息和接收地址。');
+  if(meter?.blocked)return btn(p,'返回编辑',hide,'soft');
   if(!cfg)return btn(p,'设置 API',config,'primary');
   btn(p,'确认发送',async()=>{
     if(pendingAI||!unchanged()||!p.isConnected||shade.hidden)return;
@@ -310,7 +323,7 @@ async function previewSend(){
       const started=performance.now();
       const body=JSON.stringify(payload(cfg,prompt));
       const [[raw]]=profile
-        ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body)
+        ?await rpc('askProfile',profile[0],profile[7],pinned?'1':'0',...cfg,body,...(meter?.args||[]))
         :await rpc('ask',...cfg,body);
       if(token!==requestToken)return;
       let reply;

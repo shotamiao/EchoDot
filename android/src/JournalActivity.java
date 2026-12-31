@@ -139,6 +139,7 @@ public final class JournalActivity extends PrivateActivity {
         }
         return new String(stream.toByteArray(),UTF_8);
     }
+    String chatIndex(){return !stopped&&allowed(CHAT)?chats.visible("root",false):null;}
     void memoryResult(String ticket,String error,String body){
         if(stopped||web==null||!accessible())return;
         String callback="window.memoryAnswer("+org.json.JSONObject.quote(ticket)+","+
@@ -195,6 +196,7 @@ public final class JournalActivity extends PrivateActivity {
                 }catch(Exception ignored){} // Never roll back a successful vault edit.
             });}catch(RejectedExecutionException ignored){}
         }
+        @JavascriptInterface public boolean supportsModelTools(){return true;}
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
         @JavascriptInterface public boolean hasModuleLock(){return configured(JournalActivity.this)!=0;}
@@ -253,10 +255,14 @@ public final class JournalActivity extends PrivateActivity {
                 new CareRequests(this,db,chats).dispatch(op,a,result);
             }else if(op.matches("lifeStates|lifeAdd|lifeUndo")){
                 LifeAssistant.dispatch(db,chats,op,a,result,getSharedPreferences("life_focus",0).getString("task",""));
+            }else if(op.matches("modelStats|modelLimit|modelPrice|modelWipe")){
+                new ModelUsage(db,this).dispatch(op,a,result);
             }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);
             }else local(db,op,a,result);
         }catch(ProfileRoutes.Stale e){status="stale";}
+        catch(ModelUsage.Limited e){status="limit";}
+        catch(ModelUsage.NeedPrice e){status="rate";}
         catch(LifeAssistant.Changed e){status="changed";}
         catch(ProfileRoutes.NoList e){status="listing";}
         catch(HttpFailure e){status="http"+e.code;}
