@@ -456,3 +456,18 @@
 /*mobileStudyAvailable*/SELECT e.*,coalesce(d.due,'') FROM entries e LEFT JOIN android_details d ON d.id=e.id WHERE e.kind=?1 AND NOT EXISTS(SELECT 1 FROM mobile_classes l WHERE l.entry=e.id) AND (?2='' OR instr(lower(e.title),lower(?2))>0) ORDER BY e.done,CASE WHEN e.day>=?3 THEN 0 WHEN e.day='' THEN 1 ELSE 2 END,abs(julianday(e.day)-julianday(?3)),e.start,e.title,e.id LIMIT 31 OFFSET ?4
 /*mobileStudyUnlink*/DELETE FROM mobile_classes WHERE entry=?
 /*mobileStudyDuplicate*/SELECT 1 FROM mobile_classes l JOIN entries e ON e.id=l.entry WHERE l.course=? AND l.style=? AND e.title=? AND e.day=? AND e.start=? AND e.end=? LIMIT 1
+/*mobileInitCash*/CREATE TABLE IF NOT EXISTS mobile_cash(id TEXT PRIMARY KEY,day TEXT NOT NULL CHECK(length(day)=10 AND date(day,'+0 days') IS day),kind INTEGER NOT NULL CHECK(kind IN (0,1)),cents INTEGER NOT NULL CHECK(typeof(cents)='integer' AND cents BETWEEN 1 AND 999999999999),category TEXT NOT NULL CHECK(length(trim(category)) BETWEEN 1 AND 24),note TEXT NOT NULL CHECK(length(note)<=160),removed INTEGER NOT NULL DEFAULT 0 CHECK(removed IN (0,1)))
+/*mobileInitCashByDay*/CREATE INDEX IF NOT EXISTS cash_by_day ON mobile_cash(removed,day,kind,category)
+/*mobileInitCashLimit*/CREATE TABLE IF NOT EXISTS mobile_limits(month TEXT NOT NULL,category TEXT NOT NULL,cents INTEGER NOT NULL CHECK(cents BETWEEN 1 AND 999999999999),threshold INTEGER NOT NULL CHECK(threshold BETWEEN 1 AND 100),PRIMARY KEY(month,category))
+/*mobileCashRow*/SELECT id,day,kind,cents,category,note,removed FROM mobile_cash WHERE id=?
+/*mobileCashNew*/INSERT INTO mobile_cash(id,day,kind,cents,category,note) VALUES(?,?,?,?,?,?)
+/*mobileCashUpdate*/UPDATE mobile_cash SET day=?,kind=?,cents=?,category=?,note=? WHERE id=?
+/*mobileCashTrash*/UPDATE mobile_cash SET removed=? WHERE id=?
+/*mobileCashErase*/DELETE FROM mobile_cash WHERE id=? AND removed=1
+/*mobileCashRows*/SELECT id,day,kind,cents,category,note,removed FROM mobile_cash WHERE removed=?1 AND (?1='1' OR day BETWEEN ?2 AND ?3) AND (?4='' OR kind=?4) AND (?5='' OR category=?5) AND (?6='' OR instr(lower(note),lower(?6))>0 OR instr(lower(category),lower(?6))>0) ORDER BY day DESC,rowid DESC LIMIT 31 OFFSET ?7
+/*mobileCashGroups*/SELECT kind,category,sum(cents),count(*) FROM mobile_cash WHERE removed=0 AND day BETWEEN ? AND ? GROUP BY kind,category ORDER BY kind,sum(cents) DESC,category
+/*mobileCashCategories*/SELECT category FROM mobile_cash WHERE removed=0 AND kind=? GROUP BY category ORDER BY max(day) DESC,count(*) DESC,category LIMIT 80
+/*mobileCashLimits*/SELECT category,cents,threshold FROM mobile_limits WHERE month=? ORDER BY category
+/*mobileCashLimit*/SELECT category,cents,threshold FROM mobile_limits WHERE month=? AND category=?
+/*mobileCashSetLimit*/INSERT OR REPLACE INTO mobile_limits(month,category,cents,threshold) VALUES(?,?,?,?)
+/*mobileCashDropLimit*/DELETE FROM mobile_limits WHERE month=? AND category=?

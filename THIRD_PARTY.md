@@ -89,6 +89,10 @@
 
 导出使用已有 ChatVault、系统文件选择器和 RecordFiles 的空文件检查。沿用下文 Kelivo、Jetchat 和 NextChat 的交互参考，无新增第三方运行依赖。
 
+## Android 本机账本
+
+依据 [Actual Budget · util.ts](https://github.com/actualbudget/actual/blob/50436992c7a3cebabc1e4df4365b6daebf01dbfd/packages/loot-core/src/shared/util.ts#L448-L479) 的金额显示和[最小货币单位转换](https://github.com/actualbudget/actual/blob/50436992c7a3cebabc1e4df4365b6daebf01dbfd/packages/loot-core/src/shared/util.ts#L533-L547)改写 [LedgerStore](android/src/LedgerStore.java)。保留非整元小数，使用 Java BigDecimal 精确换算到分，输入超过两位小数时提示修改。原作者 James Long，[许可文本](licenses/ActualBudget.txt)已纳入 Android 打包脚本。账本界面、单独锁定、预算和回收站由 EchoDot 实现，未连接上游服务。待真机核对小额收支、预警临界值与跨月恢复。
+
 ## Android 课程表
 
 从 [TimetableView · ScheduleSupport.splitSubjectWithDay](https://github.com/zfman/TimetableView/blob/dfaf1acd5c2fded7de1319bca45428c14964288c/AndroidTimetableView/TimetableView/src/com/zhuangfei/timetable/model/ScheduleSupport.java#L207-L219) 移植一周七天的课次分组，版权归壮飞，见 [MIT 许可](licenses/TimetableView.txt)。[CourseStore.split](android/src/CourseStore.java) 按本机日历实际日期和所选周过滤，使用类型安全列表，时间顺序由 SQL 保证。[学期与调课](android/src/CoursePlanner.java) 复用 EchoDot 现有日历、回收站和提醒。后续在手机核对周一跨年、双周末课、调课与撤销重复排课。

@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 
-console.log('EchoDot v0.14 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot');
+console.log('EchoDot v0.15 · 开发者 shotamiao · https://github.com/shotamiao/EchoDot');
 const file = new URL('./.dev.vars', import.meta.url);
 if (!existsSync(file)) {
   const token = () => randomBytes(18).toString('base64url');

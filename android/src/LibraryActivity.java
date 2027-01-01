@@ -40,7 +40,10 @@ public final class LibraryActivity extends PrivateActivity {
     private ReviewHub review;
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private AutoCloseable pendingResource;
-    @Override protected int initialModules(){return getIntent().getBooleanExtra("review",false)?NOTES:NOTES|ARCHIVE|MEDIA;}
+    static int reviewMask(String page){return "ledger".equals(page)?FINANCE:NOTES;}
+    @Override protected int initialModules(){
+        return getIntent().getBooleanExtra("review",false)?reviewMask(getIntent().getStringExtra("page")):NOTES|ARCHIVE|MEDIA;
+    }
     @Override protected void onCreate(Bundle state){
         g=new Glass(this,getSharedPreferences("local_monitor",0).getInt("theme",0));
         if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
@@ -166,6 +169,7 @@ public final class LibraryActivity extends PrivateActivity {
                         issue instanceof RecordExchange.UndoChanged?"记录已改动、正在专注或有新关联。整批保留，未撤销。":
                         issue instanceof RecordFiles.Changed?"内容或访问权限已变更，请刷新后再试。":
                         issue instanceof android.database.sqlite.SQLiteFullException?"本机空间不足，无法保存。":
+                        initialModules()==FINANCE?"请重新打开账本，检查本机可用空间和访问权限。":
                         review!=null?"请重新打开回顾，检查本机可用空间和访问权限。":
                         issue instanceof SecurityException?"无法访问所选的文件，请重新选择。":"操作未完成，请检查文件格式、可用空间和访问权限。";
                     if(!isFinishing())show(new AlertDialog.Builder(this).setTitle("未能完成操作").setMessage(msg).setPositiveButton("知道了",null));

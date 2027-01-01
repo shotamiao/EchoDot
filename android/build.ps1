@@ -55,7 +55,7 @@ Invoke-AndroidTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --releas
 $notices = "$out\notices-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path "$notices\assets\licenses" -Force | Out-Null
 Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY.md' -Destination "$notices\assets"
-foreach ($notice in @('Mindwtr','super-productivity','TimetableView','whph','kizitonwose-calendar','react-activity-calendar','escape-string-regexp','pixy','Kelivo')) {
+foreach ($notice in @('Mindwtr','super-productivity','TimetableView','ActualBudget','whph','kizitonwose-calendar','react-activity-calendar','escape-string-regexp','pixy','Kelivo')) {
     Copy-Item -LiteralPath "licenses\$notice.txt" -Destination "$notices\assets\licenses"
 }
 Invoke-AndroidTool jar uf "$out\base.apk" -C "$out\dex" classes.dex -C $notices assets

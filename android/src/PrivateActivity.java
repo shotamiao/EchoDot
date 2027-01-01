@@ -13,8 +13,8 @@ abstract class PrivateActivity extends Activity {
     private static final int CONFIRM=3062;
     private static final java.util.Set<PrivateActivity> started=new java.util.HashSet<>();
     private static boolean granted;
-    static final int CHAT=1,NOTES=2,MEMORY=4,ARCHIVE=8,MEDIA=16;
-    static final int ALL=CHAT|NOTES|MEMORY|ARCHIVE|MEDIA;
+    static final int CHAT=1,NOTES=2,MEMORY=4,ARCHIVE=8,MEDIA=16,FINANCE=32;
+    static final int ALL=CHAT|NOTES|MEMORY|ARCHIVE|MEDIA|FINANCE;
     private static volatile int grants;
     private volatile int exposed;
     private int requested,configuration;
@@ -38,7 +38,7 @@ abstract class PrivateActivity extends Activity {
         requested=mask;approved=action;declined=cancel;
         verify(Purpose.MODULE);
     }
-    private static final String[] LABELS={"聊天与角色","日记、备忘与收件箱","角色记忆","备份与回收站","图片与附件"};
+    private static final String[] LABELS={"聊天与角色","日记、备忘与收件箱","角色记忆","备份与回收站","图片与附件","财务与账本"};
     private static String names(int mask){
         java.util.ArrayList<String> result=new java.util.ArrayList<>();
         for(int i=0;i<LABELS.length;i++)if((mask&(1<<i))!=0)result.add(LABELS[i]);

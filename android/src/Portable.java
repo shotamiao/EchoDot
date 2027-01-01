@@ -1,7 +1,7 @@
 package me.echodot.presence;
 
 final class Portable {
-    static final int VERSION_MAJOR=0,VERSION_MINOR=14;
+    static final int VERSION_MAJOR=0,VERSION_MINOR=15;
     final int theme,range,mode;
     final String rules;
     Portable(int theme,int range,int mode,String rules){

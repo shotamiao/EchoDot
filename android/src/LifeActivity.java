@@ -490,6 +490,7 @@ public class LifeActivity extends PrivateActivity {
         menuItem(main,menu,"book","手帐与复盘",()->journal(false));
         menuItem(main,menu,"done","习惯打卡",()->reviewPage("habits"));
         menuItem(main,menu,"clock","课程表",()->reviewPage("courses"));
+        menuItem(main,menu,"overview","账本",()->reviewPage("ledger"));
         menuItem(main,menu,"bell","通知中心与免打扰",this::notices);
         menuItem(main,menu,"screen","应用用量与预算",()->startActivity(new Intent(this,UsageActivity.class)));
         LinearLayout settings=menuGroup(content);
@@ -521,7 +522,7 @@ public class LifeActivity extends PrivateActivity {
     }
     private void review(){reviewPage("review");}
     private void reviewPage(String page){
-        launchModule(NOTES,()->startActivityForResult(new Intent(this,LibraryActivity.class)
+        launchModule(LibraryActivity.reviewMask(page),()->startActivityForResult(new Intent(this,LibraryActivity.class)
             .putExtra("review",true).putExtra("page",page).putExtra("day",day.toString()),81));
     }
     private void library(boolean files){
