@@ -14,7 +14,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
     const unhex=s=>new TextDecoder().decode(Uint8Array.from(s.match(/../g)||[],c=>parseInt(c,16)));
     window.requests=[];
     window.Journal={
-      openChat:()=>true,
+      openChat:()=>true,inShell:()=>true,darkTheme:()=>false,
       chatRead:k=>window.name==='locked'&&k==='root'?null:sessionStorage.getItem(k)||'',
       chatWrite:(revision,data)=>{
         if(window.failSave||Number(revision)!==Number(sessionStorage.getItem('rev')))return false;
@@ -25,6 +25,7 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
       },
       post(raw){
         const [id,op,...rest]=raw.split('|'),args=rest.map(unhex);
+        if(op==='back'){window.backCount=(window.backCount||0)+1;return;}
         let rows=[];
         if(op==='public')rows=[['chat','https://test.invalid/chat','fake','1']];
         else if(op==='memory')rows=[['m1','小铃专属记忆']];
@@ -44,6 +45,12 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   const fit=async()=>assert(await p.evaluate(()=>[document.documentElement,document.querySelector('#panel'),document.querySelector('header')].every(e=>e.scrollWidth<=e.clientWidth+1)));
   await p.goto('https://test.invalid/');
   await button('历史').waitFor();
+  assert.equal(await p.locator('#pages button').count(),0);
+  assert.equal(await p.locator('nav').isVisible(),false);
+  assert.equal(await p.locator('#up').isVisible(),false);
+  await p.evaluate(()=>window.shellTarget('models',''));
+  await panel.waitFor();await p.evaluate(()=>window.studioBack());
+  assert.equal(await p.evaluate(()=>window.backCount||0),0);
   await send('第一次 +[a]🌱');
   await input.fill('继续说');await click('预览发送');
   assert(!(await panel.innerText()).includes('第一次'));
@@ -54,9 +61,20 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await p.screenshot({path:dir+'conversation.png'});
   await click('聊天工具');await fit();await p.evaluate(()=>window.studioBack());
   assert.equal(await input.inputValue(),'没有发的草稿');
+  await p.evaluate(()=>window.shellVisibility(true,true));
   await p.emulateMedia({colorScheme:'dark'});await p.setViewportSize({width:320,height:415});
   await fit();assert(await input.isVisible());
   await p.waitForFunction(()=>{const c=document.querySelector('.conversation');return c.scrollHeight-c.scrollTop-c.clientHeight<3;});
+  for(const selector of ['.conversation .question','.composer .send svg']){
+    const colors=await p.locator(selector).first().evaluate(node=>{
+      const style=getComputedStyle(node);return [style.color,style.backgroundColor];
+    });
+    const [light,dark]=colors.map(rgb=>rgb.match(/\d+/g).slice(0,3).reduce((sum,x,i)=>{
+      const c=Number(x)/255;
+      return sum+[.2126,.7152,.0722][i]*(c<=.04045?c/12.92:((c+.055)/1.055)**2.4);
+    },0)).sort((a,b)=>b-a);
+    assert((light+.05)/(dark+.05)>=4.5,selector+' contrast: '+colors);
+  }
   await p.screenshot({path:dir+'chat-keyboard-dark.png'});
   await p.emulateMedia({colorScheme:'light'});await p.setViewportSize({width:360,height:760});
   await p.reload();await input.waitFor();
@@ -80,6 +98,8 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await click('历史');assert(!(await panel.innerText()).includes('春日散步'));await click('临时聊天');
   const snapshot=await read();
   assert.equal(await button('选记忆').count(),0);await send('绝不落盘');await input.fill('临时的字');await p.waitForTimeout(600);
+  await p.evaluate(()=>{shellVisibility(false,false);shellVisibility(true,false);});
+  assert.equal(await input.inputValue(),'临时的字');
   assert.equal(await read(),snapshot);assert(!(await p.evaluate(()=>requests.at(-1))).includes('小雨专属'));
   await click('结束临时');await click('结束并返回');await p.reload();await input.waitFor();
   assert((await p.locator('.conversation').innerText()).includes('晚上好'));assert(!(await read()).includes('绝不落盘'));
@@ -119,6 +139,32 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   await p.setViewportSize({width:320,height:720});await fit();
   for(let i=0;i<20;i++)await send('手帐第'+i+'页');
   assert.equal(await p.locator('.question').count(),18);
+  // Simulate a hidden native page and an IME resize without navigation or a new document.
+  await input.fill('切回时仍在编辑');
+  const anchor=await p.evaluate(async()=>{
+    const list=document.querySelector('.conversation');
+    window.originalList=list;
+    list.scrollTop=224;
+    const top=list.scrollTop;
+    shellVisibility(false,true);
+    document.querySelector('#layout').style.display='none';
+    return top;
+  });
+  assert(anchor>100);
+  await p.setViewportSize({width:320,height:430});
+  await p.evaluate(()=>{
+    document.querySelector('#layout').style.display='';
+    window.shellVisibility(true,true);
+  });
+  await p.waitForFunction(top=>document.querySelector('.conversation').scrollTop===top,anchor);
+  await p.setViewportSize({width:320,height:720});
+  await p.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(done)))));
+  assert.deepEqual(await p.evaluate(()=>[window.originalList===document.querySelector('.conversation'),
+    window.originalList.scrollTop,getComputedStyle(document.body).getPropertyValue('--accent').trim()]),[true,anchor,'#72dcd0']);
+  assert.equal(await input.inputValue(),'切回时仍在编辑');
+  await p.evaluate(()=>window.studioBack());
+  assert.equal(await p.evaluate(()=>window.backCount),1);
+  await input.fill('');
   await click('更早的消息');await input.waitFor();await p.getByText('晚上好',{exact:true}).waitFor();
   await click('较新的消息');await input.waitFor();
   await click('历史');await panel.getByRole('searchbox').fill('晚上好');await panel.locator('mark').first().waitFor();
@@ -127,7 +173,11 @@ const {chromium}=require('playwright-core'),assert=require('node:assert/strict')
   assert((await p.locator('.question').count())<=18);
   await p.reload();await input.waitFor();await p.getByText('手帐第19页',{exact:true}).waitFor();
   await input.fill('只预览');await click('预览发送');assert(!(await panel.innerText()).includes('手帐第'));
-  await panel.getByRole('checkbox').check();assert((await panel.innerText()).includes('手帐第19页'));
+  const includeSummary=panel.getByRole('checkbox',{name:/^附带较早的摘要/});
+  assert.equal(await includeSummary.isChecked(),false);
+  await panel.getByRole('checkbox',{name:/^附带最近问答/}).check();
+  assert.equal(await includeSummary.isChecked(),false);
+  assert((await panel.innerText()).includes('手帐第19页'));
   assert(!(await panel.innerText()).includes('手帐第13页'));await click('返回编辑');
   await p.waitForTimeout(500);
   const beforeLock=await read();

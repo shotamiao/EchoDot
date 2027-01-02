@@ -22,18 +22,18 @@ final class Glass {
         density=c.getResources().getDisplayMetrics().density;
         dark=choice==2 || (choice==0 && (c.getResources().getConfiguration().uiMode &
             Configuration.UI_MODE_NIGHT_MASK)==Configuration.UI_MODE_NIGHT_YES);
-        ink=pick(0xff17171b,0xfff7f7fa);
-        secondary=pick(0xff61616b,0xffb3b3bd);
-        accent=pick(0xff0062cb,0xff72b7ff);
+        ink=pick(0xff192322,0xfff1f6f5);
+        secondary=pick(0xff566563,0xffafbfbc);
+        accent=c.getColor(dark?R.color.shell_accent_dark:R.color.shell_accent);
         green=pick(0xff08734b,0xff67db9a);
         warning=pick(0xffbb3026,0xffff8982);
-        soft=pick(0xffffffff,0xff1c1c1e);
-        edge=pick(0xffd8d8dd,0xff404046);
-        rule=pick(0xffe4e4e9,0xff39393e);
-        quiet=pick(0xffe6f0ff,0xff153253);
-        base=pick(0xfff2f2f7,0xff09090b);
+        soft=pick(0xffffffff,0xff1c2525);
+        edge=pick(0xffd5dedc,0xff404c4a);
+        rule=pick(0xffe2e8e7,0xff34403f);
+        quiet=pick(0xffd9f2ee,0xff183e3b);
+        base=c.getColor(dark?R.color.shell_base_dark:R.color.shell_base);
         button=accent;
-        buttonText=pick(Color.WHITE,0xff052436);
+        buttonText=pick(Color.WHITE,0xff082724);
     }
     int pick(int a,int b){return dark?b:a;}
     int dp(float d){return Math.round(d*density);}
@@ -49,7 +49,7 @@ final class Glass {
         StateListDrawable body=new StateListDrawable();
         body.addState(new int[]{android.R.attr.state_focused},fill(color,radius,accent));
         body.addState(new int[]{},fill(color,radius,0));
-        return new RippleDrawable(ColorStateList.valueOf(pick(0x204076af,0x34bcecff)),
+        return new RippleDrawable(ColorStateList.valueOf(pick(0x22006d65,0x3472dcd0)),
             body,fill(Color.WHITE,radius,0));
     }
     private abstract class Base extends Drawable {
@@ -58,7 +58,48 @@ final class Glass {
         @Override public void setColorFilter(ColorFilter f){p.setColorFilter(f);}
         @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
-    Drawable icon(String name,int size,int color){return new Symbol(name,size,color);}
+    Drawable icon(String name,int size,int color){
+        final int asset;
+        switch(name){
+            case "day":asset=R.drawable.ic_calendar_days;break;
+            case "chat":asset=R.drawable.ic_message_circle;break;
+            case "life":asset=R.drawable.ic_layout_grid;break;
+            case "me":asset=R.drawable.ic_user_round;break;
+            case "plus":asset=R.drawable.ic_plus;break;
+            case "bell":asset=R.drawable.ic_bell;break;
+            case "search":asset=R.drawable.ic_search;break;
+            case "back":asset=R.drawable.ic_chevron_left;break;
+            case "next":asset=R.drawable.ic_chevron_right;break;
+            case "more":asset=R.drawable.ic_ellipsis;break;
+            case "task":asset=R.drawable.ic_list_checks;break;
+            case "book":asset=R.drawable.ic_book_open;break;
+            case "inbox":asset=R.drawable.ic_inbox;break;
+            case "note":asset=R.drawable.ic_notebook_pen;break;
+            case "done":asset=R.drawable.ic_circle_check;break;
+            case "plan":asset=R.drawable.ic_target;break;
+            case "clock":asset=R.drawable.ic_clock;break;
+            case "todo":asset=R.drawable.ic_circle;break;
+            case "ring":asset=R.drawable.ic_bell_dot;break;
+            case "edit":asset=R.drawable.ic_square_pen;break;
+            case "overview":asset=R.drawable.ic_chart_no_axes_column;break;
+            case "shield":asset=R.drawable.ic_shield;break;
+            case "attach":asset=R.drawable.ic_paperclip;break;
+            case "screen":asset=R.drawable.ic_monitor_smartphone;break;
+            case "settings":asset=R.drawable.ic_settings;break;
+            case "lock":asset=R.drawable.ic_lock;break;
+            case "cloud":asset=R.drawable.ic_cloud;break;
+            case "exchange":asset=R.drawable.ic_arrow_left_right;break;
+            case "storage":asset=R.drawable.ic_hard_drive;break;
+            default:return new Symbol(name,size,color);
+        }
+        Drawable vector=context.getDrawable(asset).mutate();
+        vector.setTint(color);
+        final int px=dp(size);
+        return new InsetDrawable(vector,0){
+            @Override public int getIntrinsicWidth(){return px;}
+            @Override public int getIntrinsicHeight(){return px;}
+        };
+    }
     private final class Symbol extends Base {
         private final String name;
         private final int size,color;
@@ -79,15 +120,6 @@ final class Glass {
                 case "brand":
                     p.setColor(pick(0xff087c89,0xff7deddf));dot(c,12,12,11.6f);p.setColor(pick(0xffffffff,0xff103449));
                     c.drawArc(5.3f,5.3f,18.7f,18.7f,0,270,false,p);dot(c,12,12,2.35f);dot(c,17.3f,6.7f,1.95f);break;
-                case "exchange":
-                    c.drawLine(3,8,20,8,p);c.drawLine(16,4,20,8,p);c.drawLine(16,12,20,8,p);
-                    c.drawLine(4,16,21,16,p);c.drawLine(4,16,8,12,p);c.drawLine(4,16,8,20,p);break;
-                case "attach":{
-                    Path path=new Path();path.moveTo(19,11);path.lineTo(11,19);
-                    path.cubicTo(4,26,-2,16,4,11);path.lineTo(12,3);
-                    path.cubicTo(17,-1,23,5,18,10);path.lineTo(10,18);
-                    path.cubicTo(7,20,5,17,7,15);path.lineTo(15,7);c.drawPath(path,p);break;
-                }
                 case "image":
                     c.drawRoundRect(3,4,21,20,3,3,p);dot(c,8,9,1.6f);
                     c.drawLine(4,18,10,12,p);c.drawLine(10,12,14,16,p);c.drawLine(13,15,17,11,p);c.drawLine(17,11,21,15,p);break;
@@ -99,32 +131,12 @@ final class Glass {
                 }
                 case "phone":
                     c.drawRoundRect(5.5f,2,18.5f,22,3,3,p);c.drawLine(10.5f,18.5f,13.5f,18.5f,p);break;
-                case "shield":
-                    Path s=new Path();s.moveTo(12,2);s.lineTo(20,5);s.lineTo(20,11);
-                    s.quadTo(20,18,12,22);s.quadTo(4,18,4,11);s.lineTo(4,5);s.close();c.drawPath(s,p);
-                    c.drawLine(8.5f,11.5f,11,14,p);c.drawLine(11,14,15.7f,9.4f,p);break;
-                case "settings":
-                    c.drawLine(3,7,7,7,p);c.drawCircle(10,7,3,p);c.drawLine(13,7,21,7,p);
-                    c.drawLine(3,17,12,17,p);c.drawCircle(15,17,3,p);c.drawLine(18,17,21,17,p);break;
-                case "clock":
-                    c.drawCircle(12,12,9,p);c.drawLine(12,7,12,12,p);c.drawLine(12,12,15.6f,14,p);break;
-                case "screen":
-                    c.drawRoundRect(3,4,21,17,2,2,p);c.drawLine(12,17,12,20,p);c.drawLine(8,20,16,20,p);break;
-                case "lock":
-                    c.drawRoundRect(4.5f,10,19.5f,21,2,2,p);c.drawArc(7.5f,2,16.5f,13,180,180,false,p);
-                    c.drawLine(7.5f,7.5f,7.5f,10,p);c.drawLine(16.5f,7.5f,16.5f,10,p);c.drawLine(12,14,12,16.5f,p);break;
                 case "battery":
                     c.drawRoundRect(1.8f,6,19,18,2.3f,2.3f,p);c.drawLine(22,10,22,14,p);
                     p.setStyle(Paint.Style.FILL);c.drawRoundRect(4.5f,8.7f,12,15.3f,1,1,p);break;
                 case "audio":
                     c.drawArc(3,3,21,21,180,180,false,p);c.drawRoundRect(3,12,8,20,2,2,p);
                     c.drawRoundRect(16,12,21,20,2,2,p);break;
-                case "cloud":
-                    Path a=new Path();a.moveTo(7,19);a.cubicTo(0,19,0,10,5.5f,9.5f);
-                    a.cubicTo(7,2,17,2,18.5f,10);a.cubicTo(24,11,23,19,17,19);a.close();c.drawPath(a,p);break;
-                case "next":case "back":
-                    if(name.equals("back"))c.rotate(180,12,12);
-                    c.drawLine(9,6,15,12,p);c.drawLine(15,12,9,18,p);break;
                 case "refresh":
                     c.drawArc(4,4,20,20,-42,288,false,p);
                     c.drawLine(18,3,18,8,p);c.drawLine(18,8,13,8,p);break;
@@ -139,8 +151,6 @@ final class Glass {
                 case "online":dot(c,12,12,5.3f);break;
                 case "check":
                     c.drawLine(4,12,10,18,p);c.drawLine(10,18,20,6,p);break;
-                case "overview":
-                    c.drawLine(4,19,4,11,p);c.drawLine(12,19,12,4,p);c.drawLine(20,19,20,8,p);break;
             }
             c.restoreToCount(save);
         }

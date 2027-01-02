@@ -1,12 +1,28 @@
 <resources>
-    <style name="AppTheme" parent="android:style/Theme.Material.Light.NoActionBar">
+    <!-- Match the shell before the first view is attached. -->
+    <color name="shell_base">#F3F6F5</color>
+    <color name="shell_base_dark">#101616</color>
+    <color name="shell_accent">#006D65</color>
+    <color name="shell_accent_dark">#72DCD0</color>
+    <style name="AppTheme" parent="@style/ShellLight"/>
+    <style name="ShellLight" parent="android:style/Theme.Material.Light.NoActionBar">
         <item name="android:fontFamily">sans</item>
-        <item name="android:colorAccent">#106693</item>
-        <item name="android:colorControlActivated">#106693</item>
-        <item name="android:windowBackground">#EDF4FB</item>
+        <item name="android:colorAccent">@color/shell_accent</item>
+        <item name="android:colorControlActivated">@color/shell_accent</item>
+        <item name="android:windowBackground">@color/shell_base</item>
         <item name="android:windowLightStatusBar">true</item>
-        <item name="android:statusBarColor">#EDF4FB</item>
-        <item name="android:navigationBarColor">#EDF4FB</item>
+        <item name="android:statusBarColor">@color/shell_base</item>
+        <item name="android:navigationBarColor">@color/shell_base</item>
         <item name="android:windowLightNavigationBar">true</item>
+    </style>
+    <style name="ShellDark" parent="android:style/Theme.Material.NoActionBar">
+        <item name="android:fontFamily">sans</item>
+        <item name="android:colorAccent">@color/shell_accent_dark</item>
+        <item name="android:colorControlActivated">@color/shell_accent_dark</item>
+        <item name="android:windowBackground">@color/shell_base_dark</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:statusBarColor">@color/shell_base_dark</item>
+        <item name="android:navigationBarColor">@color/shell_base_dark</item>
+        <item name="android:windowLightNavigationBar">false</item>
     </style>
 </resources>

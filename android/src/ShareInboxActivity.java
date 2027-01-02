@@ -61,7 +61,7 @@ public final class ShareInboxActivity extends PrivateActivity {
         }
         if(uris.isEmpty())throw new IllegalArgumentException();
         // Do not forward an external Intent, action, component, ClipData, paths or grant flags.
-        return new Intent(this,LifeActivity.class).putParcelableArrayListExtra("sharedFiles",new ArrayList<>(uris))
+        return new Intent(this,MainActivity.class).putParcelableArrayListExtra("sharedFiles",new ArrayList<>(uris))
             .putExtra("sharedCaption",plain(source,Intent.EXTRA_TEXT,8192))
             .putExtra("sharedSubject",plain(source,Intent.EXTRA_SUBJECT,96));
     }

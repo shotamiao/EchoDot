@@ -10,12 +10,12 @@ import static me.echodot.presence.MemoryFormat.check;
 /** One editor per private journal. Life memories keep their ED1 payload. Other roles retain
  * their encrypted [id, text] entries with optional local metadata at index 2. */
 final class MemoryShelf {
-    private final JournalActivity host;
+    private final PrivateActivity host;
     private final ChatVault vault;
     private String token="",snapshot="";
     private static final String[] local={"topic","category","pinned","at","updated_at","renewed_at","tag",
         "origin","session","turn","part","share"};
-    MemoryShelf(JournalActivity host,ChatVault vault){this.host=host;this.vault=vault;}
+    MemoryShelf(PrivateActivity host,ChatVault vault){this.host=host;this.vault=vault;}
     private static void require(boolean condition){if(!condition)throw new RecordFiles.Changed();}
     private static final class Book {
         JSONObject root,active;

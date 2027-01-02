@@ -153,3 +153,11 @@
 .pocket #panel .model-verified{color:var(--accent);overflow-wrap:anywhere}
 .pocket #panel .profile-editor .profile-actions{gap:8px}
 .pocket #panel .profile-editor .profile-actions button{flex:1 0 auto}
+/* The Android host sets its explicit appearance even when it differs from the OS. */
+.pocket.in-shell[data-appearance="light"]{color-scheme:light;--bg:#f3f6f5;--paper:#fff;--ink:#192322;--accent:#006d65;--on:white;--muted:#566563;--line:#e2e8e7;--warm:#bb3026;--tint:#d9f2ee;--t2:#bce5df;--bubble:#fff;--group:#f3f6f5;--blue:var(--accent);--edge:#d5dedc}
+.pocket.in-shell[data-appearance="dark"]{color-scheme:dark;--bg:#101616;--paper:#1c2525;--ink:#f1f6f5;--accent:#72dcd0;--on:#082724;--muted:#afbfbc;--line:#34403f;--warm:#ff8982;--tint:#183e3b;--t2:#22534e;--bubble:#1c2525;--group:#101616;--blue:var(--accent);--edge:#404c4a}
+.pocket.in-shell #up,.pocket.in-shell nav{display:none}
+.pocket.in-shell header{min-height:64px;padding-inline:16px 8px;border-bottom:0}
+.pocket.in-shell header .role-link{justify-content:flex-start}
+.pocket.in-shell .chat-dock{padding-bottom:10px}
+.pocket.in-shell .conversation .question,.pocket.in-shell .composer .send svg,.pocket.in-shell .sheet-tools svg,.pocket.in-shell .sheet-action svg{color:var(--on)}

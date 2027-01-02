@@ -1,4 +1,5 @@
-param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview, [switch]$Glass, [string]$SigningDirectory)
+param([string]$Sdk = $env:ANDROID_HOME, [switch]$Preview, [switch]$Glass, [string]$SigningDirectory, [switch]$Trial)
+if ($Trial -and ($Preview -or $Glass)) { throw 'Choose either Trial or Preview' }
 if ($Glass) { $Preview = $true }
 $ErrorActionPreference = 'Stop'
 Set-Location (Split-Path $PSScriptRoot -Parent)
@@ -16,8 +17,8 @@ function Invoke-AndroidTool([string]$tool) {
 $out = "$PWD\.build\android"
 $release = "$PWD\release"
 $private = "$PWD\.local"
-if ($Preview) {
-    $out = "$out-preview"
+if ($Preview -or $Trial) {
+    $out = if ($Trial) { "$out-trial" } else { "$out-preview" }
     $version = (Get-Content -LiteralPath "$PWD\VERSION" -Raw -Encoding utf8).Trim()
     if ($version -notmatch '^\d+\.\d+$') { throw 'Invalid release version' }
     $release = "$release\v$version"
@@ -31,17 +32,23 @@ if ($SigningDirectory) {
     $private = (Resolve-Path -LiteralPath $SigningDirectory).Path
     if (!(Test-Path "$private\android.p12") -or !(Test-Path "$private\android-password.txt")) { throw 'Missing signing pair' }
 }
+if ($Trial -and (!(Test-Path -LiteralPath "$private\android.p12") -or !(Test-Path -LiteralPath "$private\android-password.txt"))) {
+    throw 'Trial builds must reuse the existing signing pair'
+}
 node studio/build.mjs
 if ($LASTEXITCODE) { throw 'Studio build failed' }
 # A fresh classes directory prevents stale inner classes after UI changes.
 $classes = "$out\classes-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path $classes,"$out\gen","$out\dex",$private,$release -Force | Out-Null
-$apk = "$release\EchoDot.apk"
+$apk = if ($Trial) { "$release\EchoDot-v$version-Android.apk" } else { "$release\EchoDot.apk" }
 Invoke-AndroidTool "$tools\aapt2.exe" compile --dir android\res -o "$out\resources.zip"
 $manifest = 'android\AndroidManifest.xml'
-if ($Preview) {
+if ($Preview -or $Trial) {
     $xml = [IO.File]::ReadAllText((Resolve-Path -LiteralPath $manifest).Path)
-    $xml = $xml.Replace('package="me.echodot.presence"', 'package="me.echodot.presence.preview"').Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update','me.echodot.presence.preview.update').Replace('android:label="EchoDot"', ('android:label="EchoDot v' + $version + '"'))
+    $id = if ($Trial) { 'me.echodot.presence.trial' } else { 'me.echodot.presence.preview' }
+    $label = if ($Trial) { 'EchoDot ' + [char]0x8bd5 + [char]0x7528 + [char]0x7248 } else { "EchoDot v$version" }
+    $xml = $xml.Replace('package="me.echodot.presence"', ('package="' + $id + '"')).Replace('android:name=".', 'android:name="me.echodot.presence.').Replace('me.echodot.presence.update', "$id.update").Replace('android:label="EchoDot"', ('android:label="' + $label + '"'))
+    if (!$xml.Contains('package="' + $id + '"') -or !$xml.Contains("$id.update")) { throw 'Unexpected APK package or update provider' }
     $manifest = "$out\AndroidManifest.xml"
     [IO.File]::WriteAllText($manifest, $xml)
 }
@@ -55,7 +62,7 @@ Invoke-AndroidTool java -cp "$tools\lib\d8.jar" com.android.tools.r8.D8 --releas
 $notices = "$out\notices-$([Guid]::NewGuid().ToString('N'))"
 New-Item -ItemType Directory -Path "$notices\assets\licenses" -Force | Out-Null
 Copy-Item -LiteralPath 'LICENSE','THIRD_PARTY.md' -Destination "$notices\assets"
-foreach ($notice in @('Mindwtr','super-productivity','TimetableView','ActualBudget','whph','kizitonwose-calendar','react-activity-calendar','escape-string-regexp','pixy','Kelivo')) {
+foreach ($notice in @('Mindwtr','super-productivity','TimetableView','ActualBudget','whph','kizitonwose-calendar','react-activity-calendar','escape-string-regexp','pixy','Kelivo','Lucide')) {
     Copy-Item -LiteralPath "licenses\$notice.txt" -Destination "$notices\assets\licenses"
 }
 Invoke-AndroidTool jar uf "$out\base.apk" -C "$out\dex" classes.dex -C $notices assets

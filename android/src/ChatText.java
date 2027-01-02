@@ -18,12 +18,12 @@ import static me.echodot.presence.PrivateActivity.*;
  * URI is stored in saved state. Re-check the live vault after the document picker. */
 final class ChatText {
     private static final int REQUEST=88,MAX=4*1024*1024;
-    private final JournalActivity a;
+    private final PrivateActivity a;
     private final ChatVault vault;
     private final ExecutorService io;
     private Job pending;
     private boolean busy;
-    ChatText(JournalActivity a,ChatVault vault,ExecutorService io){this.a=a;this.vault=vault;this.io=io;}
+    ChatText(PrivateActivity a,ChatVault vault,ExecutorService io){this.a=a;this.vault=vault;this.io=io;}
     private static final class Job {
         final String op,role,session,turn,version;
         final boolean copy;

@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="me.echodot.presence" android:versionCode="19" android:versionName="0.15">
+    package="me.echodot.presence" android:versionCode="20" android:versionName="0.16">
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
     <uses-permission android:name="android.permission.INTERNET"/>
@@ -25,7 +25,6 @@
         android:usesCleartextTraffic="false" android:allowBackup="false">
         <provider android:name=".UpdateProvider" android:authorities="me.echodot.presence.update"
             android:grantUriPermissions="true" android:exported="false"/>
-        <activity android:name=".JournalActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".UsageActivity" android:exported="false" android:windowSoftInputMode="adjustResize"/>
         <activity android:name=".ShareInboxActivity" android:exported="true" android:excludeFromRecents="true"
             android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:label="保存到回响收件箱">
@@ -46,9 +45,9 @@
             </intent-filter>
         </activity>
         <activity android:name=".LibraryActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode" android:windowSoftInputMode="adjustResize"/>
-        <activity android:name=".LifeActivity" android:exported="false" android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden" android:windowSoftInputMode="adjustResize"/>
         <receiver android:name=".LifeReminder" android:exported="false"/>
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTop"
+            android:configChanges="orientation|screenSize|smallestScreenSize|keyboardHidden|uiMode"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>

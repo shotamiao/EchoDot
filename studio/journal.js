@@ -272,17 +272,65 @@ async function go(p){
   }
   page=p;window.scrollTo(0,0);return render();
 }
+// Android owns the four destinations. Hiding this view must never select another thread.
+const inShell=directChat&&window.Journal?.inShell?.()===true;
+let shellShown=true,parked=null,restoreFrame=0;
+function installShell(){
+  document.body.classList.add('in-shell');
+  function restorePosition(){
+    if(!shellShown||!parked)return;
+    const list=$('.conversation');
+    if(!list?.clientHeight)return;
+    list.scrollTop=parked.end?list.scrollHeight:parked.top;
+    parked=null;
+  }
+  window.shellVisibility=(shown,dark)=>{
+    document.body.dataset.appearance=dark?'dark':'light';
+    if(shown===shellShown)return;
+    shellShown=shown;
+    cancelAnimationFrame(restoreFrame);
+    if(!shown){
+      const list=$('.conversation');
+      if(list?.clientHeight&&!parked)parked={
+        top:list.scrollTop,end:list.scrollHeight-list.scrollTop-list.clientHeight<40
+      };
+      document.activeElement?.blur();
+      try{companion.flush();}catch(error){fail(error);}
+    }else{
+      restoreFrame=requestAnimationFrame(()=>{restoreFrame=requestAnimationFrame(restorePosition);});
+    }
+  };
+  window.addEventListener('resize',()=>{if(shellShown&&parked)requestAnimationFrame(restorePosition);});
+  window.shellVisibility(true,window.Journal.darkTheme?.()??matchMedia('(prefers-color-scheme: dark)').matches);
+  let ready=render();
+  window.shellTarget=(kind,value)=>{
+    ready=ready.then(async()=>{
+      if(!shellShown)return;
+      if(kind==='models')return config();
+      if(kind==='checkIn'&&companion.care)return companion.care.openNotice(value);
+      if(kind==='review')return offerReviewed(value);
+      if(kind==='target'){parked=null;return companion.openFound(value);}
+    }).catch(fail);
+    return ready;
+  };
+  return ready;
+}
 function start(){
   window.flushJournal=()=>companion?.flush();
   resumeCompanion();
-  for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
+  if(!inShell)for(const [k,label] of Object.entries(pages))btn($('#pages'),label,()=>go(k),'',k).dataset.page=k;
   icon($('#dismiss'),'close');$('#dismiss').onclick=dismissSheet;
   icon($('#up'),'prev');$('#up').onclick=$('#back').onclick=()=>{
+    if(inShell){
+      try{companion.flush();}catch(error){return fail(error);}
+      return window.Journal.post('0|back');
+    }
     try{if(page==='ai'&&companion)companion.exitChat();else keepCompanion();}catch(e){return fail(e);}
     return demo?notify('本地演示使用虚构记录'):rpc('back');
   };
   window.studioBack=()=>{if(!shade.hidden)dismissSheet();else if(!directChat && page!=='calendar')go('calendar');else $('#back').click();};
   document.addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();window.studioBack();}});
+  if(inShell&&companion)return installShell();
   if(directChat&&companion){
     const checkIn=window.Journal.careTarget?.();
     if(checkIn&&companion.care)return render().then(()=>companion.care.openNotice(checkIn)).catch(fail);

@@ -15,16 +15,17 @@ final class NoticeCenter extends Dialog {
     private final LifeStore db;
     private final Glass g;
     private final SharedPreferences prefs;
-    private final LinearLayout root;
+    private final ScrollView scroll;
+    private final TextView[] segments=new TextView[NoticeCenter.TABS.length];
     private int tab,offset;
-    private LinearLayout list;
+    private final LinearLayout list;
     private static final String[] TABS={"已到期","接下来","设置"};
 
     NoticeCenter(LifeActivity host,LifeStore db,Glass g){
         super(host,g.dark?android.R.style.Theme_Material_NoActionBar:android.R.style.Theme_Material_Light_NoActionBar);
         this.host=host;this.db=db;this.g=g;prefs=LifeReminder.prefs(host);
         getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
-        root=box(false);root.setBackgroundColor(g.base);
+        LinearLayout root=box(false);root.setBackgroundColor(g.base);
         if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
         else root.setFitsSystemWindows(true);
         root.setOnApplyWindowInsetsListener((v,i)->{
@@ -32,6 +33,18 @@ final class NoticeCenter extends Dialog {
             v.setPadding(x+i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop()+g.dp(8),
                 x+i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());return i;
         });
+        scroll=new ScrollView(host);
+        LinearLayout bar=box(true);root.addView(bar);
+        flex(bar,text("通知中心",28,g.ink,true));bar.addView(button("完成",this::dismiss));
+        LinearLayout tabs=box(true);tabs.setBackground(g.fill(g.rule,15,0));
+        int gap=g.dp(3);tabs.setPadding(gap,gap,gap,gap);root.addView(tabs);
+        for(int i=0;i<TABS.length;i++){
+            final int n=i;
+            TextView label=segments[i]=button(TABS[i],()->{tab=n;offset=0;scroll.scrollTo(0,0);render();});
+            flex(tabs,label);
+        }
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        list=box(false);list.setPadding(0,g.dp(8),0,g.dp(24));scroll.addView(list);
         setContentView(root);
     }
     private LinearLayout box(boolean row){
@@ -56,23 +69,15 @@ final class NoticeCenter extends Dialog {
         LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,-2);p.topMargin=g.dp(10);
         list.addView(b,p);return b;
     }
-    void showSettings(){tab=2;offset=0;render();}
+    void showSettings(){tab=2;offset=0;scroll.scrollTo(0,0);render();}
     void render(){
         if(!host.accessible())return;
-        root.removeAllViews();
-        LinearLayout bar=box(true);root.addView(bar);
-        flex(bar,text("通知中心",28,g.ink,true));bar.addView(button("完成",this::dismiss));
-        LinearLayout tabs=box(true);tabs.setBackground(g.fill(g.rule,15,0));
-        int gap=g.dp(3);tabs.setPadding(gap,gap,gap,gap);root.addView(tabs);
-        for(int i=0;i<TABS.length;i++){
-            final int n=i;
-            TextView label=button(TABS[i],()->{tab=n;offset=0;render();});
-            label.setTextColor(tab==i?g.ink:g.secondary);label.setSelected(tab==i);
-            if(tab==i)label.setBackground(g.fill(g.soft,13,0));
-            flex(tabs,label);
+        for(int i=0;i<segments.length;i++){
+            boolean active=tab==i;
+            segments[i].setTextColor(active?g.ink:g.secondary);
+            segments[i].setSelected(active);segments[i].setBackground(g.touch(active?g.soft:0,13));
         }
-        ScrollView scroll=new ScrollView(host);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        list=box(false);list.setPadding(0,g.dp(8),0,g.dp(24));scroll.addView(list);
+        list.removeAllViews();
         if(tab==2){settings();return;}
         int count=0;
         try(Cursor c=db.read("mobileList",""+tab,""+offset)){
@@ -138,7 +143,7 @@ final class NoticeCenter extends Dialog {
             if(checkIn){dismiss();host.openCheckIn(id);return;}
             if(extra){dismissItem(id);changed();}
             dismiss();
-            if(care)host.journal(true);else if(extra)host.devices();else host.openFoundEntry(id,0);
+            if(care)host.openChat();else if(extra)host.devices();else host.openFoundEntry(id,0);
         });
         LinearLayout actions=box(true);b.addView(actions);
         if("3".equals(r[2]))flex(actions,button("完成",()->{

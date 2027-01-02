@@ -59,12 +59,19 @@
 | ChatGPTNextWeb / NextChat · [collectModelTable](https://github.com/ChatGPTNextWeb/NextChat/blob/1d3dc331512929a4b1d3e82354e72acce33b5c7a/app/utils/model.ts#L67-L75) | 仅参考按服务区分同名模型的逻辑。EchoDot 以独立配置 ID 区分同一模型的不同服务与账号，未复制上游代码。 |
 | EchoDot 既有 [连接表单](https://github.com/shotamiao/EchoDot/blob/23053167c2cde5b952cebb5f1a4f859743e3573f/studio/connections.js)、[管理器](https://github.com/shotamiao/EchoDot/blob/23053167c2cde5b952cebb5f1a4f859743e3573f/studio/model-profiles.js) 与 [Windows 实现](windows/model-profiles.h) | 两端直接共用表单与管理器。Android 新增仅保存、搜索及角色选择。[ModelProfiles](android/src/ModelProfiles.java) 沿用旧密钥格式和全局连接表，[ProfileRoutes](android/src/ProfileRoutes.java) 校验预览版本及密钥适用地址。 |
 
+## Android 单壳导航
+
+2027-01-02 更新。
+
+- **图标复用**　[Lucide Icons](https://github.com/lucide-icons/lucide/tree/3a60c05e8923a2a8467d197a3d1d8ab0adc75ae1/icons) 的 29 个 SVG 已转换为 [Android 矢量资源](android/res/drawable/)，原图标名在各 XML 文件注释中。统一使用 24 × 24 视口与 1.8 单位描边，由 [Glass.java](android/src/Glass.java) 按主题着色。保留 [ISC 与 MIT 许可及版权声明](licenses/Lucide.txt)，APK 中对应 `assets/licenses/Lucide.txt`。
+- **项目实现**　[HomeShell.java](android/src/HomeShell.java) 管理固定四栏和输入法避让。[CompanionPane.java](android/src/CompanionPane.java) 从本项目原 JournalActivity 提取，保留本机聊天桥接与授权流程。未引入外部在线页面或运行时图标服务。
+
 ## Android 今天、快记与聊天
 
 2026-12-28 更新。
 
 - **代码移植**　[QuickCapture.java](android/src/QuickCapture.java) 将 Mindwtr 的 [splitQuickAddBulkLines](https://github.com/dongdongbh/Mindwtr/blob/658f65800619f8a293de0ff7cd66dcd474bd22f2/packages/core/src/quick-add.ts#L185-L192) 从 TypeScript 移植到 Java，保留换行归一、去空行及空段合并规则。许可见 [AGPL-3.0-only](licenses/Mindwtr.txt)。EchoDot 另实现了系统分享入口、逐条确认、批量排期与撤销保护。
-- **交互参考**　[Google Jetchat](https://github.com/android/compose-samples/blob/924e1b5587f54f1a8b48c39aee0f30c2f503f97d/Jetchat/app/src/main/java/com/example/compose/jetchat/conversation/UserInput.kt#L130-L165) 的输入面板切换与返回、[Kelivo](https://github.com/Chevey339/kelivo/blob/8e4892710f0e66edcacf8a0844f99cc71c7ca11b/lib/features/home/widgets/chat_input_bar.dart#L4827-L4835) 的聊天工具入口用于设计 [mobile-chat.js](studio/mobile-chat.js)。[Material Components](https://github.com/material-components/material-components-android/blob/3271f491bca411ef2945b1187f0dba2bb32e89d0/lib/java/com/google/android/material/navigation/NavigationBarItemView.java#L624-L694) 的导航选中态用于设计 [LifeActivity.java](android/src/LifeActivity.java) 底栏。上述部分独立实现。
+- **交互参考**　[Google Jetchat](https://github.com/android/compose-samples/blob/924e1b5587f54f1a8b48c39aee0f30c2f503f97d/Jetchat/app/src/main/java/com/example/compose/jetchat/conversation/UserInput.kt#L130-L165) 的输入面板切换与返回、[Kelivo](https://github.com/Chevey339/kelivo/blob/8e4892710f0e66edcacf8a0844f99cc71c7ca11b/lib/features/home/widgets/chat_input_bar.dart#L4827-L4835) 的聊天工具入口用于设计 [mobile-chat.js](studio/mobile-chat.js)。[Material Components](https://github.com/material-components/material-components-android/blob/3271f491bca411ef2945b1187f0dba2bb32e89d0/lib/java/com/google/android/material/navigation/NavigationBarItemView.java#L624-L694) 的导航选中态用于设计 [HomeShell.java](android/src/HomeShell.java) 底栏。上述部分独立实现。
 - **产品参考**　[iPhone 日历与提醒事项](https://support.apple.com/zh-cn/guide/iphone/iph14f1d32a5/27/ios/27) 的同一任务入口、[Mac 快速备忘录](https://support.apple.com/zh-cn/guide/notes/apdf028f7034/4.13/mac/27) 与[备忘录链接](https://support.apple.com/zh-cn/guide/notes/apde615d29c2/4.13/mac/27) 的摘录回访、[iPhone 信息](https://support.apple.com/zh-cn/guide/iphone/iphf9c9c01d3/ios) 的气泡和输入区。没有引入 Apple 代码、字体或图标资源。
 
 ## Android 本机应用用量

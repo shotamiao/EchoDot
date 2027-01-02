@@ -1,6 +1,6 @@
 package me.echodot.presence;
 
-import android.app.Activity;
+import static me.echodot.presence.PrivateActivity.*;
 import android.content.Intent;
 import android.database.Cursor;
 import android.os.*;
@@ -17,18 +17,36 @@ import javax.crypto.*;
 import javax.crypto.spec.GCMParameterSpec;
 import static java.nio.charset.StandardCharsets.UTF_8;
 
-/** One bundled, offline document. It can only submit the operations listed here. */
-public final class JournalActivity extends PrivateActivity {
+/** A single, lazily created child of the private shell. Neither the page nor its data
+ * is put in a Bundle. Only the bundled offline document receives the native bridge. */
+final class CompanionPane {
     private static final String ORIGIN="https://journal.invalid/",ALIAS="EchoDot.Journal.Provider.10";
-    private WebView web;
+    final LifeActivity host;
+    private final android.widget.FrameLayout container;
+    private volatile WebView web;
     private ChatVault chats;
     private ChatText documents;
     private MemoryBridge memory;
-    private boolean companion;
-    private volatile String target="",review="",checkIn="";
+    private boolean ready,foreground;
+    private volatile boolean selected;
+    private volatile int exposed=CHAT;
+    private String destination="",argument="";
     private final Runnable refreshCare=()->{
-        if(web!=null&&accessible())web.evaluateJavascript("if(window.refreshCare)window.refreshCare()",null);
+        if(interactive()&&ready)web.evaluateJavascript("if(window.refreshCare)window.refreshCare()",null);
     };
+    CompanionPane(LifeActivity host,android.widget.FrameLayout container){
+        this.host=host;this.container=container;
+    }
+    int scope(){return exposed;}
+    boolean allowed(int mask){return !stopped&&host.allowed(mask|CHAT);}
+    private boolean interactive(){return selected&&foreground&&!stopped&&web!=null&&host.accessible()&&allowed(exposed);}
+    void require(int mask,Runnable action,Runnable denied){
+        if(!interactive()){denied.run();return;}
+        host.requireModules(mask|CHAT,()->{
+            if(!selected||stopped){denied.run();return;}
+            exposed|=mask;action.run();
+        },denied);
+    }
     private final ExecutorService worker=Executors.newSingleThreadExecutor();
     private volatile boolean stopped;
     // A slow provider must never serialize vault reads, the back action or local edits.
@@ -37,9 +55,10 @@ public final class JournalActivity extends PrivateActivity {
     private final ThreadLocal<Call> current=new ThreadLocal<>();
     private final class Call implements Runnable {
         final String id,raw;
+        final WebView owner;
         volatile boolean cancelled;
         volatile HttpsURLConnection connection;
-        Call(String id,String raw){this.id=id;this.raw=raw;}
+        Call(WebView owner,String id,String raw){this.owner=owner;this.id=id;this.raw=raw;}
         void cancel(){
             cancelled=true;
             HttpsURLConnection opened=connection;
@@ -47,7 +66,7 @@ public final class JournalActivity extends PrivateActivity {
         }
         @Override public void run(){
             current.set(this);
-            try{if(!cancelled&&!stopped)dispatch(raw);}
+            try{if(!cancelled&&!stopped)dispatch(owner,raw);}
             finally{current.remove();requests.remove(id,this);}
         }
     }
@@ -58,27 +77,25 @@ public final class JournalActivity extends PrivateActivity {
         if(key.matches("memory:[0-9a-f]{32}:[0-9a-f]{32}"))return MEMORY;
         return 0;
     }
-    @Override protected int initialModules(){
-        return getIntent().getBooleanExtra("companion",false)?CHAT|reviewMask(getIntent().getStringExtra("reviewTarget")):NOTES;
+    // A link is consumed exactly once. A plain tab selection never changes the thread.
+    void select(String kind,String value){
+        if(stopped)return;
+        selected=true;
+        if("review".equals(kind))exposed|=reviewMask(value);
+        if(!kind.isEmpty()){destination=kind;argument=value;}
+        if(web==null&&container.getChildCount()==0)mount();
+        resume();
     }
-    @Override protected void createPrivate(Bundle state){
-        chats=new ChatVault(getApplicationContext());
-        documents=new ChatText(this,chats,worker);
-        memory=new MemoryBridge(this,chats,worker);
-        companion=getIntent().getBooleanExtra("companion",false);
-        String notice=getIntent().getStringExtra("checkIn");
-        if(companion&&notice!=null&&notice.matches("checkin:[0-9a-f]{32}")){
-            checkIn=notice;getIntent().removeExtra("checkIn");
-        }
-        String source=getIntent().getStringExtra("reviewTarget");
-        if(companion&&reviewMask(source)!=0)review=source;
-        String link=getIntent().getStringExtra("target");
-        if(companion&&link!=null&&link.matches("[0-9a-f]{32}:[0-9a-f]{32}:([0-9a-f]{32})?")){
-            target=link;getIntent().removeExtra("target");
-        }
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
+    private void mount(){
         try{
-            web=new WebView(this);web.setSaveEnabled(false);
+            if(chats==null){
+                chats=new ChatVault(host.getApplicationContext());
+                documents=new ChatText(host,chats,worker);
+                memory=new MemoryBridge(this,chats,worker);
+            }
+            WebView view=new WebView(host);
+            web=view;web.setSaveEnabled(false);
+            web.setBackgroundColor(host.shellGlass().base);
             web.setImportantForAutofill(View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS);
             WebSettings s=web.getSettings();
             s.setAllowFileAccess(false);s.setAllowContentAccess(false);s.setBlockNetworkLoads(true);
@@ -91,45 +108,96 @@ public final class JournalActivity extends PrivateActivity {
                     return new WebResourceResponse("text/plain","utf-8",new ByteArrayInputStream(new byte[0]));
                 }
                 @Override public void onPageStarted(WebView v,String url,android.graphics.Bitmap b){
-                    if(!ORIGIN.equals(url)&&!"about:blank".equals(url)){v.stopLoading();finish();}
+                    if(v==web&&!ORIGIN.equals(url)&&!"about:blank".equals(url)){
+                        v.stopLoading();unavailable(v);
+                    }
+                }
+                @Override public void onPageFinished(WebView v,String url){
+                    if(v!=web||!ORIGIN.equals(url)||stopped)return;
+                    ready=true;
+                    if(interactive()){foregroundJs(true);deliver();}
+                    else foregroundJs(false);
+                }
+                @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail detail){
+                    if(v==web)unavailable(v);
+                    return true;
                 }
             });
-            web.addJavascriptInterface(new Port(),"Journal");
-            android.widget.FrameLayout frame=new android.widget.FrameLayout(this);
-            frame.addView(web);
-            frame.setOnApplyWindowInsetsListener((v,i)->{
-                v.setPadding(i.getSystemWindowInsetLeft(),i.getSystemWindowInsetTop(),i.getSystemWindowInsetRight(),i.getSystemWindowInsetBottom());
-                return i;
-            });
-            setContentView(frame);
-            try(InputStream in=getResources().openRawResource(R.raw.studio)){
+            web.addJavascriptInterface(new Port(view),"Journal");
+            container.addView(web,new android.widget.FrameLayout.LayoutParams(-1,-1));
+            try(InputStream in=host.getResources().openRawResource(R.raw.studio)){
                 web.loadDataWithBaseURL(ORIGIN,readText(in,1000000),"text/html","UTF-8",ORIGIN);
             }
-        }catch(Exception e){
-            android.widget.Toast.makeText(this,"请检查系统 WebView 组件。",android.widget.Toast.LENGTH_LONG).show();finish();
+        }catch(Exception e){unavailable(web);}
+    }
+    private void unavailable(WebView failed){
+        if(stopped||web!=failed)return;
+        discardWeb();
+        android.widget.TextView retry=new android.widget.TextView(host);
+        retry.setText("陪伴页暂时无法打开\n请检查系统 WebView，轻点重试");
+        retry.setGravity(Gravity.CENTER);retry.setTextSize(16);
+        retry.setTextColor(host.shellGlass().accent);
+        retry.setOnClickListener(v->{
+            if(!host.accessible()||!selected||!allowed(exposed))return;
+            container.removeView(retry);mount();resume();
+        });
+        container.addView(retry,new android.widget.FrameLayout.LayoutParams(-1,-1));
+    }
+    private void discardWeb(){
+        ready=false;foreground=false;LifeReminder.unlistenCare(refreshCare);
+        WebView old=web;web=null;
+        for(Call call:requests.values())call.cancel();
+        requests.clear();
+        if(old!=null){
+            container.removeView(old);old.destroy();
         }
     }
-    @Override public void onBackPressed(){if(!accessible())return;if(web!=null)web.evaluateJavascript("window.studioBack?studioBack():Journal.post('0|back')",null);else finish();}
-    @Override protected void pausePrivate(){
-        LifeReminder.unlistenCare(refreshCare);
-        if(web!=null){web.evaluateJavascript("if(window.flushJournal)flushJournal()",null);web.onPause();}
+    private void deliver(){
+        if(!ready||!interactive()||destination.isEmpty())return;
+        String kind=destination,value=argument;
+        destination=argument="";
+        web.evaluateJavascript("window.shellTarget&&window.shellTarget("+
+            org.json.JSONObject.quote(kind)+","+org.json.JSONObject.quote(value)+")",null);
     }
-    @Override protected void resumePrivate(){
-        LifeReminder.listenCare(refreshCare);
-        if(web!=null){web.onResume();refreshCare.run();}
+    private void foregroundJs(boolean shown){
+        if(ready&&web!=null)web.evaluateJavascript("window.shellVisibility&&shellVisibility("+
+            shown+","+host.shellGlass().dark+")",null);
     }
-    @Override protected void resultPrivate(int req,int code,Intent data){
+    void themeChanged(){
+        if(web!=null){web.setBackgroundColor(host.shellGlass().base);foregroundJs(interactive());}
+    }
+    void hide(){
+        selected=false;
+        destination=argument="";
+        pause();
+        if(web!=null)web.clearFocus();
+    }
+    void pause(){
+        if(!foreground)return;
+        foreground=false;LifeReminder.unlistenCare(refreshCare);
+        if(web!=null){foregroundJs(false);web.onPause();}
+    }
+    void resume(){
+        if(!selected||stopped||web==null||!allowed(exposed))return;
+        if(!foreground){
+            foreground=true;web.onResume();LifeReminder.listenCare(refreshCare);
+            foregroundJs(true);refreshCare.run();
+        }
+        deliver();
+    }
+    void back(){
+        if(!interactive()||!ready){host.leaveCompanion("");return;}
+        web.evaluateJavascript("window.studioBack?studioBack():Journal.post('0|back')",null);
+    }
+    void result(int req,int code,Intent data){
         if(documents!=null)documents.result(req,code,data);
         if(memory!=null)memory.result(req,code,data);
-        if(req==87&&code==RESULT_OK&&web!=null)web.evaluateJavascript("if(page!=='ai')render()",null);
     }
-    @Override public void onDestroy(){
-        stopped=true;LifeReminder.unlistenCare(refreshCare);CareClock.quiet(this,0);worker.shutdownNow();
-        for(Call call:requests.values())call.cancel();
-        network.shutdownNow();requests.clear();
-        if(web!=null){web.removeJavascriptInterface("Journal");web.stopLoading();web.destroy();web=null;}
+    void destroy(){
+        if(stopped)return;
+        pause();stopped=true;LifeReminder.unlistenCare(refreshCare);CareClock.quiet(this,0);worker.shutdownNow();
+        discardWeb();network.shutdownNow();
         if(chats!=null)chats.close();
-        super.onDestroy();
     }
     static String readText(InputStream in,int limit)throws IOException{
         ByteArrayOutputStream stream=new ByteArrayOutputStream();byte[] buf=new byte[8192];int n;
@@ -141,68 +209,54 @@ public final class JournalActivity extends PrivateActivity {
     }
     String chatIndex(){return !stopped&&allowed(CHAT)?chats.visible("root",false):null;}
     void memoryResult(String ticket,String error,String body){
-        if(stopped||web==null||!accessible())return;
+        if(stopped||web==null||!allowed(CHAT))return;
         String callback="window.memoryAnswer("+org.json.JSONObject.quote(ticket)+","+
             org.json.JSONObject.quote(error)+","+org.json.JSONObject.quote(body)+")";
         web.evaluateJavascript(callback,null);
     }
     private final class Port {
+        private final WebView owner;
+        Port(WebView view){owner=view;}
+        private boolean live(){return !stopped&&owner==web;}
         @JavascriptInterface public boolean supportsMemoryCenter(){return true;}
         @JavascriptInterface public void memoryRequest(String ticket,String op,String role,String revision,String input){
-            if(!stopped)runOnUiThread(()->{
-                if(!stopped)memory.begin(ticket,op,role,revision,input);
+            if(live())host.runOnUiThread(()->{
+                if(live()&&interactive())memory.begin(ticket,op,role,revision,input);
             });
         }
         @JavascriptInterface public void enterPrivacy(){
-            runOnUiThread(()->{if(!stopped&&accessible())enterShield();});
-        }
-        @JavascriptInterface public void habitPage(String day){
-            if(stopped||day==null||!day.matches("[0-9]{4}-[0-9]{2}-[0-9]{2}"))return;
-            runOnUiThread(()->{
-                if(!stopped&&accessible())launchModule(NOTES,()->startActivityForResult(
-                    new Intent(JournalActivity.this,LibraryActivity.class).putExtra("review",true)
-                        .putExtra("page","habits").putExtra("day",day),87));
-            });
+            host.runOnUiThread(()->{if(live()&&interactive())host.enterShield();});
         }
         @JavascriptInterface public void chatText(String op,String role,String session,String turn,String revision){
-            if(!stopped)runOnUiThread(()->{if(!stopped&&accessible())documents.begin(op,role,session,turn,revision);});
+            if(live())host.runOnUiThread(()->{if(live()&&interactive())documents.begin(op,role,session,turn,revision);});
         }
-        @JavascriptInterface public boolean openChat(){return companion;}
-        @JavascriptInterface public String searchTarget(){
-            String link=target;target="";return link;
-        }
-        @JavascriptInterface public String reviewTarget(){
-            if(stopped||!allowed(CHAT|reviewMask(review)))return "";
-            String link=review;review="";return link;
-        }
+        @JavascriptInterface public boolean openChat(){return true;}
+        @JavascriptInterface public boolean inShell(){return true;}
+        @JavascriptInterface public boolean darkTheme(){return host.shellGlass().dark;}
         @JavascriptInterface public boolean supportsCare(){return true;}
-        @JavascriptInterface public String careTarget(){
-            if(stopped||!allowed(CHAT))return "";
-            String link=checkIn;checkIn="";return link;
-        }
         @JavascriptInterface public void quietUntil(String timestamp){
-            if(stopped||timestamp==null||!timestamp.matches("[0-9]{1,14}"))return;
-            if(CareClock.quiet(JournalActivity.this,Long.parseLong(timestamp))){
-                try{worker.execute(()->LifeReminder.schedule(getApplicationContext()));}
+            if(!live()||timestamp==null||!timestamp.matches("[0-9]{1,14}"))return;
+            if(CareClock.quiet(CompanionPane.this,Long.parseLong(timestamp))){
+                try{worker.execute(()->LifeReminder.schedule(host.getApplicationContext()));}
                 catch(RejectedExecutionException ignored){}
             }
         }
         @JavascriptInterface public void reconcileCare(){
-            if(stopped||!allowed(CHAT))return;
+            if(!live()||!allowed(CHAT))return;
             try{worker.execute(()->{
-                if(stopped||!allowed(CHAT))return;
-                try(LifeStore db=new LifeStore(getApplicationContext())){
-                    new CareRequests(JournalActivity.this,db,chats).reconcile();
+                if(!live()||!allowed(CHAT))return;
+                try(LifeStore db=new LifeStore(host.getApplicationContext())){
+                    new CareRequests(host,db,chats).reconcile();
                 }catch(Exception ignored){} // Never roll back a successful vault edit.
             });}catch(RejectedExecutionException ignored){}
         }
         @JavascriptInterface public boolean supportsModelTools(){return true;}
         @JavascriptInterface public boolean supportsProfiles(){return true;}
         @JavascriptInterface public boolean supportsLife(){return true;}
-        @JavascriptInterface public boolean hasModuleLock(){return configured(JournalActivity.this)!=0;}
-        @JavascriptInterface public String chatRead(String key){return stopped||!allowed(CHAT)?null:chats.visible(key,false);}
+        @JavascriptInterface public boolean hasModuleLock(){return configured(host)!=0;}
+        @JavascriptInterface public String chatRead(String key){return !live()||!allowed(CHAT)?null:chats.visible(key,false);}
         @JavascriptInterface public boolean chatWrite(String revision,String changes){
-            return !stopped&&allowed(CHAT)&&chats.saveVisible(revision,changes,false);
+            return live()&&allowed(CHAT)&&chats.saveVisible(revision,changes,false);
         }
         @JavascriptInterface public void cancelRequest(String id){
             if(id==null)return;
@@ -210,25 +264,30 @@ public final class JournalActivity extends PrivateActivity {
             if(call!=null)call.cancel();
         }
         @JavascriptInterface public void post(String raw){
-            if(stopped||raw==null||raw.length()>500000)return;
+            if(!live()||raw==null||raw.length()>500000)return;
+            if(raw.equals("0|back")){
+                host.runOnUiThread(()->{if(live()&&interactive())host.leaveCompanion("");});
+                return;
+            }
             int sep=raw.indexOf('|'),end=raw.indexOf('|',sep+1);
             if(sep>0&&sep<=9&&end>sep&&raw.substring(sep+1,end).matches("askProfile|probe|discover")){
                 String id=raw.substring(0,sep);
                 if(!id.matches("[0-9]{1,9}"))return;
-                Call call=new Call(id,raw);
+                Call call=new Call(owner,id,raw);
                 if(requests.putIfAbsent(id,call)!=null)return;
                 try{network.execute(call);}catch(RejectedExecutionException closed){requests.remove(id,call);}
                 return;
             }
-            try{worker.execute(()->dispatch(raw));}catch(RejectedExecutionException ignored){}
+            try{worker.execute(()->dispatch(owner,raw));}catch(RejectedExecutionException ignored){}
         }
     }
-    private void dispatch(String raw){
+    private void dispatch(WebView owner,String raw){
+        if(owner!=web||stopped)return;
         String[] parts=raw.split("\\|",-1);
         if(parts.length<2||!parts[0].matches("[0-9]{1,9}")||parts.length>261||stopped)return;
         String op=parts[1],status="ok";
         StringBuilder result=new StringBuilder();
-        try(LifeStore db=new LifeStore(getApplicationContext())){
+        try(LifeStore db=new LifeStore(host.getApplicationContext())){
             String[] a=new String[parts.length-2];
             for(int i=0;i<a.length;i++){
                 a[i]=new String(LifeWire.unhex(parts[i+2]),UTF_8);
@@ -237,29 +296,32 @@ public final class JournalActivity extends PrivateActivity {
             if(op.equals("unlock")&&a.length==1){
                 int scope="memory".equals(a[0])?MEMORY:"chat".equals(a[0])?CHAT:"notes".equals(a[0])?NOTES:0;
                 if(scope==0)throw new IllegalArgumentException();
-                runOnUiThread(()->{
-                    if(!stopped)requireModules(scope,()->answer(parts[0],"ok"),()->answer(parts[0],"locked"));
+                host.runOnUiThread(()->{
+                    if(!stopped&&owner==web)require(scope,()->answer(owner,parts[0],"ok"),()->answer(owner,parts[0],"locked"));
                 });return;
             }
             // All memory operations must be scoped to an active role by MemoryBridge.
             if(op.matches("pin|edit|unpin|clear|memory"))throw new IllegalArgumentException();
             int needed=op.matches("month|day|goals|notes|entry|habits|check|ticks|uncheck|archive|restore|insert|batch|derived")?NOTES:
                 op.equals("back")||op.equals("open")?0:CHAT;
-            if(!allowed(needed)){answer(parts[0],"locked");return;}
+            if(!allowed(needed)){answer(owner,parts[0],"locked");return;}
             if(op.equals("back")||op.equals("open")){
                 String id=op.equals("open")?a[0]:"";
                 if(!id.isEmpty()&&!id.matches("[0-9a-f]{32}"))throw new IllegalArgumentException();
-                runOnUiThread(()->{setResult(RESULT_OK,new Intent().putExtra("entry",id));finish();});return;
+                if(!parts[0].equals("0"))answer(owner,parts[0],"ok");
+                host.runOnUiThread(()->{if(owner==web&&interactive())host.leaveCompanion(id);});return;
             }
             if(op.startsWith("care")){
-                new CareRequests(this,db,chats).dispatch(op,a,result);
+                new CareRequests(host,db,chats).dispatch(op,a,result);
             }else if(op.matches("lifeStates|lifeAdd|lifeUndo")){
-                LifeAssistant.dispatch(db,chats,op,a,result,getSharedPreferences("life_focus",0).getString("task",""));
+                LifeAssistant.dispatch(db,chats,op,a,result,host.getSharedPreferences("life_focus",0).getString("task",""));
             }else if(op.matches("modelStars|modelStar|modelStats|modelLimit|modelPrice|modelWipe")){
                 new ModelUsage(db,this).dispatch(op,a,result);
             }else if(op.matches("profiles|profileSave|profileUse|profileDelete|askProfile|probe|discover")){
                 new ModelProfiles(db,this).dispatch(op,a,result);
             }else local(db,op,a,result);
+            if(op.matches("lifeAdd|lifeUndo|insert|batch|derived|archive|restore|check|uncheck"))
+                host.runOnUiThread(()->{if(!stopped)host.companionChanged();});
         }catch(ProfileRoutes.Stale e){status="stale";}
         catch(ModelUsage.Limited e){status="limit";}
         catch(ModelUsage.NeedPrice e){status="rate";}
@@ -268,11 +330,11 @@ public final class JournalActivity extends PrivateActivity {
         catch(HttpFailure e){status="http"+e.code;}
         catch(Exception e){status=op.matches("askProfile|probe|discover")?"network":"error";}
         if(!status.equals("ok"))result.setLength(0);
-        if(current.get()==null||!current.get().cancelled)answer(parts[0],status+result);
+        if(current.get()==null||!current.get().cancelled)answer(owner,parts[0],status+result);
     }
-    private void answer(String serial,String body){
+    private void answer(WebView owner,String serial,String body){
         final String js="answer("+org.json.JSONObject.quote(serial+"\n"+body)+")";
-        runOnUiThread(()->{if(!stopped&&web!=null)web.evaluateJavascript(js,null);});
+        host.runOnUiThread(()->{if(!stopped&&owner==web&&allowed(CHAT))owner.evaluateJavascript(js,null);});
     }
     static void local(LifeStore db,String op,String[] a,StringBuilder result){
         if(op.equals("derived")){

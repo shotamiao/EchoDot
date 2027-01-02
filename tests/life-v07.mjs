@@ -12,7 +12,11 @@ test('private entry points and no device or network integration',()=>{
   for(const file of ['windows/life.h','windows/life-store.h','android/src/LifeActivity.java','android/src/LifeStore.java','android/src/LifeReminder.java']){
     assert.doesNotMatch(read(file),/WinHttp|java\.net|https?:|SharedPreferences.*"device"|sendSignal\(|System\.out|Log\.[deiw]\(/);
   }
-  assert.match(read('android/AndroidManifest.xml'),/\.LifeActivity" android:exported="false"/);
+  const manifest=read('android/AndroidManifest.xml');
+  assert.doesNotMatch(manifest,/\.(Life|Journal)Activity"/);
+  assert.match(manifest,/\.MainActivity" android:exported="true" android:launchMode="singleTop"/);
+  assert.match(read('android/src/MainActivity.java'),/class MainActivity extends LifeActivity/);
+  assert.match(read('android/src/LifeActivity.java'),/abstract class LifeActivity extends PrivateActivity/);
   assert.match(read('android/AndroidManifest.xml'),/\.LifeReminder" android:exported="false"/);
   assert.match(read('android/src/LifeStore.java'),/getNoBackupFilesDir/);
   assert.match(read('android/src/LifeActivity.java'),/FLAG_SECURE/);

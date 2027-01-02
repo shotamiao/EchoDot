@@ -12,10 +12,10 @@ final class ModelUsage {
     static final class Limited extends IllegalStateException {}
     static final class NeedPrice extends IllegalStateException {}
     private final LifeStore db;
-    private final JournalActivity host;
+    private final CompanionPane host;
     private final String day,month;
     private final LocalDate date;
-    ModelUsage(LifeStore db,JournalActivity host){
+    ModelUsage(LifeStore db,CompanionPane host){
         this.db=db;this.host=host;
         date=LocalDate.now();day=date.toString();month=date.withDayOfMonth(1).toString();
     }
@@ -75,7 +75,7 @@ final class ModelUsage {
         line(out,rate);
         line(out,db.record("mobileModelUsed",rid,day,day));
         line(out,db.record("mobileModelUsed",rid,month,day));
-        if(!args[3].equals("preview"))JournalActivity.rows(db,"mobileModelSplit",
+        if(!args[3].equals("preview"))CompanionPane.rows(db,"mobileModelSplit",
             new String[]{rid,args[3].equals("day")?day:month,day},out);
     }
     private void prune(){db.execute("mobileModelPrune",date.withDayOfMonth(1).minusMonths(1).toString());}
@@ -105,7 +105,7 @@ final class ModelUsage {
         db.atomic(()->{
             check(host.allowed(CHAT));
             switch(op){
-                case "modelStars":JournalActivity.rows(db,"mobileModelStars",new String[0],out);break;
+                case "modelStars":CompanionPane.rows(db,"mobileModelStars",new String[0],out);break;
                 case "modelStar":star(a);break;
                 case "modelStats":describe(a,out);break;
                 case "modelLimit":limit(a);break;

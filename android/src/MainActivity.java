@@ -17,7 +17,7 @@ import android.view.*;
 import android.view.inputmethod.InputMethodManager;
 import android.widget.*;
 
-public final class MainActivity extends PrivateActivity {
+public final class MainActivity extends LifeActivity {
     private static final String PROJECT = "https://github.com/shotamiao/EchoDot";
     private SharedPreferences prefs;
     private LocalMonitor local;
@@ -42,10 +42,8 @@ public final class MainActivity extends PrivateActivity {
     private static final String[] labels={"开机时长","屏幕亮灭","锁屏状态","最近成功同步时间",
         "充电状态","快充估算（≥ 15 W）","低电量提示（≤ 20%）","左耳电量","右耳电量","充电盒电量"};
     private final Switch[] details=new Switch[options.length];
-    private final Button[] nav=new Button[4];
     private final LinearLayout[] pages=new LinearLayout[4];
     private final String[] icons={"overview","shield","settings","screen"};
-    private final String[] tabs={"本机","隐私","设置","设备组"};
     private ScrollView scroller;
     private TextView status,detail,privacy,network,today,heroLabel,syncLine,
         charge,uptime,screen,lock,audio,synced,standbyHint,visibleCount;
@@ -149,85 +147,76 @@ public final class MainActivity extends PrivateActivity {
         b.setOnClickListener(listener);add(p,b,0);return b;
     }
 
-    @Override protected void onCreate(Bundle state){
+    @Override public void onCreate(Bundle state){
         prefs=getSharedPreferences("device",0);
         local=LocalMonitor.get(this);
         choice=local.prefs.getInt("theme",0);
-        if(choice<0 || choice>2)choice=0;
-        g=new Glass(this,choice);
-        if(g.dark)setTheme(android.R.style.Theme_Material_NoActionBar);
-        if(shielding(this)&&Intent.ACTION_SEND.equals(getIntent().getAction()))
-            setIntent(new Intent(this,MainActivity.class).setAction(Intent.ACTION_MAIN));
+        if(choice<0||choice>2)choice=0;
+        setIntent(cleanLaunch(getIntent(),true));
         super.onCreate(state);
+    }
+
+    // Only our validated share receiver may supply private file extras through a result launch.
+    private Intent cleanLaunch(Intent source,boolean first){
+        Intent clean=new Intent(this,MainActivity.class);
+        if(source==null||shielding(this))return clean;
+        if(first&&new ComponentName(this,ShareInboxActivity.class).equals(getCallingActivity())
+                &&source.hasExtra("sharedFiles"))return source;
+        String action=source.getAction();
+        if(LifeReminder.OPEN.equals(action)||"me.echodot.UPDATE".equals(action)||
+                "me.echodot.FLEET".equals(action)||Intent.ACTION_MAIN.equals(action))clean.setAction(action);
+        if(Intent.ACTION_SEND.equals(action)&&"text/plain".equals(source.getType())){
+            CharSequence value;
+            try{value=source.getCharSequenceExtra(Intent.EXTRA_TEXT);}catch(RuntimeException bad){value=null;}
+            if(value==null||value.length()>8192||value.toString().trim().isEmpty()||value.toString().indexOf(0)>=0){
+                Toast.makeText(this,"请分享 1 到 8192 字的文字或链接",Toast.LENGTH_SHORT).show();
+            }else clean.putExtra("quickText",value.toString());
+        }
+        return clean;
     }
     @Override protected void createPrivate(Bundle state){
         if(prefs.contains("key"))PrivateDevice.load(prefs);
-        if(state!=null&&!state.containsKey("page"))state=null;
-        if(state==null&&openSharedText(getIntent())){finish();return;}
-        // Keep notification and update intents on the original device routes.
-        if(state==null && Intent.ACTION_MAIN.equals(getIntent().getAction())){
-            startActivity(new Intent(this,LifeActivity.class));
-            finish();
-            return;
-        }
-        sensors=new DevicePower(getApplicationContext(),()->{});
+        range=local.prefs.getInt("range",7)==30?30:7;
+        g=shellGlass();
         if(state!=null){
-            page=state.getInt("page",0);
             pendingParts=state.getInt("requestedParts",0);
             waitingForAccess=state.getBoolean("waitingForAccess");
         }
-        range=local.prefs.getInt("range",7)==30?30:7;
-        build(state!=null?state.getString("draft",""):prefs.getString("url",""),
-            "",state!=null?state.getInt("scroll",0):0);
+        super.createPrivate(state);
     }
-
+    @Override void showDevice(int index,String focus){
+        if(scroller==null){
+            sensors=new DevicePower(getApplicationContext(),()->{});
+            page=index;build(prefs.getString("url",""),"",0);
+        }else go(index,positions[index]);
+        resumeDevice();
+        if(focus!=null)jump(index,focus);
+    }
+    @Override void deviceTheme(Glass palette){
+        g=palette;
+        if(scroller!=null)build(url.getText().toString(),key.getText().toString(),scroller.getScrollY());
+    }
+    private void applyTheme(int mode){
+        choice=mode;local.prefs.edit().putInt("theme",choice).apply();
+        Glass before=g;refreshTheme();
+        if(g==before)deviceTheme(g);
+    }
     private void build(String address,String secret,int offset){
         if(peerKey!=null)lockPeers("已锁定");
-        Window win=getWindow();
-        win.setStatusBarColor(Build.VERSION.SDK_INT>=30?0:g.base);
-        win.setNavigationBarColor(Build.VERSION.SDK_INT>=30?0:g.base);
-        if(Build.VERSION.SDK_INT>=29)win.setNavigationBarContrastEnforced(false);
-        int flags=View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
-        if(Build.VERSION.SDK_INT<30)win.getDecorView().setSystemUiVisibility(g.dark?0:flags);
-        else {
-            win.setDecorFitsSystemWindows(false);
-            WindowInsetsController c=win.getDecorView().getWindowInsetsController();
-            int mask=WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS|WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-            if(c!=null)c.setSystemBarsAppearance(g.dark?0:mask,mask);
-        }
         LinearLayout root=box(false);
-        root.setBackground(g.surface(Glass.SKY));
+        root.setBackgroundColor(g.base);pad(root,16,0);
         root.setFocusableInTouchMode(true);
-        root.setOnApplyWindowInsetsListener((v,insets)->{
-            int left=0,right=0,top=0,bottom=0;
-            if(Build.VERSION.SDK_INT>=30){
-                Insets i=insets.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.displayCutout()|WindowInsets.Type.ime());
-                left=i.left;right=i.right;top=i.top;bottom=i.bottom;
-            }
-            int w=v.getWidth()>0?v.getWidth():getResources().getDisplayMetrics().widthPixels;
-            int h=Math.max(dp(14),(w-left-right-dp(552))/2);
-            v.setPadding(left+h,top+dp(3),right+h,bottom+dp(9));
-            return insets;
-        });
-        int gutter=Math.max(dp(14),(getResources().getDisplayMetrics().widthPixels-dp(552))/2);
-        root.setPadding(gutter,dp(3),gutter,dp(9));
         LinearLayout header=row(root,0);pad(header,3,5);
-        brandTitle=text("EchoDot",22,g.ink,true);
+        Button back=button("deviceBack","我的",15,v->backToMe());
+        symbol(back,"back",20,g.accent);pad(back,6,0);
+        back.setContentDescription("返回我的");put(header,back,-2,-2,0,0);
+        brandTitle=text("EchoDot",18,g.ink,true);
+        brandTitle.setGravity(Gravity.CENTER);
         brandTitle.setTag("brandTitle");brandTitle.setContentDescription("EchoDot，选择本机图标");
         brandTitle.setMinHeight(dp(48));brandTitle.setOnClickListener(v->choosePortrait());
         grow(header,brandTitle);
-        Button life=button("life","今天",14,v->{
-            if(getIntent().getBooleanExtra("fromToday",false))finish();
-            else startActivity(new Intent(this,LifeActivity.class));
-        });
-        pad(life,13,5);life.setBackground(g.touch(g.soft,24));put(header,life,-2,-2,0,0);
-        put(header,new View(this),dp(6),1,0,0);
         String[] modes={"自动","浅色","深色"};
-        theme=button("theme",modes[choice],13,v->{
-            choice=(choice+1)%3;local.prefs.edit().putInt("theme",choice).apply();
-            g=new Glass(this,choice);
-            build(url.getText().toString(),key.getText().toString(),scroller.getScrollY());
-        });
+        theme=button("theme",modes[choice],13,v->applyTheme((choice+1)%3));
         symbol(theme,new String[]{"auto","sun","moon"}[choice],18,g.accent);
         theme.setContentDescription("主题"+modes[choice]+"，切换至"+modes[(choice+1)%3]);
         pad(theme,12,5);theme.setBackground(g.touch(g.soft,25));
@@ -242,13 +231,9 @@ public final class MainActivity extends PrivateActivity {
             label(pages[i],new String[]{"这台手机","隐私与分享","设置","我的设备"}[i],30,g.ink,0).setTypeface(Typeface.DEFAULT_BOLD);
         }
         home(pages[0]);privacy(pages[1]);settings(pages[2],address,secret);interconnect(pages[3],address);
-        LinearLayout dock=row(root,5);dock.setBackground(g.surface(Glass.DOCK));pad(dock,5,5);
-        for(int i:new int[]{0,3,1,2}){
-            final int j=i;
-            Button b=nav[i]=button("tab"+i,tabs[i],13,v->go(j,j==page?0:positions[j]));
-            pad(b,3,7);grow(dock,b);
-        }
-        setContentView(root);
+        FrameLayout details=deviceContainer();
+        if(details.getChildCount()!=0)details.removeViewAt(0);
+        details.addView(root,new FrameLayout.LayoutParams(-1,-1));
         root.requestFocus();
         go(page,offset);
     }
@@ -265,10 +250,6 @@ public final class MainActivity extends PrivateActivity {
         for(int i=0;i<4;i++){
             boolean active=page==i;
             pages[i].setVisibility(active?View.VISIBLE:View.GONE);
-            Button b=nav[i];int color=active?g.accent:g.secondary;
-            b.setSelected(active);b.setTextColor(color);b.setBackground(g.touch(active?g.quiet:0,25));
-            b.setCompoundDrawablesRelativeWithIntrinsicBounds(null,g.icon(icons[i],20,color),null,null);
-            b.setCompoundDrawablePadding(dp(2));
         }
         main.removeCallbacks(timer);
         if(visible && page==0)timer.run();else render();
@@ -472,8 +453,7 @@ public final class MainActivity extends PrivateActivity {
             final int index=i;
             Button option=button("appearance"+i,names[i],14,v->{
                 if(index==choice)return;
-                choice=index;local.prefs.edit().putInt("theme",choice).apply();g=new Glass(this,choice);
-                build(url.getText().toString(),key.getText().toString(),scroller.getScrollY());
+                applyTheme(index);
             });
             option.setSelected(i==choice);option.setBackground(g.touch(i==choice?g.quiet:0,14));grow(modes,option);
         }
@@ -486,10 +466,10 @@ public final class MainActivity extends PrivateActivity {
         lockShortcut=shortcut(security,"lockNow","立即锁定","shield",this::lockNow);
         rule(security,0);
         quietAlerts=option(security,"quietAlerts","隐藏通知和组件详情",v->{
-            quiet(this,quietAlerts.isChecked());privacyChanged();
+            quiet(this,quietAlerts.isChecked());devicePrivacy();
         });
         label(security,"离开应用或熄屏后重新验证。启用任一锁后隐藏通知与组件详情。模块锁只限制本机访问，不会停止同步。",13,g.secondary,4);
-        privacyChanged();
+        devicePrivacy();
         LinearLayout controls=panel(p,"通知与权限","shield",14);
         notificationStatus=shortcut(controls,"notifications","通知", "settings",this::notifications);
         rule(controls,0);
@@ -578,7 +558,7 @@ public final class MainActivity extends PrivateActivity {
             .setPositiveButton("选取位置",(d,k)->chooseSettings(true)).setNegativeButton("取消",null).show()).setText("导出配置");
         selector(l,"importPrefs",v->chooseSettings(false)).setText("导入配置");
         label(l,"桌面长按空白处，选择小组件 → EchoDot，即可添加本机状态。",13,g.secondary,10);
-        Button project=button("project","EchoDot v0.15   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
+        Button project=button("project","EchoDot v0.16   ·   开发者 shotamiao   ·   GitHub ↗",13,v->{
             try{
                 startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(PROJECT)));
             }catch(ActivityNotFoundException | SecurityException unavailable){
@@ -646,6 +626,8 @@ public final class MainActivity extends PrivateActivity {
     }
     private void message(String s){if(!shielding(this))Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     @Override protected void resultPrivate(int code,int result,Intent intent){
+        if(code!=PICK_PORTRAIT&&code!=601&&code!=602){super.resultPrivate(code,result,intent);return;}
+        if(scroller==null)return;
         if(code==PICK_PORTRAIT){
             if(result!=RESULT_OK || intent==null || intent.getData()==null)return;
             android.net.Uri target=intent.getData();
@@ -696,7 +678,7 @@ public final class MainActivity extends PrivateActivity {
                 prefs.edit().putBoolean("share",false).putInt("mode",x.mode).putString("rules",x.rules).apply();
                 choice=x.theme;range=x.range;
                 local.prefs.edit().putInt("theme",choice).putInt("range",range).apply();
-                g=new Glass(this,choice);build(url.getText().toString(),key.getText().toString(),0);message("配置已导入");
+                applyTheme(choice);message("配置已导入");
             }).show();
     }
     private static final String[] MODES={"原名","智能分类","仅白名单","始终隐身"};
@@ -918,7 +900,7 @@ public final class MainActivity extends PrivateActivity {
         LinearLayout first=panel(p,"多设备同步","screen",0);
         fleetPanel=box(false);fleetPanel.setTag("fleetPanel");add(first,fleetPanel,4);
         LinearLayout l=panel(p,"私人空间","shield",12);
-        Button privateSpace=button("space9","私人空间  ·  登录与设备列表",15,v->startActivity(new Intent(this,LifeActivity.class).putExtra("space9",true)));
+        Button privateSpace=button("space9","私人空间  ·  登录与设备列表",15,v->account());
         privateSpace.setBackground(g.touch(g.soft,18));add(l,privateSpace,8);
         spaceBackground=option(l,"space-background","仅在私人空间保持后台在线",v->{
             if(Pulse.active&&!Pulse.privateOnly){render();return;}
@@ -1075,6 +1057,9 @@ public final class MainActivity extends PrivateActivity {
         }
     }
     @Override protected void privacyChanged(){
+        super.privacyChanged();devicePrivacy();
+    }
+    private void devicePrivacy(){
         if(lockAction==null)return;
         boolean on=enabled(this);
         lockAction.setText(on?"应用锁  ·  已开启":"应用锁  ·  未开启");
@@ -1122,11 +1107,11 @@ public final class MainActivity extends PrivateActivity {
             privacy.setText(share.isChecked()?"锁屏后隐藏，不记录应用历史。":"需允许使用情况访问。按规则分享，不读取页面内容。");
             return;
         }
-        privacyChanged();
+        devicePrivacy();
         notificationStatus.setText(getSystemService(NotificationManager.class).areNotificationsEnabled()?"通知  ·  已允许":"通知  ·  未允许");
         usageStatus.setText(Foreground.allowed(this)?"使用情况访问  ·  已授权":"使用情况访问  ·  未授权");
         String found=Updater.prefs(this).getString("found","");
-        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.15");
+        updateAction.setText(Portable.newer(found)?"检查可用更新  ·  "+found:"检查更新  ·  v0.16");
         boolean running=Pulse.active || Pulse.stopping;
         status.setText(Pulse.status);
         detail.setText(!running && prefs.getString("url","").isEmpty()?"可选。留空也能查看本机数据。":Pulse.detail);
@@ -1146,41 +1131,34 @@ public final class MainActivity extends PrivateActivity {
     @Override protected void onSaveInstanceState(Bundle state) {
         super.onSaveInstanceState(state);
         if(scroller==null)return;
-        state.putInt("page",page);
-        state.putInt("scroll",scroller.getScrollY());
-        state.putString("draft",url.getText().toString());
         state.putBoolean("waitingForAccess",waitingForAccess);
         state.putInt("requestedParts",pendingParts);
     }
 
-    private boolean openSharedText(Intent intent){
-        if(!Intent.ACTION_SEND.equals(intent.getAction())||!"text/plain".equals(intent.getType()))return false;
-        // Forward only bounded text. Never forward attachments, grants or caller extras.
-        CharSequence value;
-        try{value=intent.getCharSequenceExtra(Intent.EXTRA_TEXT);}catch(RuntimeException bad){value=null;}
-        if(value==null||value.length()>8192||value.toString().trim().isEmpty()||value.toString().indexOf(0)>=0){
-            android.widget.Toast.makeText(this,"请分享 1 到 8192 字的文字或链接",android.widget.Toast.LENGTH_SHORT).show();
-        }else startActivity(new Intent(this,LifeActivity.class).putExtra("quickText",value.toString()));
-        return true;
-    }
     @Override protected void onNewIntent(Intent intent){
-        super.onNewIntent(intent);
-        if(shielding(this))return;
-        if(Intent.ACTION_SEND.equals(intent.getAction()))whenAccessible(()->openSharedText(intent));
-        else setIntent(intent);
+        Intent clean=cleanLaunch(intent,false);
+        super.onNewIntent(clean);
+        if(clean.hasExtra("quickText"))whenAccessible(()->sharedText(clean.getStringExtra("quickText")));
+        else if(isDeviceLaunch(clean))whenAccessible(()->openDeviceAction(clean));
     }
-    @Override protected void resumePrivate() {
+    private boolean isDeviceLaunch(Intent intent){
+        return "me.echodot.FLEET".equals(intent.getAction())||"me.echodot.UPDATE".equals(intent.getAction());
+    }
+    private void openDeviceAction(Intent intent){
+        boolean update="me.echodot.UPDATE".equals(intent.getAction());
+        intent.setAction(null);routeDevice(update?2:3);
+        if(update&&scroller!=null)scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
+    }
+    @Override protected void resumePrivate(){
         if(isFinishing())return;
+        super.resumePrivate();
+        if(isDeviceLaunch(getIntent()))openDeviceAction(getIntent());
+        else if(inDeviceDetail())resumeDevice();
+    }
+    private void resumeDevice(){
+        if(visible||!inDeviceDetail()||!accessible())return;
         if(!Foreground.allowed(this))UsageLedger.revoke(this);
         visible=true;
-        if("me.echodot.FLEET".equals(getIntent().getAction())){
-            getIntent().setAction(null);go(3,0);
-        }
-        if("me.echodot.UPDATE".equals(getIntent().getAction())){
-            getIntent().setAction(null);go(2,0);
-            scroller.post(()->scroller.scrollTo(0,scroller.getChildAt(0).getHeight()));
-        }
-        PrivateDevice.tick(this);
         main.removeCallbacks(fleetClock);fleetClock.run();
         local.attach(LocalMonitor.ACTIVITY);
         local.changed=this::render;
@@ -1201,7 +1179,12 @@ public final class MainActivity extends PrivateActivity {
         if(page==0)timer.run();else render();
     }
 
-    @Override protected void pausePrivate() {
+    @Override protected void pausePrivate(){
+        stopDevice();super.pausePrivate();
+    }
+    @Override void stopDevice(){
+        if(!visible)return;
+        if(scroller!=null)positions[page]=scroller.getScrollY();
         visible=false;
         main.removeCallbacks(fleetClock);
         main.removeCallbacks(refreshPolicy);
@@ -1232,7 +1215,7 @@ public final class MainActivity extends PrivateActivity {
 
     @Override public void onRequestPermissionsResult(int request,String[] permissions,int[] results) {
         super.onRequestPermissionsResult(request,permissions,results);
-        whenAccessible(()->permissionResult(request,results));
+        if(request>=1&&request<=4)whenAccessible(()->{if(scroller!=null)permissionResult(request,results);});
     }
     private void permissionResult(int request,int[] results){
         if(request==1){render();return;}

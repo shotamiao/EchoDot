@@ -70,7 +70,7 @@ public final class LifeReminder extends BroadcastReceiver {
         if(!has(db,"mobileVisible")||until!=null||!p.getBoolean("push",true))nm.cancel(707);
         if(pending&&until==null&&p.getBoolean("push",true)&&nm.areNotificationsEnabled()){
             nm.createNotificationChannel(new NotificationChannel(CHANNEL,"生活提醒",NotificationManager.IMPORTANCE_DEFAULT));
-            PendingIntent open=PendingIntent.getActivity(c,707,new Intent(c,LifeActivity.class).setAction(OPEN)
+            PendingIntent open=PendingIntent.getActivity(c,707,new Intent(c,MainActivity.class).setAction(OPEN)
                 .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP),PendingIntent.FLAG_IMMUTABLE);
             try{
                 if(nm.getNotificationChannel(CHANNEL).getImportance()!=NotificationManager.IMPORTANCE_NONE){

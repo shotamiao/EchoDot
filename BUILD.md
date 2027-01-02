@@ -1,4 +1,4 @@
-# 在 Windows 上构建 EchoDot v0.15
+# 在 Windows 上构建 EchoDot v0.16
 
 项目源码使用 `VERSION` 的两段式版本号。Android 构建号见 `android/AndroidManifest.xml`。Windows 资源补两位零，Node.js 包补一位零。设备状态接口使用 `/v1/`。独立的[生活服务](life-sync/README.md)使用 `/api/space`，旧版接口为 `/api/sync`，不放入公开站点。
 
@@ -56,6 +56,21 @@ Windows 沿用 `HKCU\Software\EchoDotPresencePreview` 和 `%LOCALAPPDATA%\EchoDo
 生成 `release\EchoDot.apk`。构建脚本会验证签名和对齐。首次构建会在本机创建 `.local\android.p12` 和 `.local\android-password.txt`。请把两者保存在受保护的私有位置并单独备份，不能随源码或安装包分发。将来覆盖安装同一包名需要保留相同的签名，并更新 `AndroidManifest.xml` 中的版本号。
 
 包名为 `me.echodot.presence`。安装后从设置页底部可进入项目。前台通知可以暂停同步。可选的应用名称分享需要系统使用情况访问权限，拒绝后仍可只报告在线。强制停止、深度休眠或厂商的后台限制可能延迟心跳。
+
+### Android 试用包与单壳回归
+
+从仓库根目录运行。试用身份为 `me.echodot.presence.trial`。使用已保留的 `.local\device-power` 签名对，缺少证书或密码文件会终止。若需指定原签名目录，可传入 `-SigningDirectory`。
+
+```powershell
+.\android\build.ps1 -Trial -Sdk "$env:ANDROID_HOME"
+.\tests\android-offline.ps1 -Sdk "$env:ANDROID_HOME"
+.\tests\android-shell.ps1 -Sdk "$env:ANDROID_HOME" -Robolectric "$env:ECHODOT_ROBOLECTRIC"
+```
+
+- 试用包在 `release\v<版本>\EchoDot-v<版本>-Android.apk`。用 SDK 的 apksigner 核对上次试用包与新包的证书 SHA-256 一致，并用 aapt2 核对应用 ID 不变、构建号递增。保留旧包及私有签名文件。
+- 第二条命令独立构建无网络权限的 A01 测试包，并检查包内生活数据脚本。它与试用包的身份、证书和输出目录分开。
+- 第三条命令直接读取第一条生成的试用包与编译产物。离线依赖目录根部需要 `android-all-instrumented-15-robolectric-12650502-i7.jar`，其 `lib` 目录需要 Robolectric 4.14.1、JUnit 4.13.2 及其运行依赖，包括解出的 AndroidX 测试类。截图输出到 `.build\shell-tests`，使用隔离测试数据。
+- 聊天内容另用本机 Chromium 和 `playwright-core` 验证。设置 `BROWSER_PATH` 后依次运行 `node tests/android-companion.cjs`、`node tests/android-models.cjs` 和 `node tests/android-life.cjs`。这些测试使用本地模拟桥，不能代替手机系统 WebView 上的触控与键盘验收。
 
 ## 构建管理页和只读实时页
 

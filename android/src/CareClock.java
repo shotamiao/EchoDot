@@ -13,12 +13,12 @@ final class CareClock {
     static final String[] DEFAULT={"0","120","2","22:00","08:00","","19:00","","0",""};
     // The quiet timer belongs to the current screens. Keep only time ranges,
     // with no activity references, while an inexact alarm could still arrive.
-    private static final Map<JournalActivity,long[]> quiet=new WeakHashMap<>();
+    private static final Map<CompanionPane,long[]> quiet=new WeakHashMap<>();
     private static final List<long[]> recent=new ArrayList<>();
     private static void prune(long now){
         recent.removeIf(span->span[1]<now-31*60000L);
     }
-    static synchronized boolean quiet(JournalActivity owner,long until){
+    static synchronized boolean quiet(CompanionPane owner,long until){
         long now=System.currentTimeMillis();
         prune(now);
         long[] previous=quiet.remove(owner);

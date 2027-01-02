@@ -52,7 +52,7 @@ final class LocalBackups {
         if(!dir.isDirectory()&&!dir.mkdirs())throw new IOException();
         File tmp=File.createTempFile("pending-",".tmp",dir);
         try{
-            LifeWire wire=LifeWire.localBackup(JournalActivity.wrapper(KEY,true));
+            LifeWire wire=LifeWire.localBackup(CompanionPane.wrapper(KEY,true));
             try(FileOutputStream out=new FileOutputStream(tmp)){
                 db.backup(out,wire);out.getFD().sync();
             }
@@ -129,7 +129,7 @@ final class LocalBackups {
         }catch(Exception e){staged.close();throw e;}
     }
     static Preview open(Context c,LifeStore db,File f)throws Exception{
-        LifeWire key=LifeWire.localBackup(JournalActivity.wrapper(KEY,false));
+        LifeWire key=LifeWire.localBackup(CompanionPane.wrapper(KEY,false));
         try(InputStream in=new FileInputStream(f)){return preview(c,db,in,key);}
     }
 }

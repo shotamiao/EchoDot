@@ -9,11 +9,11 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 
 /** Bridge between the private companion and the local reminder queue. */
 final class CareRequests {
-    private final JournalActivity host;
+    private final PrivateActivity host;
     private final LifeStore db;
     private final ChatVault vault;
     private final LocalDateTime now=LocalDateTime.now().withSecond(0).withNano(0);
-    CareRequests(JournalActivity host,LifeStore db,ChatVault vault){this.host=host;this.db=db;this.vault=vault;}
+    CareRequests(PrivateActivity host,LifeStore db,ChatVault vault){this.host=host;this.db=db;this.vault=vault;}
     private static void require(boolean condition){if(!condition)throw new LifeAssistant.Changed();}
     private static void row(StringBuilder result,String... fields){
         result.append('\n');
@@ -137,7 +137,7 @@ final class CareRequests {
                 return;
             case "careEvents":
                 require(a.length==2&&a[1].matches("[0-9]{1,7}")&&host.allowed(NOTES|CHAT)&&role.optBoolean("life"));
-                JournalActivity.rows(db,"mobileCareEvents",new String[]{now.format(FORMAT),a[1]},out);return;
+                CompanionPane.rows(db,"mobileCareEvents",new String[]{now.format(FORMAT),a[1]},out);return;
             case "careLive":
                 require(a.length==3&&id(a[1]));
                 if(CareClock.quiet()||"0".equals(config(rid)[0]))return;

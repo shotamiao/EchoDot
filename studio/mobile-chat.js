@@ -54,6 +54,7 @@ function mobileComposer(stack,conversation,life,temp){
   input.rows=1;input.maxLength=16000;input.readOnly=pendingAI;input.value=draft;
   input.placeholder=conversationStyle.quiet?'安静陪伴中，想聊时再发消息…':mode==='talk'?'和'+companion.current().name+'说说话…':'输入'+modes[mode][0]+'的内容…';
   function fit(){
+    if(!shellShown||!conversation.clientHeight)return;
     const nearEnd=conversation.scrollHeight-conversation.scrollTop-conversation.clientHeight<45;
     input.style.height='auto';
     input.style.height=Math.min(input.scrollHeight,Math.max(48,window.innerHeight*0.22))+'px';
@@ -64,7 +65,7 @@ function mobileComposer(stack,conversation,life,temp){
   requestAnimationFrame(fit);
   let lastHeight=conversation.clientHeight;
   const resize=()=>{
-    if(!conversation.isConnected)return;
+    if(!shellShown||!conversation.isConnected||!conversation.clientHeight||parked)return;
     const atEnd=conversation.scrollHeight-conversation.scrollTop-lastHeight<48;
     lastHeight=conversation.clientHeight;
     if(atEnd)conversation.scrollTop=conversation.scrollHeight;

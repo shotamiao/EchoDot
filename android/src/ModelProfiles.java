@@ -7,8 +7,8 @@ import static java.nio.charset.StandardCharsets.UTF_8;
 /** Android side of studio/model-profiles.js. Uses the original Keystore envelope. */
 final class ModelProfiles {
     private final LifeStore db;
-    private final JournalActivity host;
-    ModelProfiles(LifeStore db,JournalActivity host){
+    private final CompanionPane host;
+    ModelProfiles(LifeStore db,CompanionPane host){
         this.db=db;this.host=host;
         db.execute("androidProfilesInit");
         db.execute("androidMigrate");
@@ -26,7 +26,7 @@ final class ModelProfiles {
             return typed.getBytes(UTF_8);
         }
         ProfileRoutes.checkKeyScope(old,cfg);
-        return JournalActivity.unseal(old);
+        return CompanionPane.unseal(old);
     }
     private void save(String[] a)throws Exception{
         // ID, name, protocol, endpoint, model, optional key, shared stream flag, activate, revision.
@@ -37,7 +37,7 @@ final class ModelProfiles {
         String key=old==null?id():a[0];
         byte[] secret=credential(old,cfg,a[5]);
         final String sealed;
-        try{sealed=JournalActivity.seal(cfg,secret);}finally{Arrays.fill(secret,(byte)0);}
+        try{sealed=CompanionPane.seal(cfg,secret);}finally{Arrays.fill(secret,(byte)0);}
         db.atomic(()->{
             String[] latest=existing(a[0],a[8]);
             if(latest!=null){
@@ -77,7 +77,7 @@ final class ModelProfiles {
             body=a[6];
             if(!cfg[0].equals("gemini")&&!cfg[2].equals(new org.json.JSONObject(body).getString("model")))
                 throw new ProfileRoutes.Stale();
-            secret=JournalActivity.unseal(cfg);
+            secret=CompanionPane.unseal(cfg);
         }else{
             if(a.length!=6)throw new IllegalArgumentException();
             boolean listing=op.equals("discover");
@@ -99,7 +99,7 @@ final class ModelProfiles {
     void dispatch(String op,String[] a,StringBuilder out)throws Exception{
         switch(op){
             case "profiles":
-                JournalActivity.rows(db,"androidProfiles",a,out);
+                CompanionPane.rows(db,"androidProfiles",a,out);
                 break;
             case "profileSave":save(a);break;
             case "profileUse":case "profileDelete":selectOrRemove(a,op.equals("profileDelete"));break;

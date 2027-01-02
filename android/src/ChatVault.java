@@ -36,7 +36,7 @@ final class ChatVault {
                 db=opened;
             }catch(RuntimeException e){opened.close();throw e;}
         }
-        if(key==null)key=JournalActivity.wrapper(ALIAS,revision()==0);
+        if(key==null)key=CompanionPane.wrapper(ALIAS,revision()==0);
     }
     private long revision(){
         try(Cursor c=db.rawQuery("SELECT revision FROM docs WHERE k='root'",null)){

@@ -13,12 +13,13 @@ import static me.echodot.presence.PrivateActivity.*;
  * are never kept in instance state, Web storage, the chat vault or the export metadata. */
 final class MemoryBridge {
     private static final int PICK=89;
-    private final JournalActivity host;
+    private final LifeActivity host;
+    private final CompanionPane pane;
     private final MemoryShelf shelf;
     private final ExecutorService worker;
     private Job pending;
-    MemoryBridge(JournalActivity host,ChatVault vault,ExecutorService worker){
-        this.host=host;this.shelf=new MemoryShelf(host,vault);this.worker=worker;
+    MemoryBridge(CompanionPane pane,ChatVault vault,ExecutorService worker){
+        this.pane=pane;this.host=pane.host;this.shelf=new MemoryShelf(host,vault);this.worker=worker;
     }
     private static final class Job {
         final String ticket,op,rid,body;
@@ -35,7 +36,7 @@ final class MemoryBridge {
         Job job=new Job(ticket,op,role,revision,body);
         if(body.length()>6000000){finish(job,"本次修改过大，请拆分处理。",null);return;}
         if(!host.accessible()||pending!=null){finish(job,"请稍后再试。",null);return;}
-        host.requireModules(job.mask(),()->{
+        pane.require(job.mask(),()->{
             if(!job.file()){execute(job,null);return;}
             boolean writing=op.equals("export");
             Intent intent=new Intent(writing?Intent.ACTION_CREATE_DOCUMENT:Intent.ACTION_OPEN_DOCUMENT)
@@ -52,7 +53,7 @@ final class MemoryBridge {
         Job job=pending;pending=null;
         if(job==null)return;
         if(status!=Activity.RESULT_OK||intent==null||intent.getData()==null){finish(job,"已取消",null);return;}
-        host.requireModules(job.mask(),()->execute(job,intent.getData()),()->finish(job,"模块仍已锁定。",null));
+        pane.require(job.mask(),()->execute(job,intent.getData()),()->finish(job,"模块仍已锁定。",null));
     }
     private void guard(Job job){
         if(!host.allowed(job.mask())||Thread.currentThread().isInterrupted())throw new RecordFiles.Changed();
@@ -105,7 +106,7 @@ final class MemoryBridge {
             if(host.isFinishing()||host.isDestroyed())return;
             host.whenAccessible(()->{
                 boolean permitted=host.allowed(job.mask());
-                host.memoryResult(job.ticket,permitted?why:"模块仍已锁定。",permitted?payload:"");
+                pane.memoryResult(job.ticket,permitted?why:"模块仍已锁定。",permitted?payload:"");
             });
         });
     }

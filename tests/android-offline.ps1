@@ -11,7 +11,7 @@ if (!(Test-Path "$tools\aapt2.exe")) { $tools = Join-Path $Sdk 'android-16' }
 $stage = Join-Path $root '.build\a01'
 $source = Join-Path $stage ('run-' + [Guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $source | Out-Null
-Copy-Item -LiteralPath "$root\android","$root\studio" -Destination $source -Recurse
+Copy-Item -LiteralPath "$root\android","$root\studio","$root\licenses","$root\LICENSE","$root\THIRD_PARTY.md","$root\VERSION" -Destination $source -Recurse
 $path = Join-Path $source 'android\AndroidManifest.xml'
 $xml = [xml][IO.File]::ReadAllText($path)
 $ns = 'http://schemas.android.com/apk/res/android'
